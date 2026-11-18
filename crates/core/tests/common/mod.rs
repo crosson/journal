@@ -58,10 +58,10 @@ pub fn test_body(text: &str) -> Body {
 pub fn test_envelope(key: &SecretKey, body: &Body) -> Envelope {
     Envelope {
         version: ENVELOPE_V1,
-        log: Id::hash_of(b"test journal"),
+        log: Some(Id::hash_of(b"test journal")),
         entry_type: "post.create".to_string(),
         type_version: 1,
-        author: Id::hash_of(b"test author"),
+        author: Some(Id::hash_of(b"test author")),
         signer: key.public_key(),
         alg: SIG_ED25519,
         seq: 0,

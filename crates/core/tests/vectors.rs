@@ -4,7 +4,8 @@
 mod common;
 
 use common::{from_hex, lookup, named_values, test_body, test_envelope, to_hex};
-use journal_core::{Id, SecretKey, check_body, open_envelope, sign_envelope};
+use journal_core::registry::{ID_INCEPTION, JOURNAL_GENESIS};
+use journal_core::{Body, Id, SecretKey, SignedEnvelope, check_body, open_envelope, sign_envelope};
 
 const CRYPTO: &str = include_str!("../../../tests/vectors/crypto.txt");
 const ENTRIES: &str = include_str!("../../../tests/vectors/entries.txt");
@@ -63,7 +64,7 @@ fn entry_vectors_match() {
 }
 
 /// Prints entries.txt. Only run this on purpose, when the format changes:
-/// cargo test -p journal-core --test vectors -- --ignored --nocapture
+/// cargo test -p journal-core --test vectors print_entry_vectors -- --ignored --nocapture
 #[test]
 #[ignore]
 fn print_entry_vectors() {
@@ -86,5 +87,70 @@ fn print_entry_vectors() {
         println!("entry{n}.id = {}", to_hex(&signed.id.to_bytes()));
         println!("entry{n}.signed = {}", to_hex(&signed.to_bytes()));
         prev = Some(signed.id);
+    }
+}
+
+const FIRST_ENTRIES: &str = include_str!("../../../tests/vectors/first_entries.txt");
+
+/// An inception (no log, no author), then a genesis by that identity (no log).
+fn first_entry_envelopes(key: &SecretKey) -> Vec<(&'static str, Body, SignedEnvelope)> {
+    let inception_body = test_body("inception");
+    let mut inception = test_envelope(key, &inception_body);
+    inception.entry_type = ID_INCEPTION.to_string();
+    inception.log = None;
+    inception.author = None;
+    let inception = sign_envelope(inception, key).unwrap();
+
+    let genesis_body = test_body("genesis");
+    let mut genesis = test_envelope(key, &genesis_body);
+    genesis.entry_type = JOURNAL_GENESIS.to_string();
+    genesis.log = None;
+    genesis.author = Some(inception.id);
+    let genesis = sign_envelope(genesis, key).unwrap();
+
+    vec![
+        ("inception", inception_body, inception),
+        ("genesis", genesis_body, genesis),
+    ]
+}
+
+#[test]
+fn first_entry_vectors_match() {
+    let values = named_values(FIRST_ENTRIES);
+    let seed: [u8; 32] = from_hex(lookup(&values, "seed")).try_into().unwrap();
+    let key = SecretKey::from_seed(&seed);
+    for (name, body, signed) in first_entry_envelopes(&key) {
+        let field = |f: &str| format!("{name}.{f}");
+        let body_bytes = body.encode().unwrap();
+        assert_eq!(to_hex(&body_bytes), lookup(&values, &field("body")));
+        assert_eq!(
+            to_hex(signed.envelope_bytes()),
+            lookup(&values, &field("envelope"))
+        );
+        assert_eq!(to_hex(&signed.id.to_bytes()), lookup(&values, &field("id")));
+        assert_eq!(
+            to_hex(&signed.to_bytes()),
+            lookup(&values, &field("signed"))
+        );
+
+        let opened = open_envelope(&from_hex(lookup(&values, &field("signed")))).unwrap();
+        assert_eq!(opened, signed);
+        check_body(&opened.envelope, &body_bytes).unwrap();
+    }
+}
+
+/// Prints first_entries.txt. Only run this on purpose, when the format changes:
+/// cargo test -p journal-core --test vectors print_first_entry_vectors -- --ignored --nocapture
+#[test]
+#[ignore]
+fn print_first_entry_vectors() {
+    let seed = [7u8; 32];
+    let key = SecretKey::from_seed(&seed);
+    println!("seed = {}", to_hex(&seed));
+    for (name, body, signed) in first_entry_envelopes(&key) {
+        println!("{name}.body = {}", to_hex(&body.encode().unwrap()));
+        println!("{name}.envelope = {}", to_hex(signed.envelope_bytes()));
+        println!("{name}.id = {}", to_hex(&signed.id.to_bytes()));
+        println!("{name}.signed = {}", to_hex(&signed.to_bytes()));
     }
 }

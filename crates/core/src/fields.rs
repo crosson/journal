@@ -87,3 +87,10 @@ pub fn get_id_list(map: &Value, key: u64) -> Result<Vec<Id>, EntryError> {
 pub fn id_value(id: &Id) -> Value {
     Value::Bytes(id.to_bytes().to_vec())
 }
+
+pub fn optional_id_value(id: &Option<Id>) -> Value {
+    match id {
+        Some(id) => id_value(id),
+        None => Value::Null,
+    }
+}

@@ -4,20 +4,24 @@ use crate::cbor::{self, Value};
 use crate::error::EntryError;
 use crate::fields::{
     check_known_keys, get_id, get_id_list, get_optional_id, get_public_key, get_text, get_u8,
-    get_u16, get_u64, id_value,
+    get_u16, get_u64, id_value, optional_id_value,
 };
 use crate::id::Id;
 use crate::keys::PublicKey;
 use crate::limits::{MAX_PARENTS, MAX_TYPE_LEN};
-use crate::registry::{ENVELOPE_V1, SIG_ED25519, envelope_key as key};
+use crate::registry::{
+    ENVELOPE_V1, ID_INCEPTION, JOURNAL_GENESIS, SIG_ED25519, envelope_key as key,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Envelope {
     pub version: u16,
-    pub log: Id,
+    /// Null only in a log's first entry (SPEC §13.1).
+    pub log: Option<Id>,
     pub entry_type: String,
     pub type_version: u16,
-    pub author: Id,
+    /// Null only in `id.inception`.
+    pub author: Option<Id>,
     pub signer: PublicKey,
     pub alg: u8,
     pub seq: u64,
@@ -29,27 +33,23 @@ pub struct Envelope {
 
 impl Envelope {
     pub fn to_value(&self) -> Value {
-        let prev = match &self.prev {
-            Some(id) => id_value(id),
-            None => Value::Null,
-        };
         let parents = self.parents.iter().map(id_value).collect();
         Value::Map(vec![
             (Value::Uint(key::V), Value::Uint(u64::from(self.version))),
-            (Value::Uint(key::LOG), id_value(&self.log)),
+            (Value::Uint(key::LOG), optional_id_value(&self.log)),
             (Value::Uint(key::TYPE), Value::Text(self.entry_type.clone())),
             (
                 Value::Uint(key::TV),
                 Value::Uint(u64::from(self.type_version)),
             ),
-            (Value::Uint(key::AUTHOR), id_value(&self.author)),
+            (Value::Uint(key::AUTHOR), optional_id_value(&self.author)),
             (
                 Value::Uint(key::SIGNER),
                 Value::Bytes(self.signer.as_bytes().to_vec()),
             ),
             (Value::Uint(key::ALG), Value::Uint(u64::from(self.alg))),
             (Value::Uint(key::SEQ), Value::Uint(self.seq)),
-            (Value::Uint(key::PREV), prev),
+            (Value::Uint(key::PREV), optional_id_value(&self.prev)),
             (Value::Uint(key::PARENTS), Value::Array(parents)),
             (Value::Uint(key::TS), Value::Uint(self.ts)),
             (Value::Uint(key::BODY_HASH), id_value(&self.body_hash)),
@@ -65,10 +65,10 @@ impl Envelope {
         check_known_keys(map, &key::ALL)?;
         let envelope = Envelope {
             version: get_u16(map, key::V)?,
-            log: get_id(map, key::LOG)?,
+            log: get_optional_id(map, key::LOG)?,
             entry_type: get_text(map, key::TYPE)?.to_string(),
             type_version: get_u16(map, key::TV)?,
-            author: get_id(map, key::AUTHOR)?,
+            author: get_optional_id(map, key::AUTHOR)?,
             signer: get_public_key(map, key::SIGNER)?,
             alg: get_u8(map, key::ALG)?,
             seq: get_u64(map, key::SEQ)?,
@@ -90,6 +90,8 @@ impl Envelope {
             return Err(EntryError::UnknownSigAlg);
         }
         check_type_name(&self.entry_type)?;
+        check_log(&self.entry_type, self.log.is_some())?;
+        check_author(&self.entry_type, self.author.is_some())?;
         check_sequence(self.seq, self.prev.is_some())?;
         check_parents(&self.parents)
     }
@@ -102,6 +104,26 @@ fn check_type_name(name: &str) -> Result<(), EntryError> {
         return Err(EntryError::BadType);
     }
     Ok(())
+}
+
+/// A log's first entry can't name its own log, since the log's ID is that entry's hash.
+fn check_log(entry_type: &str, has_log: bool) -> Result<(), EntryError> {
+    let starts_a_log = entry_type == JOURNAL_GENESIS || entry_type == ID_INCEPTION;
+    match (starts_a_log, has_log) {
+        (true, true) => Err(EntryError::LogShouldBeNull),
+        (false, false) => Err(EntryError::LogIsNull),
+        _ => Ok(()),
+    }
+}
+
+/// `id.inception` can't name its author, since the identity ID is that entry's hash.
+fn check_author(entry_type: &str, has_author: bool) -> Result<(), EntryError> {
+    let makes_identity = entry_type == ID_INCEPTION;
+    match (makes_identity, has_author) {
+        (true, true) => Err(EntryError::AuthorShouldBeNull),
+        (false, false) => Err(EntryError::AuthorIsNull),
+        _ => Ok(()),
+    }
 }
 
 /// A signer's first entry in a log is seq 0 with no prev. Every later one has a prev.

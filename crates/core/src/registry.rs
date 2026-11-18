@@ -10,6 +10,12 @@ pub const HASH_BLAKE3: u8 = 1;
 /// Signature algorithm number in the envelope `alg` field.
 pub const SIG_ED25519: u8 = 1;
 
+/// The entry that starts a journal. Its hash is the journal ID.
+pub const JOURNAL_GENESIS: &str = "journal.genesis";
+
+/// The entry that starts an identity. Its hash is the identity ID.
+pub const ID_INCEPTION: &str = "id.inception";
+
 pub mod envelope_key {
     pub const V: u64 = 0;
     pub const LOG: u64 = 1;
