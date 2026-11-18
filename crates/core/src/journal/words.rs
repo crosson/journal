@@ -52,7 +52,10 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
         JournalFacts::ContentEdit { .. } => check_edit_words(words),
         JournalFacts::ModApprove { .. }
         | JournalFacts::InviteRevoke { .. }
-        | JournalFacts::MemberRevoke { .. } => {
+        | JournalFacts::MemberRevoke { .. }
+        | JournalFacts::ModPin { .. }
+        | JournalFacts::ModLock { .. }
+        | JournalFacts::ModMove { .. } => {
             multiline(words, mod_words_key::NOTE, MAX_NOTE_CHARS, Need::Optional)
         }
     }

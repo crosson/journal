@@ -19,13 +19,17 @@ use crate::journal::member_facts::{
     read_invite_proof, read_invite_pub, read_invite_revoke, read_member_leave, read_member_revoke,
     read_uses,
 };
+use crate::journal::mod_facts::{
+    lock_value, move_value, pin_value, read_lock, read_move, read_pin,
+};
 use crate::journal::reason::{ReasonCode, Sweep};
 use crate::keys::PublicKey;
 use crate::registry::{
     COMMENT_CREATE, CONTENT_DELETE, CONTENT_EDIT, INVITE_CREATE, INVITE_REVOKE, JOURNAL_GENESIS,
-    JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE, POST_CREATE, STAR_SET,
-    TOPIC_CREATE, TOPIC_UPDATE, comment_create_key, content_delete_key, content_edit_key,
-    genesis_key, journal_knobs_key, post_create_key, topic_create_key, topic_update_key,
+    JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE, MOD_LOCK, MOD_MOVE,
+    MOD_PIN, POST_CREATE, STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, comment_create_key,
+    content_delete_key, content_edit_key, genesis_key, journal_knobs_key, post_create_key,
+    topic_create_key, topic_update_key,
 };
 
 /// The facts of one journal entry. More types come in later steps.
@@ -89,6 +93,22 @@ pub enum JournalFacts {
     ContentDelete {
         target: Id,
     },
+    /// `position: None` unpins.
+    ModPin {
+        post: Id,
+        position: Option<u16>,
+        reason: Option<ReasonCode>,
+    },
+    ModLock {
+        post: Id,
+        locked: bool,
+        reason: Option<ReasonCode>,
+    },
+    ModMove {
+        post: Id,
+        to_topic: Id,
+        reason: ReasonCode,
+    },
 }
 
 impl JournalFacts {
@@ -109,6 +129,9 @@ impl JournalFacts {
             JournalFacts::ContentEdit { .. } => CONTENT_EDIT,
             JournalFacts::StarSet { .. } => STAR_SET,
             JournalFacts::ContentDelete { .. } => CONTENT_DELETE,
+            JournalFacts::ModPin { .. } => MOD_PIN,
+            JournalFacts::ModLock { .. } => MOD_LOCK,
+            JournalFacts::ModMove { .. } => MOD_MOVE,
         }
     }
 
@@ -179,6 +202,21 @@ impl JournalFacts {
             JournalFacts::ContentDelete { target } => {
                 one_id_value(content_delete_key::TARGET, target)
             }
+            JournalFacts::ModPin {
+                post,
+                position,
+                reason,
+            } => pin_value(post, *position, reason),
+            JournalFacts::ModLock {
+                post,
+                locked,
+                reason,
+            } => lock_value(post, *locked, reason),
+            JournalFacts::ModMove {
+                post,
+                to_topic,
+                reason,
+            } => move_value(post, to_topic, *reason),
         }
     }
 }
@@ -253,6 +291,30 @@ pub fn read_journal_facts(envelope: &Envelope) -> Result<JournalFacts, JournalEr
         CONTENT_DELETE => JournalFacts::ContentDelete {
             target: read_delete_target(facts)?,
         },
+        MOD_PIN => {
+            let (post, position, reason) = read_pin(facts)?;
+            JournalFacts::ModPin {
+                post,
+                position,
+                reason,
+            }
+        }
+        MOD_LOCK => {
+            let (post, locked, reason) = read_lock(facts)?;
+            JournalFacts::ModLock {
+                post,
+                locked,
+                reason,
+            }
+        }
+        MOD_MOVE => {
+            let (post, to_topic, reason) = read_move(facts)?;
+            JournalFacts::ModMove {
+                post,
+                to_topic,
+                reason,
+            }
+        }
         _ => return Err(JournalError::NotAJournalType),
     };
     check_body_presence(&read, envelope.body_hash.is_some())?;
@@ -303,7 +365,10 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
         // A note is optional.
         JournalFacts::ModApprove { .. }
         | JournalFacts::InviteRevoke { .. }
-        | JournalFacts::MemberRevoke { .. } => return Ok(()),
+        | JournalFacts::MemberRevoke { .. }
+        | JournalFacts::ModPin { .. }
+        | JournalFacts::ModLock { .. }
+        | JournalFacts::ModMove { .. } => return Ok(()),
         JournalFacts::Knobs(changes) => !changes.is_empty(),
         JournalFacts::TopicUpdate {
             post_rights,

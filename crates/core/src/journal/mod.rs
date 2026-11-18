@@ -10,6 +10,8 @@ mod knobs;
 mod member_facts;
 mod member_rules;
 mod members;
+mod mod_facts;
+mod mod_rules;
 mod probation;
 mod reason;
 mod settings;

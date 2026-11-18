@@ -41,6 +41,9 @@ pub const COMMENT_CREATE: &str = "comment.create";
 pub const CONTENT_EDIT: &str = "content.edit";
 pub const STAR_SET: &str = "star.set";
 pub const CONTENT_DELETE: &str = "content.delete";
+pub const MOD_PIN: &str = "mod.pin";
+pub const MOD_LOCK: &str = "mod.lock";
+pub const MOD_MOVE: &str = "mod.move";
 
 /// Highest journal feature level this code knows (SPEC §13.4, §13.5).
 pub const PROTOCOL_LEVEL: u16 = 1;
@@ -194,6 +197,24 @@ pub mod star_set_key {
 
 pub mod content_delete_key {
     pub const TARGET: u64 = 0;
+}
+
+pub mod mod_pin_key {
+    pub const POST: u64 = 0;
+    pub const POSITION: u64 = 1;
+    pub const REASON_CODE: u64 = 2;
+}
+
+pub mod mod_lock_key {
+    pub const POST: u64 = 0;
+    pub const LOCKED: u64 = 1;
+    pub const REASON_CODE: u64 = 2;
+}
+
+pub mod mod_move_key {
+    pub const POST: u64 = 0;
+    pub const TO_TOPIC: u64 = 1;
+    pub const REASON_CODE: u64 = 2;
 }
 
 pub mod mod_approve_key {

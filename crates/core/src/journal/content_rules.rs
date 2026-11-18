@@ -38,6 +38,9 @@ pub fn check_comment(
 ) -> Result<(), JournalError> {
     require_member(settings, author)?;
     require_live_post(state, past, post)?;
+    if state.is_locked(post, past) {
+        return Err(JournalError::Locked);
+    }
     check_size(settings, body_len)
 }
 
@@ -91,7 +94,7 @@ fn check_size(settings: &Settings, body_len: u32) -> Result<(), JournalError> {
     }
 }
 
-fn require_live_post(
+pub fn require_live_post(
     state: &JournalState,
     past: &BTreeSet<Id>,
     post: &Id,

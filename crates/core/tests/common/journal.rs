@@ -241,7 +241,10 @@ fn needs_body(facts: &JournalFacts) -> bool {
         | JournalFacts::MemberRevoke { .. }
         | JournalFacts::MemberLeave { .. }
         | JournalFacts::StarSet { .. }
-        | JournalFacts::ContentDelete { .. } => false,
+        | JournalFacts::ContentDelete { .. }
+        | JournalFacts::ModPin { .. }
+        | JournalFacts::ModLock { .. }
+        | JournalFacts::ModMove { .. } => false,
     }
 }
 
@@ -384,5 +387,29 @@ pub fn leave_and_delete() -> JournalFacts {
     JournalFacts::MemberLeave {
         delete_content: true,
         cut: Vec::new(),
+    }
+}
+
+pub fn pin(post: Id, position: Option<u16>) -> JournalFacts {
+    JournalFacts::ModPin {
+        post,
+        position,
+        reason: position.map(|_| ReasonCode::Rules),
+    }
+}
+
+pub fn lock(post: Id, locked: bool) -> JournalFacts {
+    JournalFacts::ModLock {
+        post,
+        locked,
+        reason: locked.then_some(ReasonCode::Rules),
+    }
+}
+
+pub fn move_post(post: Id, to_topic: Id) -> JournalFacts {
+    JournalFacts::ModMove {
+        post,
+        to_topic,
+        reason: ReasonCode::OffTopic,
     }
 }

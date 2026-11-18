@@ -16,6 +16,7 @@ use crate::journal::member_rules::{
     admit_info, check_admit, check_approve, check_invite_create, check_invite_revoke, check_leave,
     check_member_revoke, revoked_people,
 };
+use crate::journal::mod_rules::{check_move, check_post_action};
 use crate::journal::settings::Settings;
 use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
@@ -284,6 +285,12 @@ fn check_entry(
         JournalFacts::StarSet { post, .. } => check_star(state, settings, past, &author, post),
         JournalFacts::ContentDelete { target } => {
             check_delete(state, settings, past, &author, target)
+        }
+        JournalFacts::ModPin { post, .. } | JournalFacts::ModLock { post, .. } => {
+            check_post_action(state, settings, past, &author, post)
+        }
+        JournalFacts::ModMove { post, to_topic, .. } => {
+            check_move(state, settings, past, &author, post, to_topic)
         }
     }
 }

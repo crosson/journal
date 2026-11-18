@@ -36,6 +36,11 @@ impl Settings {
         self.admins.contains(identity)
     }
 
+    /// Mods and admins. Until Step 3.5 adds mods, that means admins.
+    pub fn can_moderate(&self, identity: &Id) -> bool {
+        self.is_admin(identity)
+    }
+
     pub fn is_member(&self, identity: &Id) -> bool {
         self.member(identity).is_some()
     }

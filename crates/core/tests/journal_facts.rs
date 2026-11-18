@@ -643,3 +643,90 @@ fn star_needs_on() {
         Err(JournalError::Entry(EntryError::MissingField(1)))
     );
 }
+
+#[test]
+fn pin_lock_move_reasons() {
+    use journal_core::journal::ReasonCode;
+    let post = Id::hash_of(b"post");
+    let topic = Id::hash_of(b"topic");
+    let good = [
+        JournalFacts::ModPin {
+            post,
+            position: Some(3),
+            reason: Some(ReasonCode::Rules),
+        },
+        JournalFacts::ModPin {
+            post,
+            position: None,
+            reason: None,
+        },
+        JournalFacts::ModLock {
+            post,
+            locked: true,
+            reason: Some(ReasonCode::Spam),
+        },
+        JournalFacts::ModLock {
+            post,
+            locked: false,
+            reason: None,
+        },
+        JournalFacts::ModMove {
+            post,
+            to_topic: topic,
+            reason: ReasonCode::OffTopic,
+        },
+    ];
+    for facts in good {
+        let name = facts.entry_type();
+        assert_round_trip(later_envelope(name, facts.to_value(), false), &facts);
+        assert_round_trip(later_envelope(name, facts.to_value(), true), &facts);
+    }
+
+    let pin_no_reason = JournalFacts::ModPin {
+        post,
+        position: Some(1),
+        reason: None,
+    };
+    assert_eq!(
+        read(&later_envelope("mod.pin", pin_no_reason.to_value(), false)),
+        Err(JournalError::ReasonRequired)
+    );
+    let lock_no_reason = JournalFacts::ModLock {
+        post,
+        locked: true,
+        reason: None,
+    };
+    assert_eq!(
+        read(&later_envelope(
+            "mod.lock",
+            lock_no_reason.to_value(),
+            false
+        )),
+        Err(JournalError::ReasonRequired)
+    );
+    let moved = JournalFacts::ModMove {
+        post,
+        to_topic: topic,
+        reason: ReasonCode::OffTopic,
+    }
+    .to_value();
+    assert_eq!(
+        read(&later_envelope(
+            "mod.move",
+            with_key(&moved, 2, None),
+            false
+        )),
+        Err(JournalError::Entry(EntryError::MissingField(2)))
+    );
+    let pinned = JournalFacts::ModPin {
+        post,
+        position: Some(1),
+        reason: Some(ReasonCode::Rules),
+    }
+    .to_value();
+    let too_far = with_key(&pinned, 1, Some(Value::Uint(70_000)));
+    assert_eq!(
+        read(&later_envelope("mod.pin", too_far, false)),
+        Err(JournalError::BadPosition)
+    );
+}
