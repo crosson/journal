@@ -2,6 +2,7 @@ use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 
 use crate::error::EntryError;
 use crate::id::Id;
+use crate::registry::LABEL_ENTRY;
 
 pub const PUBLIC_KEY_LEN: usize = 32;
 pub const SIGNATURE_LEN: usize = 64;
@@ -27,9 +28,10 @@ impl SecretKey {
         PublicKey(self.0.verifying_key().to_bytes())
     }
 
-    /// Sign an entry Id. We always sign the Id, never the raw entry.
-    pub fn sign_id(&self, id: &Id) -> Signature {
-        Signature(self.0.sign(&id.to_bytes()).to_bytes())
+    /// Sign an entry Id under the entry label. We always sign the Id, never the raw entry.
+    pub fn sign_entry_id(&self, id: &Id) -> Signature {
+        let message = labeled(LABEL_ENTRY, &id.to_bytes());
+        Signature(self.0.sign(&message).to_bytes())
     }
 }
 
@@ -43,11 +45,12 @@ impl PublicKey {
         &self.0
     }
 
-    /// Check a signature on an Id. Uses strict checking to block altered signatures.
-    pub fn verify_id(&self, id: &Id, signature: &Signature) -> Result<(), EntryError> {
+    /// Check an entry signature. Uses strict checking to block altered signatures.
+    pub fn verify_entry_id(&self, id: &Id, signature: &Signature) -> Result<(), EntryError> {
         let key = VerifyingKey::from_bytes(&self.0).map_err(|_| EntryError::BadPublicKey)?;
         let sig = ed25519_dalek::Signature::from_bytes(&signature.0);
-        key.verify_strict(&id.to_bytes(), &sig)
+        let message = labeled(LABEL_ENTRY, &id.to_bytes());
+        key.verify_strict(&message, &sig)
             .map_err(|_| EntryError::BadSignature)
     }
 }
@@ -63,6 +66,16 @@ impl Signature {
     pub fn as_bytes(&self) -> &[u8; SIGNATURE_LEN] {
         &self.0
     }
+}
+
+/// The bytes we really sign: label, a zero byte, then the data (SPEC §13.1).
+/// The label stops a signature made for one purpose being used for another.
+fn labeled(label: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut message = Vec::with_capacity(label.len() + 1 + data.len());
+    message.extend_from_slice(label);
+    message.push(0);
+    message.extend_from_slice(data);
+    message
 }
 
 #[cfg(test)]
@@ -99,15 +112,54 @@ mod tests {
     }
 
     #[test]
-    fn sign_and_verify_id() {
+    fn sign_and_verify_entry_id() {
         let key = SecretKey::from_seed(&[1u8; 32]);
         let id = Id::hash_of(b"entry");
-        let sig = key.sign_id(&id);
-        assert_eq!(key.public_key().verify_id(&id, &sig), Ok(()));
+        let sig = key.sign_entry_id(&id);
+        assert_eq!(key.public_key().verify_entry_id(&id, &sig), Ok(()));
         let other = Id::hash_of(b"other");
         assert_eq!(
-            key.public_key().verify_id(&other, &sig),
+            key.public_key().verify_entry_id(&other, &sig),
             Err(EntryError::BadSignature)
         );
+    }
+
+    #[test]
+    fn labeled_message_layout() {
+        assert_eq!(labeled(b"ab", &[7, 8]), vec![b'a', b'b', 0, 7, 8]);
+        assert_eq!(&labeled(LABEL_ENTRY, &[])[..], b"jrnl entry v1\0");
+    }
+
+    /// A signature over the bare Id, with no label, must not pass.
+    #[test]
+    fn unlabeled_signature_is_refused() {
+        let key = SecretKey::from_seed(&[1u8; 32]);
+        let id = Id::hash_of(b"entry");
+        let bare = Signature(key.0.sign(&id.to_bytes()).to_bytes());
+        assert_eq!(
+            key.public_key().verify_entry_id(&id, &bare),
+            Err(EntryError::BadSignature)
+        );
+    }
+
+    /// A signature made under some other label must not pass as an entry signature.
+    #[test]
+    fn other_label_signature_is_refused() {
+        let key = SecretKey::from_seed(&[1u8; 32]);
+        let id = Id::hash_of(b"entry");
+        for label in [
+            &b"jrnl challenge v1"[..],
+            b"jrnl approval v1",
+            b"jrnl entry v2",
+            b"",
+        ] {
+            let message = labeled(label, &id.to_bytes());
+            let sig = Signature(key.0.sign(&message).to_bytes());
+            assert_eq!(
+                key.public_key().verify_entry_id(&id, &sig),
+                Err(EntryError::BadSignature),
+                "{label:?}"
+            );
+        }
     }
 }

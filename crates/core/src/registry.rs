@@ -10,6 +10,9 @@ pub const HASH_BLAKE3: u8 = 1;
 /// Signature algorithm number in the envelope `alg` field.
 pub const SIG_ED25519: u8 = 1;
 
+/// Label signed before every entry Id (SPEC §13.1 signing labels).
+pub const LABEL_ENTRY: &[u8] = b"jrnl entry v1";
+
 /// The entry that starts a journal. Its hash is the journal ID.
 pub const JOURNAL_GENESIS: &str = "journal.genesis";
 

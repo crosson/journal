@@ -63,7 +63,7 @@ fn signature_from_another_key_is_caught() {
     let signed = sign_envelope(test_envelope(&key, &body), &key).unwrap();
     let other = SecretKey::from_seed(&[9u8; 32]);
     let mut wire = signed.envelope_bytes().to_vec();
-    wire.extend_from_slice(other.sign_id(&signed.id).as_bytes());
+    wire.extend_from_slice(other.sign_entry_id(&signed.id).as_bytes());
     assert_eq!(open_envelope(&wire), Err(EntryError::BadSignature));
 }
 
@@ -149,7 +149,7 @@ fn envelope_rules() {
 /// Sign raw envelope bytes we built by hand, to test the decoder path.
 fn sign_raw(key: &SecretKey, bytes: &[u8]) -> Vec<u8> {
     let mut wire = bytes.to_vec();
-    wire.extend_from_slice(key.sign_id(&Id::hash_of(bytes)).as_bytes());
+    wire.extend_from_slice(key.sign_entry_id(&Id::hash_of(bytes)).as_bytes());
     wire
 }
 

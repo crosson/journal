@@ -42,7 +42,7 @@ pub fn sign_envelope(envelope: Envelope, key: &SecretKey) -> Result<SignedEnvelo
         return Err(EntryError::TooLarge);
     }
     let id = Id::hash_of(&envelope_bytes);
-    let signature = key.sign_id(&id);
+    let signature = key.sign_entry_id(&id);
     Ok(SignedEnvelope {
         envelope,
         id,
@@ -64,7 +64,7 @@ pub fn open_envelope(data: &[u8]) -> Result<SignedEnvelope, EntryError> {
     let signature = Signature::from_bytes(sig_bytes)?;
     let envelope = Envelope::from_value(&value)?;
     let id = Id::hash_of(envelope_bytes);
-    envelope.signer.verify_id(&id, &signature)?;
+    envelope.signer.verify_entry_id(&id, &signature)?;
     Ok(SignedEnvelope {
         envelope,
         id,

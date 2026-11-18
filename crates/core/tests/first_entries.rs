@@ -133,7 +133,7 @@ fn later_entries_use_the_first_entry_hash() {
 /// Sign hand-built envelope bytes, so we test the decoder and not just `check`.
 fn sign_raw(key: &SecretKey, bytes: &[u8]) -> Vec<u8> {
     let mut wire = bytes.to_vec();
-    wire.extend_from_slice(key.sign_id(&Id::hash_of(bytes)).as_bytes());
+    wire.extend_from_slice(key.sign_entry_id(&Id::hash_of(bytes)).as_bytes());
     wire
 }
 
