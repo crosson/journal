@@ -117,6 +117,29 @@ impl fmt::Display for EntryError {
 
 impl std::error::Error for EntryError {}
 
+/// Why a seed phrase could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeedError {
+    /// How many words were given. We need exactly 24.
+    WrongWordCount(usize),
+    /// Which word is not in the list, counting from 1.
+    UnknownWord(usize),
+    /// The words are all real, but one is wrong or out of order.
+    BadChecksum,
+}
+
+impl fmt::Display for SeedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SeedError::WrongWordCount(count) => write!(f, "need 24 words, got {count}"),
+            SeedError::UnknownWord(position) => write!(f, "word {position} is not in the list"),
+            SeedError::BadChecksum => f.write_str("a word is wrong or out of order"),
+        }
+    }
+}
+
+impl std::error::Error for SeedError {}
+
 impl From<CborError> for EntryError {
     fn from(inner: CborError) -> Self {
         EntryError::Cbor(inner)

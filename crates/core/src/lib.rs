@@ -9,11 +9,13 @@ pub mod id;
 pub mod keys;
 pub mod limits;
 pub mod registry;
+pub mod seed;
 pub mod signed;
 
 pub use body::{Body, check_body};
 pub use envelope::Envelope;
-pub use error::{CborError, EntryError};
+pub use error::{CborError, EntryError, SeedError};
 pub use id::Id;
 pub use keys::{PublicKey, SecretKey, Signature};
+pub use seed::Seed;
 pub use signed::{SignedEnvelope, open_envelope, sign_envelope};
