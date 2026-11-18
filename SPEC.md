@@ -393,11 +393,19 @@ A single stolen admin key must only be able to do **reversible** damage.
 **Quorum actions** — require signatures from a **majority of current admins** in one entry (`approvals`):
 - Adding or removing an admin
 - Archiving the journal
-- Changing quorum settings
+
+(Majority is fixed; there are no quorum settings to change in v1.)
 
 Everything else stays single-admin because it's reversible: topics, knobs, appointing/removing mods, rules posts.
 
 Each approval signs the `jrnl approval v1` label (§13.1), so it covers exactly one action in one journal and can't be replayed elsewhere.
+
+**How approvals work:**
+- An approval is `{admin, signer, sig}`: `signer` is one of that admin's **device keys**, and it must hold a cert from the admin allowing `moderate` (so an app key, never a web key), not revoked — checked like any entry's signer (§4.4). Root keys stay offline.
+- The entry's **author counts as one approval**: signing the entry is agreeing. `approvals` holds the others.
+- **Majority** means more than half of the admins in the entry's causal past. Only approvals from admins who are still admins there count, and each admin counts once.
+- **No replays.** Every quorum action carries a random 16-byte `nonce` fact. A quorum action is invalid if one with the same facts is already in its causal past, so old approvals can never be reused after things change. Doing the same thing again needs a new nonce and fresh approvals.
+- Time is never checked (timestamps can be faked, §11). Clients may still warn when approvals look old.
 
 Effect: a thief with one admin key can't remove the real admins, can't add sock-puppet admins to win a vote (adding needs majority too), and can't freeze the community. Other admins undo the damage and remove the thief.
 
@@ -518,7 +526,7 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 |---|---|---|
 | Genesis | Founder | First entry; defines knobs |
 | Rules update (knobs, rules posts) | Admin | |
-| Add/remove admin, archive journal, change quorum settings | **Admin quorum** | Majority of current admins' signatures in one entry (§6.9) |
+| Add/remove admin, archive journal | **Admin quorum** | Majority of current admins' signatures in one entry (§6.9) |
 | Snapshot | Fork/successor creator | Immediately after its genesis |
 | Topic create / edit / archive | Admin | |
 | Add/remove moderator | Admin | |
@@ -706,12 +714,12 @@ Body {                   // stored alongside the envelope, not inside it
 |---|---|---|
 | `journal.genesis` | `admins: [Id]`, `knobs` (all of them), optional `parent: {journal, split: [Id], kind: fork \| successor}` | `name` (≤64), `description` (≤500) |
 | `journal.knobs` | partial `knobs` update (never `visibility`; `protocol` only as current + 1); must change something | `name?` (≤64), `description?` (≤500) |
-| `role.grant` | `target`, `role: admin \| mod`; for `admin`: `approvals: [{admin, sig}]` meeting quorum | — |
-| `role.revoke` | `target`, `role`, `cut`, `reason_code`; for `admin`: `approvals: [{admin, sig}]` meeting quorum. Stepping down (target = own identity) needs neither (§6.9) | `note?` |
+| `role.grant` | `target` (a member), `role: admin \| mod`; for `admin`: `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum (§6.9). Getting a role graduates you from probation | — |
+| `role.revoke` | `target`, `role`, `reason_code`; for `admin`: `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum (§6.9). Stepping down (target = own identity) needs no reason and no approvals. No `cut`: its own causal past is the cut (§9.4) | `note?` |
 | `topic.create` | `post_rights: members \| mods` | `title` (≤100), `description` (≤500), `order` (u16) |
 | `topic.update` | `topic`, `post_rights?`, `archived?` (an archived topic takes no new posts; its posts still take comments); must change something | `title?`, `description?`, `order?` |
 | `journal.snapshot` | `part`, `of`, any of `members` / `roles` / `invites` / `topics` / `pinned` / `carried_posts` (§7.3) | — |
-| `journal.archive` | `successor?`, `final_heads: [Id]`, `approvals: [{admin, sig}]` meeting quorum — freezes the journal (§7.2) | — |
+| `journal.archive` | `successor?`, `final_heads: [Id]`, `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum — freezes the journal (§7.2) | — |
 
 One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), and an **archive successor** (`parent.kind = successor`).
 
