@@ -548,10 +548,10 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 ```
 Entry {
   v:        u16          // envelope version (starts at 1)
-  log:      Id           // which log: a journal ID or an identity ID
+  log:      Id | null    // which log: a journal ID or an identity ID (null only in a log's first entry, see below)
   type:     text         // e.g. "post.create"
   tv:       u16          // version of that type's body schema
-  author:   Id           // identity ID
+  author:   Id | null    // identity ID (null only in id.inception, see below)
   signer:   PubKey       // device key (journal logs) or root key (identity log)
   alg:      u8           // signature algorithm (1 = Ed25519) — inside signed content to prevent downgrade
   seq:      u64          // per-signer sequence number within this log
@@ -570,6 +570,7 @@ Body {                   // stored alongside the envelope, not inside it
 
 - **Entry ID** = hash of canonical encoding of the envelope (everything except `sig`); stored as **1-byte hash-algorithm tag + 32-byte digest**.
 - **Detached body:** the envelope commits to `body_hash`, not the body. Bodies can be dropped (delete/prune) while the envelope, signatures, DAG links and per-device chains stay verifiable. The nonce makes deleted short content unguessable from its hash.
+- **First entries can't name themselves.** A journal ID is the hash of its `journal.genesis`, and an identity ID is the hash of its `id.inception`, so those entries can't contain their own ID. In `journal.genesis`, `log` is null. In `id.inception`, `log` and `author` are both null. The ID is the entry's hash. Null `log` or `author` in any other entry type is invalid.
 - Body tables below list the fields of `content`.
 - **Everything is addressed by the hash of the entry that created it:** journal ID = genesis entry ID; topic ID = `topic.create` ID; post ID = `post.create` ID. No separately generated UUIDs; IDs are unforgeable.
 - **Canonical CBOR** (RFC 8949 deterministic encoding): shortest integer forms, sorted map keys, definite lengths only, **no floats anywhere**, **small integer map keys** on the wire (field names in this spec map to integer keys in a registry; saves ~50 bytes/entry, which matters for stars).
