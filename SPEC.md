@@ -145,6 +145,8 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
 
 ### 4.5 Revocation
 - Revocation entries specify a **causal cut**: the last legitimate entry hashes from that key. Anything else signed by that key is void.
+- **One revoke covers every journal.** `id.device_revoke` lives in the owner's identity log, which every journal that identity is in reads; no journal admin is involved. Its cut lists the device's last good entry in **every** journal it wrote in. In a journal the cut lists nothing for, all of that device's entries are void, so a thief's posts there can't survive.
+- **"I lost this device"** in the client writes a revoke into **each** of the user's identity logs that certified the device (one per journal under the default of a new identity per journal), in one step.
 
 ### 4.6 Loss vs. compromise
 **No social recovery** (rejected as ripe for abuse). The design goal: a *lost* key is an inconvenience; a key *used by an attacker* is the threat.
@@ -531,7 +533,7 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 1. **Structural** (envelope alone): canonical encoding, known version, required fields and facts per type, hash = ID, signature valid. Size limits are checked on `body_len`, before any body is fetched.
 2. **Identity** (identity log): device key certified by current root; cert scope covers journal + action; cert not revoked as of causal past.
 3. **Authorization** (journal causal past): role permits action; target exists; target state allows it (e.g., post not locked).
-4. **Per-device chain**: within each journal, each device's entries carry a sequence number and reference that device's previous entry. Two entries with the same sequence number = **cryptographic proof of misbehavior**; clients flag the identity. This prevents backdating.
+4. **Per-device chain**: within each journal, each device's entries carry a sequence number and reference that device's previous entry: the first is `seq` 0 with no `prev`; each later one has `seq` one more than its `prev`, which must be the same device's entry in this journal. Two entries with the same sequence number = **cryptographic proof of misbehavior** (the key is in someone else's hands): **both are void**, anything that device builds on either waits, and the proof is kept against the **device** (like a bad-body proof, §9.7). The owner recovers by revoking the device. This prevents backdating.
 5. **Body** (§9.7): the body matches `body_hash` and passes the body rules (§8), unless the entry is covered by a delete, prune, or hide.
 
 ### 9.3 Authorization table
@@ -554,10 +556,23 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 | Star / unstar | Member | Probation stars valid but uncounted |
 
 ### 9.4 Concurrency
-- **Rule 1 — Revocations cut.** Revocation-type entries (revoke member, remove mod, lock, revoke device key) record the latest entries the author had seen. Any entry requiring the revoked right that is **not in the revocation's causal past** is invalid, regardless of claimed parents.
+- **Rule 1 — Revocations cut.** Revocation-type entries record the latest entries the author had seen (their causal past). Any entry requiring the revoked right that is **not in the revocation's causal past** is void, regardless of claimed parents:
+
+  | Revocation | Voids, if not in its causal past |
+  |---|---|
+  | `member.revoke` (with its branch) | the removed people's entries |
+  | `member.leave` | the leaver's entries beyond each device's `seq` in its cut |
+  | `role.revoke` (incl. stepping down and admin removal) | that person's entries that needed the role |
+  | `mod.lock` | new comments on that post |
+  | `invite.revoke` | admits that used that invite |
+  | `id.device_revoke` | that device's entries not in its cut's causal past (§4.5) |
+  | `id.retire` | all that identity's entries not in its cut's causal past |
+
+  - **Clashing revocations** take effect in causal order; concurrent ones go lower hash first. A revocation voided by one ahead of it never takes effect (e.g., mutual admin removal: exactly one side wins).
+  - **Void entries stay as links.** A void entry keeps its place in the history, so honest entries that list it as a parent are not stuck, but it has no effect: it is not shown, counts for nothing, grants nothing, and needs no body (§9.7). An entry that *targets* it (a comment on a void post, a star, an edit) is judged as if it never existed.
 - **Rule 2 — Deterministic tiebreak.** Otherwise: if one entry has the other in its causal past, the later wins; if truly concurrent, **lower hash wins**. (Edits keep both versions in history.)
 - **Settings are settled one at a time.** For knobs and topic fields, each setting gets its own tiebreak: concurrent changes to different settings all apply. Exception: for `protocol`, the highest level wins (§13.4).
-- Mutual admin removal resolves by tiebreak technically; socially → fork.
+- Mutual admin removal resolves by tiebreak technically (Rule 1, clashing revocations); socially → fork.
 
 ### 9.5 Hide, prune, delete
 
@@ -568,6 +583,7 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 | **Delete** | Author | No | No | "[deleted by author]" |
 
 - **Hide** is the default, gentle tool: content stays one click away. Communities that never want to remove anything can use only hide.
+- **Threads go with their post (display).** When a post is hidden, pruned, or void, clients collapse its whole thread, so replies pointing at spam drop out of sight too. The replies' own words stay unless their authors delete them or an admin prunes them. (A "prune with replies" admin option could come later if communities ask; it is left out for now because it removes other people's words in bulk.)
 - **Prune** drops the body for good (e.g., spam, or content the community won't carry). Envelope kept, body dropped. Prune is an admin power checked by transparency and forks, not by the protocol judging content.
 - **Authors keep proof.** When your content is pruned, your own client keeps your copy, marked "removed by an admin", and does not serve it to peers. The kept envelope (signed by you, holding `body_hash`) plus the signed prune entry let anyone check: *this exact text was in the journal, and this admin removed it, on this date, with this reason.* Neither side can fake it. The client can export this proof.
 - **Pruned content can return in a fork** whose history doesn't include the prune: the author supplies the body, and it's accepted because it matches `body_hash`.
