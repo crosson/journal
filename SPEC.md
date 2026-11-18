@@ -83,6 +83,7 @@ Both clients wrap the same core library.
     - Root key number `r` of identity number `i` (both count from 0; root 0 is the inception key) = Ed25519 secret key `BLAKE3-derive_key("jrnl root key v1", seed ‖ i as u32 big-endian ‖ r as u32 big-endian)`.
     - `next_root_hash` = Id of `BLAKE3("jrnl next root v1" ‖ 0x00 ‖ next root public key)`, stored like any Id (tag + digest).
 - **Device subkeys** do all day-to-day signing (desktop app included).
+  - Device keys are **random, not derived from the seed**. A lost device key is revoked and replaced, so it needs no backup, and a leaked seed doesn't reveal device keys.
 
 ### 4.2 Identity ID
 - Identity ID = **hash of the user's inception entry**, not the root public key.
