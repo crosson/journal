@@ -1,0 +1,182 @@
+//! Reading a journal's entries in any arrival order (SPEC §9).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::error::JournalError;
+use crate::id::Id;
+use crate::journal::facts::{JournalFacts, read_journal_facts};
+use crate::journal::knobs::{Admission, KnobChanges, Visibility};
+use crate::journal::settings::Settings;
+use crate::journal::state::{Accepted, JournalState};
+use crate::signed::SignedEnvelope;
+
+/// Read one journal. `entries` may be in any order and may include duplicates;
+/// the answer is always the same.
+pub fn build_journal(
+    journal: &Id,
+    entries: &[SignedEnvelope],
+) -> Result<JournalState, JournalError> {
+    let mut entries: Vec<&SignedEnvelope> = entries.iter().collect();
+    entries.sort_by_key(|entry| entry.id);
+    entries.dedup_by_key(|entry| entry.id);
+
+    let mut state = start_from_genesis(journal, &entries)?;
+    let mut waiting = Vec::new();
+    for entry in entries {
+        if entry.id == *journal {
+            continue;
+        }
+        match read_for_journal(journal, entry) {
+            Ok(facts) => waiting.push((entry, facts)),
+            Err(JournalError::NeedsNewerProtocol) => {
+                state.needs_newer = true;
+                state.not_placed.push(entry.id);
+            }
+            Err(error) => state.rejected.push((entry.id, error)),
+        }
+    }
+    judge_in_causal_order(&mut state, waiting);
+    state.rejected.sort_by_key(|(id, _)| *id);
+    state.not_placed.sort();
+    Ok(state)
+}
+
+fn start_from_genesis(
+    journal: &Id,
+    entries: &[&SignedEnvelope],
+) -> Result<JournalState, JournalError> {
+    let Some(genesis) = entries.iter().find(|entry| entry.id == *journal) else {
+        return Err(JournalError::NoGenesis);
+    };
+    let facts = read_journal_facts(&genesis.envelope)?;
+    let JournalFacts::Genesis { admins, knobs, .. } = &facts else {
+        return Err(JournalError::NoGenesis);
+    };
+    let founder = genesis.envelope.author.ok_or(JournalError::NoGenesis)?;
+    let mut accepted = BTreeMap::new();
+    let genesis_admins = admins.clone();
+    let genesis_knobs = *knobs;
+    accepted.insert(
+        *journal,
+        Accepted {
+            author: founder,
+            facts,
+            past: BTreeSet::new(),
+        },
+    );
+    Ok(JournalState {
+        id: *journal,
+        founder,
+        genesis_admins,
+        genesis_knobs,
+        accepted,
+        rejected: Vec::new(),
+        not_placed: Vec::new(),
+        needs_newer: false,
+    })
+}
+
+/// Checks that need only the entry and the journal ID.
+fn read_for_journal(journal: &Id, entry: &SignedEnvelope) -> Result<JournalFacts, JournalError> {
+    if entry.envelope.log != Some(*journal) {
+        return Err(JournalError::WrongLog);
+    }
+    if entry.envelope.parents.is_empty() {
+        return Err(JournalError::NoParents);
+    }
+    read_journal_facts(&entry.envelope)
+}
+
+/// Judge each entry once all its parents are accepted. A verdict depends only
+/// on the entry and its own causal past, so the order we go in doesn't matter.
+fn judge_in_causal_order(
+    state: &mut JournalState,
+    mut waiting: Vec<(&SignedEnvelope, JournalFacts)>,
+) {
+    loop {
+        let mut progress = false;
+        let mut still_waiting = Vec::new();
+        for (entry, facts) in waiting {
+            let Some(past) = state.past_of(&entry.envelope.parents) else {
+                still_waiting.push((entry, facts));
+                continue;
+            };
+            progress = true;
+            let settings = state.settings_at(&past);
+            match check_entry(&settings, entry, &facts) {
+                Ok(()) => accept(state, entry, facts, past),
+                Err(error) => state.rejected.push((entry.id, error)),
+            }
+        }
+        waiting = still_waiting;
+        if !progress {
+            break;
+        }
+    }
+    state
+        .not_placed
+        .extend(waiting.iter().map(|(entry, _)| entry.id));
+}
+
+fn accept(
+    state: &mut JournalState,
+    entry: &SignedEnvelope,
+    facts: JournalFacts,
+    past: BTreeSet<Id>,
+) {
+    let Some(author) = entry.envelope.author else {
+        return;
+    };
+    state.accepted.insert(
+        entry.id,
+        Accepted {
+            author,
+            facts,
+            past,
+        },
+    );
+}
+
+/// Rules that need the journal as this entry saw it.
+fn check_entry(
+    settings: &Settings,
+    entry: &SignedEnvelope,
+    facts: &JournalFacts,
+) -> Result<(), JournalError> {
+    let author = entry.envelope.author.ok_or(JournalError::NotAdmin)?;
+    match facts {
+        JournalFacts::Genesis { .. } => Err(JournalError::GenesisNotFirst),
+        JournalFacts::Knobs(changes) => {
+            require_admin(settings, &author)?;
+            check_knob_changes(settings, changes)
+        }
+        JournalFacts::TopicCreate { .. } => require_admin(settings, &author),
+        JournalFacts::TopicUpdate { topic, .. } => {
+            require_admin(settings, &author)?;
+            match settings.topic(topic) {
+                Some(_) => Ok(()),
+                None => Err(JournalError::UnknownTopic),
+            }
+        }
+    }
+}
+
+fn require_admin(settings: &Settings, author: &Id) -> Result<(), JournalError> {
+    match settings.is_admin(author) {
+        true => Ok(()),
+        false => Err(JournalError::NotAdmin),
+    }
+}
+
+fn check_knob_changes(settings: &Settings, changes: &KnobChanges) -> Result<(), JournalError> {
+    if let Some(level) = changes.protocol
+        && u32::from(level) != u32::from(settings.knobs.protocol) + 1
+    {
+        return Err(JournalError::ProtocolNotNext);
+    }
+    let private = settings.knobs.visibility == Visibility::Private;
+    if private && changes.admission == Some(Admission::Open) {
+        return Err(JournalError::OpenWhilePrivate);
+    }
+    Ok(())
+}

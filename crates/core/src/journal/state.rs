@@ -1,0 +1,65 @@
+//! What we know about one journal after reading its entries (SPEC §5, §6).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::error::JournalError;
+use crate::id::Id;
+use crate::journal::facts::JournalFacts;
+use crate::journal::knobs::Knobs;
+
+/// One entry that passed every check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Accepted {
+    pub author: Id,
+    pub facts: JournalFacts,
+    /// Every entry this one had seen: its causal past, not counting itself.
+    pub past: BTreeSet<Id>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JournalState {
+    pub id: Id,
+    pub founder: Id,
+    pub genesis_admins: Vec<Id>,
+    pub genesis_knobs: Knobs,
+    /// Accepted entries, genesis included.
+    pub accepted: BTreeMap<Id, Accepted>,
+    /// Entries that broke a rule, sorted by ID.
+    pub rejected: Vec<(Id, JournalError)>,
+    /// Entries with no verdict yet, e.g. waiting for a missing parent. Sorted.
+    pub not_placed: Vec<Id>,
+    /// Set when an entry needs a newer protocol level than this code knows.
+    /// The client should go read-only for this journal (SPEC §13.5).
+    pub needs_newer: bool,
+}
+
+impl JournalState {
+    /// Did entry `a` happen before entry `b`? True if `a` is in `b`'s causal past.
+    pub fn is_before(&self, a: &Id, b: &Id) -> bool {
+        self.accepted
+            .get(b)
+            .is_some_and(|entry| entry.past.contains(a))
+    }
+
+    /// The causal past of a new entry with these parents: the parents and all
+    /// they had seen. None if a parent has not been accepted.
+    pub fn past_of(&self, parents: &[Id]) -> Option<BTreeSet<Id>> {
+        let mut past = BTreeSet::new();
+        for parent in parents {
+            let entry = self.accepted.get(parent)?;
+            past.insert(*parent);
+            past.extend(entry.past.iter().copied());
+        }
+        Some(past)
+    }
+
+    /// Of these changes to one setting, the one that wins (SPEC §9.4): drop any
+    /// change another one had seen, then lower hash wins.
+    pub fn latest<T: Copy>(&self, changes: &[(Id, T)]) -> Option<T> {
+        changes
+            .iter()
+            .filter(|(id, _)| !changes.iter().any(|(other, _)| self.is_before(id, other)))
+            .min_by_key(|(id, _)| *id)
+            .map(|(_, value)| *value)
+    }
+}

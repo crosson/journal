@@ -244,6 +244,12 @@ pub enum JournalError {
     VisibilityIsFixed,
     NothingChanged,
     NeedsNewerProtocol,
+    NoGenesis,
+    WrongLog,
+    NoParents,
+    NotAdmin,
+    ProtocolNotNext,
+    UnknownTopic,
 }
 
 impl fmt::Display for JournalError {
@@ -269,6 +275,12 @@ impl fmt::Display for JournalError {
             JournalError::VisibilityIsFixed => "visibility can only be set in genesis",
             JournalError::NothingChanged => "this entry changes nothing",
             JournalError::NeedsNewerProtocol => "this journal needs a newer version",
+            JournalError::NoGenesis => "the journal's genesis is missing",
+            JournalError::WrongLog => "entry belongs to another journal",
+            JournalError::NoParents => "entry must list at least one parent",
+            JournalError::NotAdmin => "only an admin may do this",
+            JournalError::ProtocolNotNext => "protocol may only go up by one",
+            JournalError::UnknownTopic => "topic is not in this entry's past",
         };
         f.write_str(text)
     }
