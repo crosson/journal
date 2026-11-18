@@ -3,6 +3,7 @@
 pub mod body;
 pub mod cbor;
 pub mod derive;
+pub mod display;
 pub mod envelope;
 pub mod error;
 mod fields;
