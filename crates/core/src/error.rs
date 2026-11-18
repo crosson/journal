@@ -134,6 +134,14 @@ pub enum IdentityError {
     BadJournals,
     BadLabel,
     CertAlreadyExpired,
+    NoInception,
+    WrongLog,
+    WrongAuthor,
+    WrongSigner,
+    BadSequence,
+    TimeWentBack,
+    UnknownCert,
+    CertAlreadyRevoked,
 }
 
 impl fmt::Display for IdentityError {
@@ -153,6 +161,14 @@ impl fmt::Display for IdentityError {
             IdentityError::BadJournals => "journals must be \"*\" or a list with no repeats",
             IdentityError::BadLabel => "label is too long or has control characters",
             IdentityError::CertAlreadyExpired => "cert expires before it was made",
+            IdentityError::NoInception => "the identity's inception is missing",
+            IdentityError::WrongLog => "entry belongs to another log",
+            IdentityError::WrongAuthor => "entry names another author",
+            IdentityError::WrongSigner => "entry is not signed by the right root key",
+            IdentityError::BadSequence => "sequence number does not follow the previous entry",
+            IdentityError::TimeWentBack => "entry time is before the previous entry",
+            IdentityError::UnknownCert => "revoked cert is not in this log",
+            IdentityError::CertAlreadyRevoked => "cert is already revoked",
         };
         f.write_str(text)
     }

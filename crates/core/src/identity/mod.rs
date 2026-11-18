@@ -2,6 +2,10 @@
 
 mod cert;
 mod facts;
+mod log;
+mod state;
 
 pub use cert::{Action, DeviceCert, DeviceKind, JournalScope};
 pub use facts::{IdentityFacts, read_identity_facts};
+pub use log::build_identity;
+pub use state::{CertRecord, IdentityState, LogStatus};
