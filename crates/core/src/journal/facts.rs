@@ -3,32 +3,24 @@
 use crate::cbor::Value;
 use crate::envelope::Envelope;
 use crate::error::JournalError;
-use crate::fields::{field, get_id, get_id_list, get_text, id_value, optional_bool, optional_text};
+use crate::fields::{field, get_id, get_id_list, get_text, optional_bool, optional_text};
 use crate::id::Id;
 use crate::journal::content_facts::{
-    one_id_value, read_comment_post, read_delete_target, read_edit_target, read_post_topic,
-    read_star, star_value,
+    read_comment_post, read_delete_target, read_edit_target, read_post_topic, read_star,
 };
-use crate::journal::genesis::{
-    Parent, PostRights, check_genesis, id_list, parent_value, read_parent,
-};
+use crate::journal::genesis::{Parent, PostRights, check_genesis, read_parent};
 use crate::journal::knobs::{KnobChanges, Knobs};
 use crate::journal::member_facts::{
-    InviteProof, LeaveCut, approve_value, invite_create_value, invite_revoke_value,
-    member_admit_value, member_leave_value, member_revoke_value, read_approve_target,
-    read_invite_proof, read_invite_pub, read_invite_revoke, read_member_leave, read_member_revoke,
-    read_uses,
+    InviteProof, LeaveCut, read_approve_target, read_invite_proof, read_invite_pub,
+    read_invite_revoke, read_member_leave, read_member_revoke, read_uses,
 };
-use crate::journal::mod_facts::{
-    lock_value, move_value, pin_value, read_lock, read_move, read_pin,
-};
+use crate::journal::mod_facts::{read_lock, read_move, read_pin};
 use crate::journal::reason::{ReasonCode, Sweep};
 use crate::keys::PublicKey;
 use crate::registry::{
     COMMENT_CREATE, CONTENT_DELETE, CONTENT_EDIT, INVITE_CREATE, INVITE_REVOKE, JOURNAL_GENESIS,
     JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE, MOD_LOCK, MOD_MOVE,
-    MOD_PIN, POST_CREATE, STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, comment_create_key,
-    content_delete_key, content_edit_key, genesis_key, journal_knobs_key, post_create_key,
+    MOD_PIN, POST_CREATE, STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, genesis_key, journal_knobs_key,
     topic_create_key, topic_update_key,
 };
 
@@ -132,91 +124,6 @@ impl JournalFacts {
             JournalFacts::ModPin { .. } => MOD_PIN,
             JournalFacts::ModLock { .. } => MOD_LOCK,
             JournalFacts::ModMove { .. } => MOD_MOVE,
-        }
-    }
-
-    pub fn to_value(&self) -> Value {
-        match self {
-            JournalFacts::Genesis {
-                admins,
-                knobs,
-                parent,
-            } => {
-                let mut pairs = vec![
-                    (Value::Uint(genesis_key::ADMINS), id_list(admins)),
-                    (Value::Uint(genesis_key::KNOBS), knobs.to_value()),
-                ];
-                if let Some(parent) = parent {
-                    pairs.push((Value::Uint(genesis_key::PARENT), parent_value(parent)));
-                }
-                Value::Map(pairs)
-            }
-            JournalFacts::Knobs(changes) => Value::Map(vec![(
-                Value::Uint(journal_knobs_key::KNOBS),
-                changes.to_value(),
-            )]),
-            JournalFacts::TopicCreate { post_rights } => Value::Map(vec![(
-                Value::Uint(topic_create_key::POST_RIGHTS),
-                text(post_rights.name()),
-            )]),
-            JournalFacts::TopicUpdate {
-                topic,
-                post_rights,
-                archived,
-            } => {
-                let mut pairs = vec![(Value::Uint(topic_update_key::TOPIC), id_value(topic))];
-                if let Some(rights) = post_rights {
-                    pairs.push((
-                        Value::Uint(topic_update_key::POST_RIGHTS),
-                        text(rights.name()),
-                    ));
-                }
-                if let Some(archived) = archived {
-                    pairs.push((
-                        Value::Uint(topic_update_key::ARCHIVED),
-                        Value::Bool(*archived),
-                    ));
-                }
-                Value::Map(pairs)
-            }
-            JournalFacts::InviteCreate { invite_pub, uses } => {
-                invite_create_value(invite_pub, *uses)
-            }
-            JournalFacts::MemberAdmit { invite } => member_admit_value(invite),
-            JournalFacts::ModApprove { target } => approve_value(target),
-            JournalFacts::InviteRevoke { invite, reason } => invite_revoke_value(invite, reason),
-            JournalFacts::MemberRevoke {
-                target,
-                reason,
-                sweep,
-                branch,
-            } => member_revoke_value(target, *reason, *sweep, *branch),
-            JournalFacts::MemberLeave {
-                delete_content,
-                cut,
-            } => member_leave_value(*delete_content, cut),
-            JournalFacts::PostCreate { topic } => one_id_value(post_create_key::TOPIC, topic),
-            JournalFacts::CommentCreate { post } => one_id_value(comment_create_key::POST, post),
-            JournalFacts::ContentEdit { target } => one_id_value(content_edit_key::TARGET, target),
-            JournalFacts::StarSet { post, on } => star_value(post, *on),
-            JournalFacts::ContentDelete { target } => {
-                one_id_value(content_delete_key::TARGET, target)
-            }
-            JournalFacts::ModPin {
-                post,
-                position,
-                reason,
-            } => pin_value(post, *position, reason),
-            JournalFacts::ModLock {
-                post,
-                locked,
-                reason,
-            } => lock_value(post, *locked, reason),
-            JournalFacts::ModMove {
-                post,
-                to_topic,
-                reason,
-            } => move_value(post, to_topic, *reason),
         }
     }
 }
@@ -380,8 +287,4 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
         return Err(JournalError::NothingChanged);
     }
     Ok(())
-}
-
-fn text(s: &str) -> Value {
-    Value::Text(s.to_string())
 }

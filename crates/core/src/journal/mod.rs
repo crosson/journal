@@ -5,6 +5,7 @@ mod build;
 mod content_facts;
 mod content_rules;
 mod facts;
+mod facts_value;
 mod genesis;
 mod knobs;
 mod member_facts;
