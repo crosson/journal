@@ -153,9 +153,27 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
   - **Sigil:** mirrored 5×5 grid + color(s), derived from the identity ID hash.
   - **Proquint name:** pronounceable two-word name from hash bits, e.g. `~lusab-dorif`.
   - **Short fingerprint** (hex).
-- Sigils/names are for **recognition, not verification** (grid ≈ 15 bits; sigil + name ≈ 47 bits — grindable).
+- Sigils/names are for **recognition, not verification** (grid 15 bits + color 4 bits = 19-bit sigil; with the 32-bit name, 51 bits — grindable).
   - Clients keep a local record of known identities and **warn on lookalikes**.
   - Full fingerprint shown when trust matters (accepting invites, mod certs).
+- The same rules apply to journal IDs (§5.4).
+
+**Exact rules (v1).** All come from `d`, the 32-byte digest of the ID (the ID without its 1-byte hash tag). Bytes are `d[0]`…`d[31]`.
+
+- **Proquint name** — from `d[0..4]`: two 16-bit big-endian words, each written as one proquint word, joined by `-`. A word `w` is five letters: consonant `(w >> 12) & 15`, vowel `(w >> 10) & 3`, consonant `(w >> 6) & 15`, vowel `(w >> 4) & 3`, consonant `w & 15`. Consonants: `b d f g h j k l m n p r s t v z` (0–15). Vowels: `a i o u` (0–3). Example: `lusab-dorif`. Clients show identities as `~lusab-dorif`.
+- **Grid** — from `d[4..6]` as a 16-bit big-endian number `g`. Only the left 3 columns are stored; columns 3 and 4 mirror columns 1 and 0. Cell (row `r`, column `c`), for `r` in 0–4 and `c` in 0–2, is filled when bit `14 − (3r + c)` of `g` is 1 (bit 0 = lowest). The top bit of `g` is unused.
+- **Color** — `d[6] >> 4` picks the fill color from this list (0–15):
+
+  | # | Color | # | Color | # | Color | # | Color |
+  |---|---|---|---|---|---|---|---|
+  | 0 | `#e6194b` red | 4 | `#911eb4` purple | 8 | `#9a6324` brown | 12 | `#000000` black |
+  | 1 | `#3cb44b` green | 5 | `#42d4f4` cyan | 9 | `#800000` maroon | 13 | `#a9a9a9` grey |
+  | 2 | `#4363d8` blue | 6 | `#f032e6` magenta | 10 | `#808000` olive | 14 | `#bfef45` lime |
+  | 3 | `#f58231` orange | 7 | `#469990` teal | 11 | `#000075` navy | 15 | `#b8860b` gold |
+
+  Filled cells use the color; empty cells use a fixed light tile `#f5f5f5`, the same in light and dark themes, so a sigil always looks the same.
+- **Short fingerprint** — `d[0..8]` as 16 lowercase hex digits in groups of 4: `1ba9-c263-09fd-6586`.
+- **Full fingerprint** — all of `d` as 64 lowercase hex digits in groups of 4.
 
 ### 4.8 Misc
 - Multiple identities per person are allowed; the invite tree, not identity, bounds abuse.
