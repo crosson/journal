@@ -223,9 +223,9 @@ RC Hobbyist Forum
 - **Edits:** authors may edit their own posts/comments. An edit is a new signed entry pointing to the original; the original is kept. Clients show **"edited"** with full history one click away.
 
 ### 5.1 Stars
-- **Posts only**, one star per identity per post; star/unstar toggles (latest wins).
+- **Posts only**, one star per identity per post; star/unstar toggles (latest wins, using the same tiebreak as settings, §9.4). Starring your own post is allowed. The count is the number of identities whose latest star on the post is on.
 - **No downvotes. No stars on comments.**
-- Stars from **probation** identities are valid but do not count until graduation.
+- Stars from **probation** identities are valid but do not count until graduation. Stars from people who were later removed keep counting.
 
 ### 5.2 Sorting (no algorithms)
 User-chosen, always labeled in the UI:
@@ -479,7 +479,7 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 ## 8. Content rules
 
 - **Markdown only.** No raw HTML, no media. Images are external links (e.g., imgur). Broken old image links are acceptable.
-- **Body rules (validity, every peer):** valid UTF-8; length matches the envelope's `body_len`; text follows the text rules below; links restricted to `http`/`https` (blocks `javascript:`, `data:`). Stray `<tags>` are treated as literal text, not rejected. A body that breaks a rule makes its whole entry invalid (§9.7).
+- **Body rules (validity, every peer):** valid UTF-8; length matches the envelope's `body_len`; text follows the text rules below. Stray `<tags>` are treated as literal text, not rejected. Validity never parses markdown: parsers differ between versions, and peers must always agree. A body that breaks a rule makes its whole entry invalid (§9.7).
 - **Text rules (protocol level 1).** Every list here is fixed; it never follows a newer Unicode version, so peers on different software always agree.
   - **Lengths count code points**, not visible characters (whose rules change between Unicode versions). A family emoji like 👨‍👩‍👧 counts as 5. Clients show a live count and say why: *"Too long: 66 of 64. Some emoji count as more than one."*
   - **One-line text** (journal names, topic titles, post titles, display names): no control characters (U+0000–001F, U+007F–009F), no banned invisible characters (below), and not blank — at least one character that is not a space and not banned. There is no other minimum length; clients may nudge (*"Short names are hard to find. Add a few words?"*).
@@ -488,7 +488,7 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
   - **Allowed on purpose:** zero-width joiner and non-joiner (U+200D, U+200C), which real scripts (e.g. Persian) and emoji need, and variation selectors (e.g. U+FE0F for color emoji). This follows Unicode's security guidance (UTS #39). Lookalike warnings (§5.4) handle spoofing at display time.
   - **Spaces** (for "not blank") are U+0009–000D, U+0020, U+0085, U+00A0, U+1680, U+2000–200A, U+2028, U+2029, U+202F, U+205F, U+3000.
 - **Body rules are frozen per `protocol` level.** A body is judged by the rules of the `protocol` level in its entry's causal past. Making a rule stricter needs a new level, so a client update can never turn an old honest post into a "bad" one.
-- **Render (both clients):** markdown parser with raw HTML disabled (e.g., comrak); escape all output; gateway sends strict CSP.
+- **Render (both clients):** markdown parser with raw HTML disabled (e.g., comrak); escape all output; gateway sends strict CSP. **Links:** only `http`/`https` links become clickable; any other scheme (`javascript:`, `data:`, …) is shown as plain text. This is a rendering rule, not a validity rule.
 - **Link privacy:** clients do **not** auto-load external images (they act as tracking pixels); show links or click-to-load previews.
 
 ---
@@ -551,12 +551,13 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 - **Ban lists are per journal.** Each community manages its own members and approvals; one journal's bans never reach another.
 
 ### 9.6 Author deletion
-- `content.delete { target }` — valid only if signed by the original author's identity (any valid device).
+- `content.delete { target }` — valid only if signed by the original author's identity (any valid device), **while they are a member**. Once removed (revoked or left), you can no longer edit or delete your old posts; leaving with `delete_content: true` is the way to take your words with you.
 - Covers **all versions** (original + every edit).
-- Deleting a post removes its title and body; **comments remain** (they belong to others).
-- **Final:** no undelete. After deletion, edits and stars on the target are invalid. Author may repost.
+- Deleting a post removes its title and body; **comments remain** (they belong to others). Letting a post's author erase its replies would be a censorship tool: post, let people argue, delete to wipe the criticism.
+- **How a deleted post looks:** it drops out of every topic list. Opened by direct link, it shows "[deleted by author]" in place of the title and the opening words, with the comments collapsed behind "Show N comments".
+- **Final:** no undelete. After deletion, new comments, edits, and stars on the target are invalid. Author may repost.
 - **Per journal:** a delete applies only in the journal where it is issued. It does not propagate into forks (forks are a clean break); authors may delete separately in each journal where they're a member.
-- **Leaving:** `member.leave { delete_content, cut }` — leave the journal, optionally deleting everything authored there. `cut` lists each device's last sequence number (deterministic scope). Leaving also drops any role you hold. Rejoining requires a new invite, and you come back as a plain member.
+- **Leaving:** `member.leave { delete_content, cut }` — leave the journal, optionally deleting everything authored there (`delete_content: true` works like a `content.delete` of every post and comment they wrote in the leave's causal past). `cut` lists each device's last sequence number (deterministic scope). Leaving also drops any role you hold. Rejoining requires a new invite, and you come back as a plain member.
 
 **Peer obligations** on receiving a delete or prune: drop the body; stop serving it; purge it from the SQLite index and FTS; keep relaying the tombstone. Gateways also purge HTTP caches. **Exception:** on a prune, the author's own client keeps its copy (not served, not indexed for others), per §9.5.
 
@@ -703,7 +704,7 @@ Body {                   // stored alongside the envelope, not inside it
 | `role.grant` | `target`, `role: admin \| mod`; for `admin`: `approvals: [{admin, sig}]` meeting quorum | — |
 | `role.revoke` | `target`, `role`, `cut`, `reason_code`; for `admin`: `approvals: [{admin, sig}]` meeting quorum. Stepping down (target = own identity) needs neither (§6.9) | `note?` |
 | `topic.create` | `post_rights: members \| mods` | `title` (≤100), `description` (≤500), `order` (u16) |
-| `topic.update` | `topic`, `post_rights?`, `archived?`; must change something | `title?`, `description?`, `order?` |
+| `topic.update` | `topic`, `post_rights?`, `archived?` (an archived topic takes no new posts; its posts still take comments); must change something | `title?`, `description?`, `order?` |
 | `journal.snapshot` | `part`, `of`, any of `members` / `roles` / `invites` / `topics` / `pinned` / `carried_posts` (§7.3) | — |
 | `journal.archive` | `successor?`, `final_heads: [Id]`, `approvals: [{admin, sig}]` meeting quorum — freezes the journal (§7.2) | — |
 
@@ -723,9 +724,9 @@ One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), 
 **Content**
 | Type | Facts | Words |
 |---|---|---|
-| `post.create` | `topic` | `title` (≤200), `body` (markdown), `mentions?: [Id]` |
-| `comment.create` | `post` | `body`, `quotes?: [Id]`, `mentions?: [Id]` |
-| `content.edit` | `target` | `title?`, `body`, `mentions?: [Id]` (only newly added mentions notify) |
+| `post.create` | `topic` — not an archived topic | `title` (≤200), `body` (markdown), `mentions?: [Id]` |
+| `comment.create` | `post` — not deleted | `body`, `quotes?: [Id]`, `mentions?: [Id]` |
+| `content.edit` | `target` — always the original post or comment, never an earlier edit; by the original author's identity (any device) | `title?` (posts only), `body`, `mentions?: [Id]` (only newly added mentions notify) |
 | `star.set` | `post`, `on: bool` | — |
 | `content.delete` | `target` — original author only; final; covers all versions (§9.6) | — |
 
@@ -762,7 +763,7 @@ knobs {
 | `invite_quota` | **5** | 0–255 | Mods/admins unlimited |
 | `probation_posts` | **3** | 0–50 | 0 = no probation. Counted in approved posts, never days. Each member's bar is the value when they joined (§6.4) |
 | `probation_approval` | **true** | bool | Applies to posts and comments. When off, every post counts toward graduation |
-| `post_max_bytes` | **32 KB** | ≤ 64 KB | |
+| `post_max_bytes` | **32 KB** | ≤ 64 KB | Checked against the envelope's `body_len` (posts, comments, edits), so it can be checked before the body is fetched |
 | `archive_warn_bytes` | **256 MB** | any | Warns admins to consider archive-and-continue; never blocks posting. Small phone-friendly communities may set 64 MB |
 
 `journal.knobs` may also update `name` and `description`.
