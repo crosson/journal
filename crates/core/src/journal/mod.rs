@@ -2,6 +2,7 @@
 
 mod bodies;
 mod build;
+mod chain;
 mod content_facts;
 mod content_rules;
 mod device;
@@ -36,5 +37,5 @@ pub use quorum::quorum_digest;
 pub use reason::{ReasonCode, Sweep};
 pub use role_facts::{Approval, Quorum, Role};
 pub use settings::{Settings, Topic, highest_protocol};
-pub use state::{Accepted, BadBody, JournalState};
+pub use state::{Accepted, BadBody, ForkProof, JournalState};
 pub use words::{check_journal_words, edit_has_title};

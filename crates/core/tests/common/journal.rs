@@ -18,9 +18,15 @@ use super::identity::{shuffled, sign as sign_identity};
 
 pub const TS: u64 = 1_700_000_000_000;
 
-/// A test person: a real identity (from their own seed) and one device key.
+/// A test person: a real identity (from their own seed) and many certified
+/// device keys. By default each entry comes from a fresh device, so tests
+/// control exactly what each entry has seen; chains are tested with
+/// `Journal::add_with_key`.
 #[derive(Clone, Copy)]
 pub struct Person(pub u8);
+
+/// How many devices each test person has certified.
+pub const DEVICES: u8 = 48;
 
 /// Every action an app key may have, except `sync`.
 pub const ALL_ACTIONS: [Action; 7] = [
@@ -39,9 +45,16 @@ impl Person {
         self.inception().id
     }
 
-    /// Their everyday device key.
+    /// Device number `n`.
+    pub fn device(&self, n: u8) -> SecretKey {
+        let mut bytes = [self.0; 32];
+        bytes[1] = n;
+        SecretKey::from_bytes(&bytes)
+    }
+
+    /// Their first device, for tests that sign with one key on purpose.
     pub fn key(&self) -> SecretKey {
-        SecretKey::from_bytes(&[self.0; 32])
+        self.device(0)
     }
 
     fn root(&self) -> SecretKey {
@@ -76,9 +89,22 @@ impl Person {
         log
     }
 
-    /// The usual log: one app key allowed everything but `sync`, everywhere.
+    /// The usual log: every device an app key allowed everything but `sync`.
     pub fn log(&self) -> Vec<SignedEnvelope> {
-        self.log_with(&[self.cert(DeviceKind::App, &ALL_ACTIONS)])
+        self.log_plus(&[])
+    }
+
+    /// The usual log, then these extra certs.
+    pub fn log_plus(&self, extra: &[DeviceCert]) -> Vec<SignedEnvelope> {
+        let mut certs: Vec<DeviceCert> = (0..DEVICES)
+            .map(|n| {
+                let mut cert = self.cert(DeviceKind::App, &ALL_ACTIONS);
+                cert.device_pub = self.device(n).public_key();
+                cert
+            })
+            .collect();
+        certs.extend_from_slice(extra);
+        self.log_with(&certs)
     }
 
     /// A cert for their device key.
@@ -126,6 +152,8 @@ pub struct Journal {
     pub entries: Vec<SignedEnvelope>,
     pub bodies: Bodies,
     pub identities: Identities,
+    /// The next fresh device for each person.
+    next_device: std::collections::BTreeMap<u8, u8>,
 }
 
 impl Journal {
@@ -156,9 +184,10 @@ impl Journal {
             entries: Vec::new(),
             bodies: Bodies::new(),
             identities: everyone(),
+            next_device: std::collections::BTreeMap::new(),
         };
         let content = words_for(&facts, "RC Hobbyist Forum");
-        journal.push(ALICE, &facts, None, &[], content);
+        journal.push(ALICE, &facts, &[], content);
         journal
     }
 
@@ -180,7 +209,7 @@ impl Journal {
         words: &str,
     ) -> Id {
         let content = words_for(facts, words);
-        self.push(who, facts, Some(self.id()), parents, content)
+        self.push(who, facts, parents, content)
     }
 
     /// Like `add`, with exactly this body content (for bad bodies).
@@ -191,7 +220,7 @@ impl Journal {
         parents: &[Id],
         content: Value,
     ) -> Id {
-        self.push(who, facts, Some(self.id()), parents, content)
+        self.push(who, facts, parents, content)
     }
 
     /// Forget an entry's body, as if it never arrived.
@@ -205,19 +234,21 @@ impl Journal {
         entry.envelope.body_hash.unwrap()
     }
 
-    fn push(
-        &mut self,
-        who: Person,
-        facts: &JournalFacts,
-        log: Option<Id>,
-        parents: &[Id],
-        content: Value,
-    ) -> Id {
-        let key = who.key();
-        self.push_signed(who, &key, facts, log, parents, content)
+    fn push(&mut self, who: Person, facts: &JournalFacts, parents: &[Id], content: Value) -> Id {
+        let key = self.fresh_device(who);
+        self.push_signed(who, &key, facts, parents, content)
     }
 
-    /// Add an entry by `who`, signed by one of their other devices.
+    fn fresh_device(&mut self, who: Person) -> SecretKey {
+        let n = self.next_device.entry(who.0).or_insert(0);
+        // Device 0 is kept for tests that chain on `key()` on purpose.
+        *n += 1;
+        assert!(*n < DEVICES, "test person ran out of devices");
+        who.device(*n)
+    }
+
+    /// Add an entry by `who`, signed by this key, chaining on that key's
+    /// earlier entries like a real device.
     pub fn add_with_key(
         &mut self,
         who: Person,
@@ -226,7 +257,7 @@ impl Journal {
         parents: &[Id],
     ) -> Id {
         let content = words_for(facts, "words");
-        self.push_signed(who, key, facts, Some(self.id()), parents, content)
+        self.push_signed(who, key, facts, parents, content)
     }
 
     fn push_signed(
@@ -234,11 +265,40 @@ impl Journal {
         who: Person,
         key: &SecretKey,
         facts: &JournalFacts,
-        log: Option<Id>,
         parents: &[Id],
         content: Value,
     ) -> Id {
-        let (entry, body) = self.make(who, key, facts, log, parents, content);
+        let (entry, body) = self.make(who, key, facts, parents, content, None);
+        self.keep(entry, body)
+    }
+
+    /// Like `add_with_key`, but with `seq` and `prev` set by hand, for tests
+    /// of broken or forked chains. `prev` is not added to the parents.
+    pub fn add_custom(
+        &mut self,
+        who: Person,
+        key: &SecretKey,
+        facts: &JournalFacts,
+        parents: &[Id],
+        seq: u64,
+        prev: Option<Id>,
+    ) -> Id {
+        let content = words_for(facts, "words");
+        let chain = Some((seq, prev));
+        let (entry, body) = self.make(who, key, facts, parents, content, chain);
+        self.keep(entry, body)
+    }
+
+    /// Genesis names no log (its hash is the journal ID); everything else
+    /// names this journal.
+    fn log_for(&self, facts: &JournalFacts) -> Option<Id> {
+        match facts {
+            JournalFacts::Genesis { .. } => None,
+            _ => Some(self.id()),
+        }
+    }
+
+    fn keep(&mut self, entry: SignedEnvelope, body: Option<Body>) -> Id {
         let id = entry.id;
         self.entries.push(entry);
         if let Some(body) = body {
@@ -273,16 +333,29 @@ impl Journal {
         who: Person,
         key: &SecretKey,
         facts: &JournalFacts,
-        log: Option<Id>,
         parents: &[Id],
         content: Value,
+        chain: Option<(u64, Option<Id>)>,
     ) -> (SignedEnvelope, Option<Body>) {
         let mine: Vec<&SignedEnvelope> = self
             .entries
             .iter()
             .filter(|e| e.envelope.signer == key.public_key())
             .collect();
-        let prev = mine.last().map(|e| e.id);
+        let mut parents = parents.to_vec();
+        let (seq, prev) = match chain {
+            Some(by_hand) => by_hand,
+            None => {
+                let prev = mine.last().map(|e| e.id);
+                // A real client has always seen its own last entry.
+                if let Some(prev) = prev
+                    && !parents.contains(&prev)
+                {
+                    parents.push(prev);
+                }
+                (mine.len() as u64, prev)
+            }
+        };
         // Any words given (like a mod's note) make a body, even if optional.
         let has_note = matches!(&content, Value::Map(pairs) if !pairs.is_empty());
         let has_body = needs_body(facts) || has_note;
@@ -292,15 +365,15 @@ impl Journal {
         };
         let envelope = Envelope {
             version: ENVELOPE_V1,
-            log,
+            log: self.log_for(facts),
             entry_type: facts.entry_type().to_string(),
             type_version: 1,
             author: Some(who.id()),
             signer: key.public_key(),
             alg: SIG_ED25519,
-            seq: mine.len() as u64,
+            seq,
             prev,
-            parents: parents.to_vec(),
+            parents,
             ts: TS,
             facts: facts.to_value(),
             body_hash: has_body.then(|| body.hash().unwrap()),

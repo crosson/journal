@@ -7,6 +7,7 @@ use crate::id::Id;
 use crate::journal::bodies::{
     Bodies, BodyFault, bad_body_proofs, body_verdict, record_failures, uncovered_failures,
 };
+use crate::journal::chain::{check_chain, find_forks, forked_entries};
 use crate::journal::content_rules::{
     check_comment, check_delete, check_edit, check_post, check_star,
 };
@@ -39,18 +40,21 @@ pub fn build_journal(
     list.dedup_by_key(|entry| entry.id);
     let by_id: BTreeMap<Id, &SignedEnvelope> = list.iter().map(|e| (e.id, *e)).collect();
     check_genesis(journal, &list, bodies, identities)?;
+    let forks = find_forks(journal, &list);
+    let voided = forked_entries(journal, &forks);
 
     // Judge envelopes, drop entries whose body fails and isn't covered, and
     // judge again: dropping one can uncover another. Stops when nothing changes.
     let mut failed: BTreeMap<Id, BodyFault> = BTreeMap::new();
     loop {
         let skip: BTreeSet<Id> = failed.keys().copied().collect();
-        let mut state = judge_envelopes(journal, &list, &skip, identities)?;
+        let mut state = judge_envelopes(journal, &list, &skip, &voided, identities)?;
         let new = uncovered_failures(&state, &by_id, bodies);
         if new.is_empty() {
             record_failures(&mut state, &failed);
             let facts = readable_facts(&list);
             state.bad_bodies = bad_body_proofs(&state, &by_id, &facts, bodies);
+            state.forks = forks;
             return Ok(state);
         }
         failed.extend(new);
@@ -93,6 +97,7 @@ fn judge_envelopes(
     journal: &Id,
     list: &[&SignedEnvelope],
     skip: &BTreeSet<Id>,
+    voided: &BTreeSet<Id>,
     identities: &Identities,
 ) -> Result<JournalState, JournalError> {
     let mut state = start_from_genesis(journal, list)?;
@@ -110,7 +115,7 @@ fn judge_envelopes(
             Err(error) => state.rejected.push((entry.id, error)),
         }
     }
-    judge_in_causal_order(&mut state, waiting, identities);
+    judge_in_causal_order(&mut state, waiting, voided, identities);
     state.rejected.sort_by_key(|(id, _)| *id);
     state.not_placed.sort();
     Ok(state)
@@ -153,6 +158,9 @@ fn start_from_genesis(
         rejected: Vec::new(),
         not_placed: Vec::new(),
         bad_bodies: Vec::new(),
+        links: BTreeMap::new(),
+        signed: BTreeMap::from([(*journal, (genesis.envelope.signer, genesis.envelope.seq))]),
+        forks: Vec::new(),
         needs_newer: false,
     })
 }
@@ -173,6 +181,7 @@ fn read_for_journal(journal: &Id, entry: &SignedEnvelope) -> Result<JournalFacts
 fn judge_in_causal_order(
     state: &mut JournalState,
     mut waiting: Vec<(&SignedEnvelope, JournalFacts)>,
+    voided: &BTreeSet<Id>,
     identities: &Identities,
 ) {
     loop {
@@ -183,6 +192,11 @@ fn judge_in_causal_order(
                 still_waiting.push((entry, facts));
                 continue;
             };
+            if voided.contains(&entry.id) {
+                progress = true;
+                state.links.insert(entry.id, past);
+                continue;
+            }
             match check_signer(state, identities, entry, &facts) {
                 SignerVerdict::Allowed => {}
                 SignerVerdict::Wait => {
@@ -190,6 +204,18 @@ fn judge_in_causal_order(
                     continue;
                 }
                 SignerVerdict::Refused(error) => {
+                    progress = true;
+                    state.rejected.push((entry.id, error));
+                    continue;
+                }
+            }
+            match check_chain(state, entry, &past) {
+                Ok(()) => {}
+                Err(JournalError::PrevVoid) => {
+                    still_waiting.push((entry, facts));
+                    continue;
+                }
+                Err(error) => {
                     progress = true;
                     state.rejected.push((entry.id, error));
                     continue;
@@ -231,6 +257,8 @@ fn accept(
     let Some(author) = entry.envelope.author else {
         return;
     };
+    let signer = (entry.envelope.signer, entry.envelope.seq);
+    state.signed.insert(entry.id, signer);
     let has_quorum = matches!(
         &facts,
         JournalFacts::RoleGrant {

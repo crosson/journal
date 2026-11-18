@@ -94,7 +94,17 @@ fn a_bad_body_rejects_the_entry_and_blames_the_device() {
     assert_eq!(state.bad_bodies.len(), 1);
     let proof = state.bad_bodies[0];
     assert_eq!(proof.entry, post);
-    assert_eq!(proof.signer, CAROL.key().public_key());
+    let signer = journal
+        .entries
+        .iter()
+        .find(|e| e.id == post)
+        .unwrap()
+        .envelope
+        .signer;
+    assert_eq!(
+        proof.signer, signer,
+        "the proof names the device that signed it"
+    );
 }
 
 #[test]

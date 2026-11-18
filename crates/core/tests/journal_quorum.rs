@@ -100,7 +100,7 @@ fn an_approval_from_a_web_key_does_not_count() {
     let web = SecretKey::from_bytes(&[201; 32]);
     let mut web_cert = BOB.cert(DeviceKind::Web, &[Action::Post]);
     web_cert.device_pub = web.public_key();
-    let log = BOB.log_with(&[BOB.cert(DeviceKind::App, &ALL_ACTIONS), web_cert]);
+    let log = BOB.log_plus(&[web_cert]);
     journal
         .identities
         .insert(BOB.id(), build_identity(&BOB.id(), &log).unwrap());

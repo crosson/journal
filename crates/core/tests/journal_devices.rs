@@ -8,17 +8,38 @@ use journal_core::identity::{Action, DeviceKind, JournalScope, build_identity};
 use journal_core::journal::{PostRights, build_journal};
 use journal_core::{Id, IdentityError, JournalError, SecretKey};
 
-/// A second device for anyone, with its own key.
+/// An extra device for anyone, with its own key.
 fn other_key() -> SecretKey {
-    SecretKey::from_bytes(&[200; 32])
+    extra_key(0)
 }
 
-/// `who` gets their usual app key plus a second key with this cert.
+fn extra_key(n: u8) -> SecretKey {
+    SecretKey::from_bytes(&[200 + n; 32])
+}
+
+/// `who` gets their usual devices plus extra key 0 with this cert.
 fn give_second_device(journal: &mut Journal, who: Person, kind: DeviceKind, actions: &[Action]) {
-    let mut second = who.cert(kind, actions);
-    second.device_pub = other_key().public_key();
-    let log = who.log_with(&[who.cert(DeviceKind::App, &ALL_ACTIONS), second]);
-    let state = build_identity(&who.id(), &log).unwrap();
+    give_extra_devices(journal, who, kind, actions, 1);
+}
+
+/// `who` gets extra keys 0..count, each with this cert. A refused entry
+/// blocks whatever its device signs after it, so separate probes need
+/// separate keys.
+fn give_extra_devices(
+    journal: &mut Journal,
+    who: Person,
+    kind: DeviceKind,
+    actions: &[Action],
+    count: u8,
+) {
+    let extra: Vec<_> = (0..count)
+        .map(|n| {
+            let mut cert = who.cert(kind, actions);
+            cert.device_pub = extra_key(n).public_key();
+            cert
+        })
+        .collect();
+    let state = build_identity(&who.id(), &who.log_plus(&extra)).unwrap();
     journal.identities.insert(who.id(), state);
 }
 
@@ -85,8 +106,8 @@ fn a_web_key_cannot_moderate() {
         &[Action::Post, Action::Comment],
     );
     let post = journal.add(CAROL, &new_post(topic), &[carol]);
-    let from_web = journal.add_with_key(ALICE, &other_key(), &hide(post, true), &[post]);
     let reply = journal.add_with_key(ALICE, &other_key(), &comment(post), &[post]);
+    let from_web = journal.add_with_key(ALICE, &other_key(), &hide(post, true), &[reply]);
     let state = assert_same_in_any_order(&journal);
     assert_eq!(
         rejected_error(&state, from_web),
@@ -101,9 +122,9 @@ fn a_web_key_cannot_moderate() {
 #[test]
 fn a_seed_key_signs_nothing() {
     let (mut journal, topic, carol) = forum();
-    give_second_device(&mut journal, CAROL, DeviceKind::Seed, &[Action::Sync]);
-    let post = journal.add_with_key(CAROL, &other_key(), &new_post(topic), &[carol]);
-    let left = journal.add_with_key(CAROL, &other_key(), &leave(), &[carol]);
+    give_extra_devices(&mut journal, CAROL, DeviceKind::Seed, &[Action::Sync], 2);
+    let post = journal.add_with_key(CAROL, &extra_key(0), &new_post(topic), &[carol]);
+    let left = journal.add_with_key(CAROL, &extra_key(1), &leave(), &[carol]);
     let state = assert_same_in_any_order(&journal);
     assert_eq!(
         rejected_error(&state, post),
@@ -118,10 +139,10 @@ fn a_seed_key_signs_nothing() {
 #[test]
 fn each_entry_needs_its_own_action() {
     let (mut journal, topic, carol) = forum();
-    give_second_device(&mut journal, CAROL, DeviceKind::App, &[Action::Post]);
-    let post = journal.add_with_key(CAROL, &other_key(), &new_post(topic), &[carol]);
-    let reply = journal.add_with_key(CAROL, &other_key(), &comment(post), &[post]);
-    let starred = journal.add_with_key(CAROL, &other_key(), &star(post, true), &[post]);
+    give_extra_devices(&mut journal, CAROL, DeviceKind::App, &[Action::Post], 3);
+    let post = journal.add_with_key(CAROL, &extra_key(0), &new_post(topic), &[carol]);
+    let reply = journal.add_with_key(CAROL, &extra_key(1), &comment(post), &[post]);
+    let starred = journal.add_with_key(CAROL, &extra_key(2), &star(post, true), &[post]);
     let state = assert_same_in_any_order(&journal);
     assert!(state.accepted.contains_key(&post));
     assert_eq!(
@@ -166,7 +187,7 @@ fn a_cert_for_other_journals_does_not_count_here() {
     let mut elsewhere = CAROL.cert(DeviceKind::App, &ALL_ACTIONS);
     elsewhere.device_pub = other_key().public_key();
     elsewhere.journals = JournalScope::Only(vec![Id::hash_of(b"another journal")]);
-    let log = CAROL.log_with(&[CAROL.cert(DeviceKind::App, &ALL_ACTIONS), elsewhere]);
+    let log = CAROL.log_plus(&[elsewhere]);
     journal
         .identities
         .insert(CAROL.id(), build_identity(&CAROL.id(), &log).unwrap());
@@ -187,7 +208,15 @@ fn founding_needs_a_key_that_may_moderate() {
         .copied()
         .filter(|a| *a != Action::Moderate)
         .collect();
-    let log = ALICE.log_with(&[ALICE.cert(DeviceKind::App, &no_moderate)]);
+    // Every one of Alice's devices lacks `moderate`.
+    let certs: Vec<_> = (0..DEVICES)
+        .map(|n| {
+            let mut cert = ALICE.cert(DeviceKind::App, &no_moderate);
+            cert.device_pub = ALICE.device(n).public_key();
+            cert
+        })
+        .collect();
+    let log = ALICE.log_with(&certs);
     identities.insert(ALICE.id(), build_identity(&ALICE.id(), &log).unwrap());
     journal.identities = identities;
     assert_eq!(

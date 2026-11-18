@@ -285,6 +285,9 @@ mod tests {
             rejected: Vec::new(),
             not_placed: Vec::new(),
             bad_bodies: Vec::new(),
+            links: BTreeMap::new(),
+            signed: BTreeMap::new(),
+            forks: Vec::new(),
             needs_newer: false,
         };
         let settings = Settings {

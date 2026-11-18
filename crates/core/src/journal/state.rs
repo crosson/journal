@@ -43,12 +43,28 @@ pub struct JournalState {
     pub rejected: Vec<(Id, JournalError)>,
     /// Entries with no verdict yet, e.g. waiting for a missing parent. Sorted.
     pub not_placed: Vec<Id>,
+    /// Void entries: links in the history with no effect (SPEC §9.4). Each
+    /// maps to its causal past, so later entries can still find theirs.
+    pub links: BTreeMap<Id, BTreeSet<Id>>,
+    /// Signer and `seq` of every accepted entry, for device chains.
+    pub signed: BTreeMap<Id, (PublicKey, u64)>,
+    pub forks: Vec<ForkProof>,
     /// Bodies that match their hash but break the rules: proof that this
     /// device misbehaved (SPEC §9.7). Kept even when the entry is covered.
     pub bad_bodies: Vec<BadBody>,
     /// Set when an entry needs a newer protocol level than this code knows.
     /// The client should go read-only for this journal (SPEC §13.5).
     pub needs_newer: bool,
+}
+
+/// Two entries from one device with the same sequence number in this
+/// journal: proof the device key is in someone else's hands (SPEC §9.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForkProof {
+    pub signer: PublicKey,
+    pub seq: u64,
+    /// Sorted.
+    pub entries: Vec<Id>,
 }
 
 /// A signed envelope whose matching body breaks the rules.
@@ -69,12 +85,16 @@ impl JournalState {
 
     /// The causal past of a new entry with these parents: the parents and all
     /// they had seen. None if a parent has not been accepted.
+    /// Void entries count too: they stay as links (SPEC §9.4).
     pub fn past_of(&self, parents: &[Id]) -> Option<BTreeSet<Id>> {
         let mut past = BTreeSet::new();
         for parent in parents {
-            let entry = self.accepted.get(parent)?;
+            let parent_past = match self.accepted.get(parent) {
+                Some(entry) => &entry.past,
+                None => self.links.get(parent)?,
+            };
             past.insert(*parent);
-            past.extend(entry.past.iter().copied());
+            past.extend(parent_past.iter().copied());
         }
         Some(past)
     }

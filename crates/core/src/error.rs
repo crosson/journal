@@ -292,6 +292,9 @@ pub enum JournalError {
     NotEnoughApprovals,
     ApproverIdentityMissing,
     Replayed,
+    BadChain,
+    PrevNotInPast,
+    PrevVoid,
     BadIdList(u64),
     NoParents,
     NotAdmin,
@@ -376,6 +379,11 @@ impl fmt::Display for JournalError {
                 "an approver's identity log has not arrived yet"
             }
             JournalError::Replayed => "this exact action was already done; it needs a new nonce",
+            JournalError::BadChain => {
+                "sequence number does not follow this device's previous entry"
+            }
+            JournalError::PrevNotInPast => "this device's previous entry is not in its past",
+            JournalError::PrevVoid => "this device's previous entry is void",
             JournalError::WrongLog => "entry belongs to another journal",
             JournalError::NoParents => "entry must list at least one parent",
             JournalError::NotAdmin => "only an admin may do this",
