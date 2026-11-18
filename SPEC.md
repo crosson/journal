@@ -313,7 +313,8 @@ All are signed entries and **require a reason code** (except approve, which need
 - **Probation for new keys:** posts and comments held for approval (or flagged) until graduation. Graduation is computed deterministically from the causal past: **N approved posts — never days** (timestamps never affect validity).
   - **Your bar is set when you join:** N is the `probation_posts` value in your `member.admit`'s causal past. Changing the knob later only affects people who join after.
   - **Graduation sticks.** The approval that brings you to N is your graduation; nothing undoes it except a revoke.
-  - **What counts:** with `probation_approval` on, posts a mod approved. With it off, every post. Comments never count.
+  - **What counts:** with `probation_approval` on, posts a mod approved. With it off, every post. Comments never count. Each post is judged by the `probation_approval` value in its own causal past, so turning approval on or off only affects later posts.
+  - **Coming back starts over:** after a leave or revoke, only posts and approvals after your new admit count, against your new bar.
   - **Mods can graduate someone at once** with `mod.approve` on their identity — one click instead of N approvals, for people the community already knows. A journal of friends can also set `probation_posts: 0` and skip probation entirely.
 - Spam/rate limits that aren't deterministic live in **relay policy**, not validity (see §9.1).
 
