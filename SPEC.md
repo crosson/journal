@@ -282,13 +282,13 @@ Display rules:
 | Probation | Post and comment under probation rules; stars don't count |
 
 ### 6.2 Moderation actions
-All are signed entries and **require a reason code**:
+All are signed entries and **require a reason code** (except approve, which needs none):
 - **Pin / unpin** (with position within topic)
 - **Lock** (no new comments) — e.g., the Rules post is pinned + locked
 - **Move** post to another topic
 - **Hide** post/comment — shown collapsed as *"Hidden by ~name: reason"* with a reveal toggle (default)
 - **Prune** post/comment — body dropped for good (§9.5)
-- **Approve** probation post
+- **Approve** a join request, a probation post or comment, or a **member** (graduates them at once — for people the mods already know)
 - **Revoke** member — optionally with a **sweep** and a **branch** (below)
 
 **Reasons:** every mod action carries a `reason_code` from a fixed list: `spam`, `off_topic`, `rules`, `other`. Clients show friendly text for each code. A mod may add an optional free-text `note` (≤500 chars). The code is a fact, kept forever in the public mod log. The note is words, stored in the mod action's body, and can be pruned like any other words (so a rogue mod can't leave abusive text that can never be removed). Clients show the note where the hidden or pruned content was.
@@ -297,7 +297,7 @@ All are signed entries and **require a reason code**:
 
 **Revoke with sweep:** `member.revoke` has `sweep: none | hide | prune`. One entry hides or prunes everything the revoked member wrote in this journal. This is how a community cleans up a spam bot in one step.
 
-**Branch revoke:** `member.revoke` with `branch: true` also revokes everyone admitted through the target's invites, all the way down the invite tree, with the same sweep. Trust in the inviter is gone, so trust in their invitees is gone too. Anyone wrongly removed can get a new invite and rejoin.
+**Branch revoke:** `member.revoke` with `branch: true` also revokes everyone admitted through the target's invites, all the way down the invite tree, with the same sweep. Trust in the inviter is gone, so trust in their invitees is gone too. Anyone wrongly removed can get a new invite and rejoin. A revoked identity can come back **only through a new invite** — never by self-admitting (open mode) or a join request (approval mode).
 
 ### 6.3 Checks on over-moderation (built into the protocol)
 - Public, signed mod log with required reasons.
@@ -307,6 +307,10 @@ All are signed entries and **require a reason code**:
 ### 6.4 Admission & spam
 - **Invite trees with accountability:** every member records who invited them; mods can revoke whole branches (§6.2) and remove invite privileges.
 - **Probation for new keys:** posts and comments held for approval (or flagged) until graduation. Graduation is computed deterministically from the causal past: **N approved posts — never days** (timestamps never affect validity).
+  - **Your bar is set when you join:** N is the `probation_posts` value in your `member.admit`'s causal past. Changing the knob later only affects people who join after.
+  - **Graduation sticks.** The approval that brings you to N is your graduation; nothing undoes it except a revoke.
+  - **What counts:** with `probation_approval` on, posts a mod approved. With it off, every post. Comments never count.
+  - **Mods can graduate someone at once** with `mod.approve` on their identity — one click instead of N approvals, for people the community already knows. A journal of friends can also set `probation_posts: 0` and skip probation entirely.
 - Spam/rate limits that aren't deterministic live in **relay policy**, not validity (see §9.1).
 
 ### 6.5 Genesis knobs (protocol-enforced; keep short)
@@ -339,12 +343,14 @@ Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches
 | Invite | Needs an invite secret | Closed-ish communities, or public ones using multi-use invites |
 
 **Self-signed admission (works offline / over USB):**
-1. `invite.create { token_hash, uses }` — inviter signs a one-time or multi-use invite containing only the hash of a secret; shares link/QR with the secret.
-2. `member.admit { invite, secret }` — the **invitee signs their own admission**, revealing the secret. The inviter need not be online.
-3. Valid if: invite created by a member with remaining quota; secret matches; uses not exhausted (admits ordered causally, then by hash; first `uses` are valid); invite not revoked (revocation cut). Revoking a member also revokes all of their invites (same cut).
+1. `invite.create { invite_pub, uses }` — the inviter makes a random 32-byte secret, turns it into an **invite key** (Ed25519 secret key = `BLAKE3-derive_key("jrnl invite key v1", secret)`), and signs an invite holding only the invite key's public half. They share the link/QR with the secret.
+2. `member.admit { invite, invite_sig }` — the **invitee signs their own admission**, and `invite_sig` is the invite key's signature over the `jrnl invite v1` label with journal ID ‖ the joining identity ID. The inviter need not be online.
+3. Valid if: invite created by a member with seats left in their quota; `invite_sig` checks out against `invite_pub`; uses not exhausted **in the admit's own causal past** (two admits made at the same moment may both get in, like the quota leak below — only people holding the secret can cause it, and nobody's membership ever flips after the fact); invite not revoked (revocation cut). Revoking a member also revokes all of their invites (same cut).
+
+**Why a signature, not the secret itself:** if the admit showed the secret, anyone who saw it could copy it into their own admit at the same moment and, with a lower hash, take the seat. The signature names the joining identity, so it can't be reused, and the secret is never published.
 
 - Invite tree preserved: admission → invite → inviter.
-- Quota counted from `invite.create` entries. Mods/admins unlimited.
+- **Quota counts seats:** the total `uses` across a member's invites must stay within `invite_quota` (so one invite with `uses: 1000` can't dodge it). `uses` is 1–65,535. Mods/admins unlimited. Two of one member's devices inviting at the same moment can go slightly over; that leak is accepted (bounded by device count; mods can revoke).
 - **Multi-use invites** (e.g., `uses: 50`) let a mod post one public link; everyone admitted through it traces back to that mod; revoke + prune if it leaks to spammers.
 - **Join-request spam:** relay policy may rate-limit join requests and require a **small proof-of-work on join requests only** (never on normal posts).
 
@@ -659,6 +665,7 @@ Body {                   // stored alongside the envelope, not inside it
   | `jrnl entry v1` | entry ID | every entry, journal and identity log (§13.1) |
   | `jrnl challenge v1` | journal ID ‖ challenger's nonce ‖ own nonce | private journal login (§14.7) |
   | `jrnl approval v1` | journal ID ‖ entry type ‖ hash of the action's `facts` with `approvals` left out | admin quorum approvals (§6.9) |
+  | `jrnl invite v1` | journal ID ‖ joining identity ID | invite signatures in `member.admit` (§6.6) |
 
   New purposes get new labels; a label is never reused or changed.
 - **Facts vs. words.** A field is a **fact** if any validity check needs it; facts go in the envelope's `facts` map and are kept forever. Everything else is **words** — what a person wrote — and goes in the body, which can be dropped (delete, prune, local storage choice). Mentions and quotes are words: if the body is gone, the client renders them as deleted, like the rest of the text.
@@ -696,15 +703,15 @@ Body {                   // stored alongside the envelope, not inside it
 
 One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), and an **archive successor** (`parent.kind = successor`).
 
-**Genesis rules:** it is the journal's first entry (`seq` 0, `prev` null, no `parents`). It lists every knob; code never fills in defaults, so changing a default can't change what an old journal means. `admins` includes the founder (the entry's `author`), has no repeats, and holds at most 16. Every other entry lists at least one parent, so genesis is in every entry's causal past.
+**Genesis rules:** it is the journal's first entry (`seq` 0, `prev` null, no `parents`). It lists every knob; code never fills in defaults, so changing a default can't change what an old journal means. `admins` includes the founder (the entry's `author`), has no repeats, and holds at most 16. Every other entry lists at least one parent, so genesis is in every entry's causal past. The founder and the genesis admins are **members from the start**: never on probation, with no inviter — they are the roots of the invite tree.
 
 **Membership**
 | Type | Facts | Words |
 |---|---|---|
-| `invite.create` | `token_hash`, `uses` (default 1) — signed by inviter | — |
+| `invite.create` | `invite_pub`, `uses` (1–65,535) — signed by inviter | — |
 | `invite.revoke` | `invite`, `cut` — by the inviter or a mod (mods include `reason_code`) | `note?` |
-| `member.admit` | `invite?`, `secret?` — **signed by the joining identity**. With invite+secret: admitted per §6.6. Without: a join request, pending until `mod.approve` (approval mode) or immediate (open mode) | — |
-| `member.revoke` | `target`, `cut`, `reason_code`, `sweep: none \| hide \| prune` (default none), `branch: bool` (default false) — §6.2 | `note?` |
+| `member.admit` | `invite?`, `invite_sig?` (both or neither) — **signed by the joining identity**. With an invite: admitted per §6.6, in any admission mode. Without: a join request, pending until `mod.approve` (approval mode) or immediate (open mode) | — |
+| `member.revoke` | `target`, `reason_code`, `sweep: none \| hide \| prune` (default none), `branch: bool` (default false) — §6.2. No `cut`: the revocation's own causal past is the cut (§9.4) | `note?` |
 | `member.leave` | `delete_content: bool`, `cut` (per-device last seq) — signed by the leaving member | — |
 
 **Content**
@@ -716,14 +723,14 @@ One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), 
 | `star.set` | `post`, `on: bool` | — |
 | `content.delete` | `target` — original author only; final; covers all versions (§9.6) | — |
 
-**Moderation** (all require `reason_code` as a fact; optional `note` ≤500 chars as words — §6.2)
+**Moderation** (all except `mod.approve` require `reason_code` as a fact; optional `note` ≤500 chars as words — §6.2)
 | Type | Facts | Words |
 |---|---|---|
 | `mod.pin` | `post`, `position` (null = unpin) | `note?` |
 | `mod.lock` | `post`, `locked: bool`, `cut` | `note?` |
 | `mod.move` | `post`, `to_topic` | `note?` |
 | `mod.hide` | `target`, `hidden: bool` | `note?` |
-| `mod.approve` | `target` | `note?` |
+| `mod.approve` | `target`: a join request, a probation post/comment, or a member's identity ID (graduates them now) — no `reason_code` | `note?` |
 | `mod.prune` | `target` — peers drop body, keep envelope (§9.5) | `note?` |
 
 
@@ -747,8 +754,8 @@ knobs {
 | `visibility` | public | public / private | Private = membership-gated sync (§6.7). Set in genesis only; changes need a fork or successor, public → private only (§6.5) |
 | `admission` | **invite** | open / invite / approval | Open warns about spam; not allowed when private |
 | `invite_quota` | **5** | 0–255 | Mods/admins unlimited |
-| `probation_posts` | **3** | 0–50 | 0 = no probation. Counted in approved posts, never days |
-| `probation_approval` | **true** | bool | Applies to posts and comments |
+| `probation_posts` | **3** | 0–50 | 0 = no probation. Counted in approved posts, never days. Each member's bar is the value when they joined (§6.4) |
+| `probation_approval` | **true** | bool | Applies to posts and comments. When off, every post counts toward graduation |
 | `post_max_bytes` | **32 KB** | ≤ 64 KB | |
 | `archive_warn_bytes` | **256 MB** | any | Warns admins to consider archive-and-continue; never blocks posting. Small phone-friendly communities may set 64 MB |
 
