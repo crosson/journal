@@ -34,16 +34,13 @@ fn revoked_member_is_out() {
 }
 
 #[test]
-fn only_admins_revoke() {
+fn only_mods_revoke() {
     let mut journal = Journal::new();
     let carol = invite_on_genesis(&mut journal, ALICE, CAROL, 1);
     let dave = invite_in(&mut journal, ALICE, DAVE, 2, carol);
     let attempt = journal.add(CAROL, &revoke_member(DAVE, false), &[dave]);
     let state = assert_same_in_any_order(&journal);
-    assert_eq!(
-        rejected_error(&state, attempt),
-        Some(JournalError::NotAdmin)
-    );
+    assert_eq!(rejected_error(&state, attempt), Some(JournalError::NotMod));
     assert!(is_member(&state, DAVE));
 }
 
@@ -211,7 +208,7 @@ fn invite_revoke_rules() {
     );
     assert_eq!(
         rejected_error(&state, by_stranger),
-        Some(JournalError::NotAdmin)
+        Some(JournalError::NotMod)
     );
     assert_eq!(
         rejected_error(&state, late),

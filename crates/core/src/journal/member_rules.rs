@@ -75,8 +75,8 @@ pub fn check_admit(
     Ok(())
 }
 
-/// Admins approve for now; mods join them in Step 3.5. A target is a join
-/// request or a post or comment in this entry's past, or a member.
+/// Mods approve. A target is a join request or a post or comment in this
+/// entry's past, or a member.
 pub fn check_approve(
     state: &JournalState,
     settings: &Settings,
@@ -84,8 +84,8 @@ pub fn check_approve(
     author: &Id,
     target: &Id,
 ) -> Result<(), JournalError> {
-    if !settings.is_admin(author) {
-        return Err(JournalError::NotAdmin);
+    if !settings.can_moderate(author) {
+        return Err(JournalError::NotMod);
     }
     let is_request = past.contains(target)
         && state
@@ -115,8 +115,8 @@ pub fn admit_info(settings: &Settings, author: Id, proof: &Option<InviteProof>) 
     }
 }
 
-/// The inviter may take back their own invite. Anyone else needs to be an
-/// admin and give a reason (SPEC §13.3).
+/// The inviter may take back their own invite. Anyone else needs to be a
+/// mod and give a reason (SPEC §13.3).
 pub fn check_invite_revoke(
     state: &JournalState,
     settings: &Settings,
@@ -135,8 +135,8 @@ pub fn check_invite_revoke(
     if creator == *author {
         return Ok(());
     }
-    if !settings.is_admin(author) {
-        return Err(JournalError::NotAdmin);
+    if !settings.can_moderate(author) {
+        return Err(JournalError::NotMod);
     }
     if reason.is_none() {
         return Err(JournalError::ReasonRequired);
@@ -144,16 +144,16 @@ pub fn check_invite_revoke(
     Ok(())
 }
 
-/// Admins revoke for now; mods join them in Step 3.5. Never someone with a
-/// role. A sweep that prunes needs an admin (SPEC §6.2).
+/// Mods revoke, never someone with a role. A sweep that prunes needs an
+/// admin (SPEC §6.2).
 pub fn check_member_revoke(
     settings: &Settings,
     author: &Id,
     target: &Id,
     sweep: Sweep,
 ) -> Result<(), JournalError> {
-    if !settings.is_admin(author) {
-        return Err(JournalError::NotAdmin);
+    if !settings.can_moderate(author) {
+        return Err(JournalError::NotMod);
     }
     if sweep == Sweep::Prune && !settings.is_admin(author) {
         return Err(JournalError::NotAdmin);
@@ -161,7 +161,7 @@ pub fn check_member_revoke(
     if !settings.is_member(target) {
         return Err(JournalError::TargetNotMember);
     }
-    if settings.is_admin(target) {
+    if settings.holds_role(target) {
         return Err(JournalError::HoldsRole);
     }
     Ok(())
@@ -189,7 +189,7 @@ pub fn revoked_people(
     loop {
         let mut grew = false;
         for member in &settings.members {
-            if removed.contains(&member.identity) || settings.is_admin(&member.identity) {
+            if removed.contains(&member.identity) || settings.holds_role(&member.identity) {
                 continue;
             }
             let inviter = member
@@ -290,6 +290,7 @@ mod tests {
             knobs: knobs(),
             admins: vec![id("founder"), id("sam")],
             topics: Vec::new(),
+            mods: Vec::new(),
             members: vec![
                 member("founder", None),
                 member("joe", None),

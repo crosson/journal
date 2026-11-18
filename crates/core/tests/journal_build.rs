@@ -17,7 +17,9 @@ fn genesis_alone() {
     assert_eq!(state.founder, ALICE.id());
     let now = state.current();
     assert_eq!(now.knobs, knobs());
-    assert_eq!(now.admins, vec![ALICE.id(), BOB.id()]);
+    let mut want = vec![ALICE.id(), BOB.id()];
+    want.sort();
+    assert_eq!(now.admins, want);
     assert!(now.topics.is_empty());
     assert!(state.rejected.is_empty() && state.not_placed.is_empty());
     assert!(!state.needs_newer);

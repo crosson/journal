@@ -235,7 +235,7 @@ fn approval_mode_waits_for_a_mod() {
 }
 
 #[test]
-fn approvals_need_an_admin_and_a_target() {
+fn approvals_need_a_mod_and_a_target() {
     let mut journal = Journal::with_knobs(knobs_with_admission(Admission::Approval));
     let request = journal.add_on_genesis(CAROL, &join_request());
     let self_approve = journal.add(CAROL, &approve(request), &[request]);
@@ -244,7 +244,7 @@ fn approvals_need_an_admin_and_a_target() {
     let state = assert_same_in_any_order(&journal);
     assert_eq!(
         rejected_error(&state, self_approve),
-        Some(JournalError::NotAdmin)
+        Some(JournalError::NotMod)
     );
     assert_eq!(
         rejected_error(&state, blind),

@@ -774,3 +774,139 @@ fn hide_and_prune_reasons() {
         Err(JournalError::Entry(EntryError::MissingField(1)))
     );
 }
+
+fn quorum(admins: &[&[u8]]) -> journal_core::journal::Quorum {
+    let key = journal_core::SecretKey::from_bytes(&[3; 32]);
+    journal_core::journal::Quorum {
+        nonce: [4; 16],
+        approvals: admins
+            .iter()
+            .map(|name| journal_core::journal::Approval {
+                admin: Id::hash_of(name),
+                signer: key.public_key(),
+                sig: key.sign_entry_id(&Id::hash_of(b"anything")),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn role_facts_round_trip() {
+    use journal_core::journal::{ReasonCode, Role};
+    let target = Id::hash_of(b"dave");
+    let cases = [
+        JournalFacts::RoleGrant {
+            target,
+            role: Role::Mod,
+            quorum: None,
+        },
+        JournalFacts::RoleGrant {
+            target,
+            role: Role::Admin,
+            quorum: Some(quorum(&[b"bob", b"carol"])),
+        },
+        JournalFacts::RoleRevoke {
+            target,
+            role: Role::Mod,
+            reason: Some(ReasonCode::Rules),
+            quorum: None,
+        },
+        JournalFacts::RoleRevoke {
+            target,
+            role: Role::Admin,
+            reason: Some(ReasonCode::Other),
+            quorum: Some(quorum(&[b"bob"])),
+        },
+        JournalFacts::RoleRevoke {
+            target: founder(),
+            role: Role::Admin,
+            reason: None,
+            quorum: None,
+        },
+    ];
+    for facts in cases {
+        let name = facts.entry_type();
+        assert_round_trip(later_envelope(name, facts.to_value(), false), &facts);
+    }
+}
+
+#[test]
+fn role_facts_rules() {
+    use journal_core::journal::{ReasonCode, Role};
+    let target = Id::hash_of(b"dave");
+    let cases = [
+        (
+            JournalFacts::RoleGrant {
+                target,
+                role: Role::Admin,
+                quorum: None,
+            },
+            JournalError::QuorumNeeded,
+        ),
+        (
+            JournalFacts::RoleGrant {
+                target,
+                role: Role::Mod,
+                quorum: Some(quorum(&[b"bob"])),
+            },
+            JournalError::QuorumNotAllowed,
+        ),
+        (
+            JournalFacts::RoleRevoke {
+                target,
+                role: Role::Mod,
+                reason: None,
+                quorum: None,
+            },
+            JournalError::ReasonRequired,
+        ),
+        (
+            JournalFacts::RoleRevoke {
+                target: founder(),
+                role: Role::Admin,
+                reason: None,
+                quorum: Some(quorum(&[b"bob"])),
+            },
+            JournalError::QuorumNotAllowed,
+        ),
+        (
+            JournalFacts::RoleRevoke {
+                target,
+                role: Role::Admin,
+                reason: Some(ReasonCode::Other),
+                quorum: Some(quorum(&[b"bob", b"bob"])),
+            },
+            JournalError::BadApprovals,
+        ),
+    ];
+    for (facts, error) in cases {
+        let name = facts.entry_type();
+        assert_eq!(
+            read(&later_envelope(name, facts.to_value(), false)),
+            Err(error),
+            "{facts:?}"
+        );
+    }
+
+    let grant = JournalFacts::RoleGrant {
+        target,
+        role: Role::Admin,
+        quorum: Some(quorum(&[b"bob"])),
+    }
+    .to_value();
+    let short_nonce = with_key(&grant, 2, Some(Value::Bytes(vec![1; 8])));
+    assert_eq!(
+        read(&later_envelope("role.grant", short_nonce, false)),
+        Err(JournalError::BadNonce)
+    );
+    let no_approvals = with_key(&grant, 3, None);
+    assert_eq!(
+        read(&later_envelope("role.grant", no_approvals, false)),
+        Err(JournalError::QuorumNeeded)
+    );
+    let owner = with_key(&grant, 1, Some(Value::Text("owner".into())));
+    assert_eq!(
+        read(&later_envelope("role.grant", owner, false)),
+        Err(JournalError::UnknownRole)
+    );
+}

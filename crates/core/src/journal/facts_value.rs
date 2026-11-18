@@ -10,6 +10,7 @@ use crate::journal::member_facts::{
     member_leave_value, member_revoke_value,
 };
 use crate::journal::mod_facts::{hide_value, lock_value, move_value, pin_value, prune_value};
+use crate::journal::role_facts::{role_grant_value, role_revoke_value};
 use crate::registry::{
     comment_create_key, content_delete_key, content_edit_key, genesis_key, journal_knobs_key,
     post_create_key, topic_create_key, topic_update_key,
@@ -104,6 +105,17 @@ impl JournalFacts {
                 reason,
             } => hide_value(target, *hidden, reason),
             JournalFacts::ModPrune { target, reason } => prune_value(target, *reason),
+            JournalFacts::RoleGrant {
+                target,
+                role,
+                quorum,
+            } => role_grant_value(target, *role, quorum),
+            JournalFacts::RoleRevoke {
+                target,
+                role,
+                reason,
+                quorum,
+            } => role_revoke_value(target, *role, reason, quorum),
         }
     }
 }

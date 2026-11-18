@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
+use crate::journal::role_facts::Role;
 use crate::journal::state::JournalState;
 
 /// What we learned about an admit when we accepted it.
@@ -68,18 +69,17 @@ impl JournalState {
         members
     }
 
-    /// Genesis admins who have not left. Role grants come in Step 3.5.
     pub fn admins_at(&self, past: &BTreeSet<Id>) -> Vec<Id> {
-        self.genesis_admins
-            .iter()
-            .filter(|admin| !self.ever_removed(admin, past))
-            .copied()
-            .collect()
+        self.role_holders(Role::Admin, past)
+    }
+
+    pub fn mods_at(&self, past: &BTreeSet<Id>) -> Vec<Id> {
+        self.role_holders(Role::Mod, past)
     }
 
     /// Did a removal in `past` that had seen `start` remove `identity`?
     /// `start` is the admit (or genesis) that made them a member.
-    fn removed_after(&self, identity: &Id, start: &Id, past: &BTreeSet<Id>) -> bool {
+    pub fn removed_after(&self, identity: &Id, start: &Id, past: &BTreeSet<Id>) -> bool {
         self.removals_in(past)
             .any(|(removal, removed)| removed.contains(identity) && self.is_before(start, removal))
     }

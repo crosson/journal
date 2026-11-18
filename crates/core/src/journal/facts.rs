@@ -16,12 +16,13 @@ use crate::journal::member_facts::{
 };
 use crate::journal::mod_facts::{read_hide, read_lock, read_move, read_pin, read_prune};
 use crate::journal::reason::{ReasonCode, Sweep};
+use crate::journal::role_facts::{Quorum, Role, read_role_grant, read_role_revoke};
 use crate::keys::PublicKey;
 use crate::registry::{
     COMMENT_CREATE, CONTENT_DELETE, CONTENT_EDIT, INVITE_CREATE, INVITE_REVOKE, JOURNAL_GENESIS,
     JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE, MOD_HIDE, MOD_LOCK,
-    MOD_MOVE, MOD_PIN, MOD_PRUNE, POST_CREATE, STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, genesis_key,
-    journal_knobs_key, topic_create_key, topic_update_key,
+    MOD_MOVE, MOD_PIN, MOD_PRUNE, POST_CREATE, ROLE_GRANT, ROLE_REVOKE, STAR_SET, TOPIC_CREATE,
+    TOPIC_UPDATE, genesis_key, journal_knobs_key, topic_create_key, topic_update_key,
 };
 
 /// The facts of one journal entry. More types come in later steps.
@@ -112,6 +113,19 @@ pub enum JournalFacts {
         target: Id,
         reason: ReasonCode,
     },
+    /// Admin grants carry a quorum; mod grants never do.
+    RoleGrant {
+        target: Id,
+        role: Role,
+        quorum: Option<Quorum>,
+    },
+    /// Stepping down (target = author) needs no reason and no quorum.
+    RoleRevoke {
+        target: Id,
+        role: Role,
+        reason: Option<ReasonCode>,
+        quorum: Option<Quorum>,
+    },
 }
 
 impl JournalFacts {
@@ -137,6 +151,8 @@ impl JournalFacts {
             JournalFacts::ModMove { .. } => MOD_MOVE,
             JournalFacts::ModHide { .. } => MOD_HIDE,
             JournalFacts::ModPrune { .. } => MOD_PRUNE,
+            JournalFacts::RoleGrant { .. } => ROLE_GRANT,
+            JournalFacts::RoleRevoke { .. } => ROLE_REVOKE,
         }
     }
 }
@@ -247,6 +263,23 @@ pub fn read_journal_facts(envelope: &Envelope) -> Result<JournalFacts, JournalEr
             let (target, reason) = read_prune(facts)?;
             JournalFacts::ModPrune { target, reason }
         }
+        ROLE_GRANT => {
+            let (target, role, quorum) = read_role_grant(facts)?;
+            JournalFacts::RoleGrant {
+                target,
+                role,
+                quorum,
+            }
+        }
+        ROLE_REVOKE => {
+            let (target, role, reason, quorum) = read_role_revoke(facts, envelope.author)?;
+            JournalFacts::RoleRevoke {
+                target,
+                role,
+                reason,
+                quorum,
+            }
+        }
         _ => return Err(JournalError::NotAJournalType),
     };
     check_body_presence(&read, envelope.body_hash.is_some())?;
@@ -287,6 +320,7 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
         JournalFacts::InviteCreate { .. }
         | JournalFacts::MemberAdmit { .. }
         | JournalFacts::MemberLeave { .. }
+        | JournalFacts::RoleGrant { .. }
         | JournalFacts::StarSet { .. }
         | JournalFacts::ContentDelete { .. } => {
             return match has_body {
@@ -302,7 +336,8 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
         | JournalFacts::ModLock { .. }
         | JournalFacts::ModMove { .. }
         | JournalFacts::ModHide { .. }
-        | JournalFacts::ModPrune { .. } => return Ok(()),
+        | JournalFacts::ModPrune { .. }
+        | JournalFacts::RoleRevoke { .. } => return Ok(()),
         JournalFacts::Knobs(changes) => !changes.is_empty(),
         JournalFacts::TopicUpdate {
             post_rights,

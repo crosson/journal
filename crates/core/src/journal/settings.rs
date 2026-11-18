@@ -25,6 +25,7 @@ pub struct Settings {
     pub topics: Vec<Topic>,
     /// Sorted by identity.
     pub members: Vec<Member>,
+    pub mods: Vec<Id>,
 }
 
 impl Settings {
@@ -36,9 +37,17 @@ impl Settings {
         self.admins.contains(identity)
     }
 
-    /// Mods and admins. Until Step 3.5 adds mods, that means admins.
+    pub fn is_mod(&self, identity: &Id) -> bool {
+        self.mods.contains(identity)
+    }
+
+    /// Mods and admins.
     pub fn can_moderate(&self, identity: &Id) -> bool {
-        self.is_admin(identity)
+        self.is_admin(identity) || self.is_mod(identity)
+    }
+
+    pub fn holds_role(&self, identity: &Id) -> bool {
+        self.can_moderate(identity)
     }
 
     pub fn is_member(&self, identity: &Id) -> bool {
@@ -58,6 +67,7 @@ impl JournalState {
             admins: self.admins_at(past),
             topics: self.topics_at(past),
             members: self.members_at(past),
+            mods: self.mods_at(past),
         }
     }
 

@@ -3,7 +3,7 @@
 use journal_core::cbor::Value;
 use journal_core::journal::{
     Admission, Bodies, InviteProof, JournalFacts, JournalState, KnobChanges, Knobs, PostRights,
-    ReasonCode, Sweep, Visibility, build_journal,
+    ReasonCode, Role, Sweep, Visibility, build_journal,
 };
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
 use journal_core::{Body, Envelope, Id, SecretKey, SignedEnvelope, invite_key, sign_envelope};
@@ -258,7 +258,9 @@ fn needs_body(facts: &JournalFacts) -> bool {
         | JournalFacts::ModLock { .. }
         | JournalFacts::ModMove { .. }
         | JournalFacts::ModHide { .. }
-        | JournalFacts::ModPrune { .. } => false,
+        | JournalFacts::ModPrune { .. }
+        | JournalFacts::RoleGrant { .. }
+        | JournalFacts::RoleRevoke { .. } => false,
     }
 }
 
@@ -449,5 +451,32 @@ pub fn revoke_with_sweep(target: Person, sweep: Sweep, branch: bool) -> JournalF
         reason: ReasonCode::Spam,
         sweep,
         branch,
+    }
+}
+
+pub fn grant_mod(target: Person) -> JournalFacts {
+    JournalFacts::RoleGrant {
+        target: target.id(),
+        role: Role::Mod,
+        quorum: None,
+    }
+}
+
+pub fn remove_mod(target: Person) -> JournalFacts {
+    JournalFacts::RoleRevoke {
+        target: target.id(),
+        role: Role::Mod,
+        reason: Some(ReasonCode::Other),
+        quorum: None,
+    }
+}
+
+/// `who` steps down from `role`.
+pub fn step_down(who: Person, role: Role) -> JournalFacts {
+    JournalFacts::RoleRevoke {
+        target: who.id(),
+        role,
+        reason: None,
+        quorum: None,
     }
 }

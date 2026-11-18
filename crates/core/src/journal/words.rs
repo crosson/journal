@@ -45,6 +45,7 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
         JournalFacts::InviteCreate { .. }
         | JournalFacts::MemberAdmit { .. }
         | JournalFacts::MemberLeave { .. }
+        | JournalFacts::RoleGrant { .. }
         | JournalFacts::StarSet { .. }
         | JournalFacts::ContentDelete { .. } => Ok(false),
         JournalFacts::PostCreate { .. } => check_post_words(words),
@@ -57,7 +58,8 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
         | JournalFacts::ModLock { .. }
         | JournalFacts::ModMove { .. }
         | JournalFacts::ModHide { .. }
-        | JournalFacts::ModPrune { .. } => {
+        | JournalFacts::ModPrune { .. }
+        | JournalFacts::RoleRevoke { .. } => {
             multiline(words, mod_words_key::NOTE, MAX_NOTE_CHARS, Need::Optional)
         }
     }

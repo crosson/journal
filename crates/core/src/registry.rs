@@ -46,6 +46,8 @@ pub const MOD_LOCK: &str = "mod.lock";
 pub const MOD_MOVE: &str = "mod.move";
 pub const MOD_HIDE: &str = "mod.hide";
 pub const MOD_PRUNE: &str = "mod.prune";
+pub const ROLE_GRANT: &str = "role.grant";
+pub const ROLE_REVOKE: &str = "role.revoke";
 
 /// Highest journal feature level this code knows (SPEC §13.4, §13.5).
 pub const PROTOCOL_LEVEL: u16 = 1;
@@ -228,6 +230,28 @@ pub mod mod_hide_key {
 pub mod mod_prune_key {
     pub const TARGET: u64 = 0;
     pub const REASON_CODE: u64 = 1;
+}
+
+pub mod role_grant_key {
+    pub const TARGET: u64 = 0;
+    pub const ROLE: u64 = 1;
+    pub const NONCE: u64 = 2;
+    pub const APPROVALS: u64 = 3;
+}
+
+pub mod role_revoke_key {
+    pub const TARGET: u64 = 0;
+    pub const ROLE: u64 = 1;
+    pub const REASON_CODE: u64 = 2;
+    pub const NONCE: u64 = 3;
+    pub const APPROVALS: u64 = 4;
+}
+
+/// One admin's approval inside a quorum action (SPEC §6.9).
+pub mod approval_key {
+    pub const ADMIN: u64 = 0;
+    pub const SIGNER: u64 = 1;
+    pub const SIG: u64 = 2;
 }
 
 pub mod mod_approve_key {

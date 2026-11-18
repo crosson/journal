@@ -14,6 +14,11 @@ impl JournalState {
         if member.bar == 0 || self.member_approved(member, past) {
             return true;
         }
+        // Getting a role graduates you (SPEC §13.3).
+        let start = member.admit.unwrap_or(self.id);
+        if self.granted_a_role_after(&member.identity, &start, past) {
+            return true;
+        }
         let counted = past
             .iter()
             .filter(|id| self.is_counted_post(member, id, past))

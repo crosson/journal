@@ -18,6 +18,7 @@ use crate::journal::member_rules::{
     check_member_revoke, revoked_people,
 };
 use crate::journal::mod_rules::{check_move, check_post_action};
+use crate::journal::roles::{check_role_grant, check_role_revoke};
 use crate::journal::settings::Settings;
 use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
@@ -298,6 +299,12 @@ fn check_entry(
         JournalFacts::ModHide { target, .. } => check_hide(state, settings, past, &author, target),
         JournalFacts::ModPrune { target, .. } => {
             check_prune(state, settings, past, &author, target)
+        }
+        JournalFacts::RoleGrant { target, role, .. } => {
+            check_role_grant(settings, &author, target, *role)
+        }
+        JournalFacts::RoleRevoke { target, role, .. } => {
+            check_role_revoke(settings, &author, target, *role)
         }
     }
 }
