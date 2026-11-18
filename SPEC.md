@@ -807,7 +807,8 @@ Bodies are stored separately from envelopes (a body store keyed by `body_hash`).
 | Topic title | 100 chars |
 | Topic description | 500 chars |
 | Mod note | 500 chars |
-| Mentions per entry | 10 |
+| Mentions per entry | 10 (no repeats) |
+| Quotes per comment | 10 (no repeats) |
 
 **Rough capacity** (~420 B envelope overhead per entry, before compression):
 
