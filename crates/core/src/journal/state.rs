@@ -6,6 +6,7 @@ use crate::error::JournalError;
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
 use crate::journal::knobs::Knobs;
+use crate::journal::members::AdmitInfo;
 
 /// One entry that passed every check.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +25,8 @@ pub struct JournalState {
     pub genesis_knobs: Knobs,
     /// Accepted entries, genesis included.
     pub accepted: BTreeMap<Id, Accepted>,
+    /// Facts about each accepted `member.admit`, keyed by its entry ID.
+    pub admits: BTreeMap<Id, AdmitInfo>,
     /// Entries that broke a rule, sorted by ID.
     pub rejected: Vec<(Id, JournalError)>,
     /// Entries with no verdict yet, e.g. waiting for a missing parent. Sorted.

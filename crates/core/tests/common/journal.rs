@@ -2,11 +2,11 @@
 
 use journal_core::cbor::Value;
 use journal_core::journal::{
-    Admission, JournalFacts, JournalState, KnobChanges, Knobs, PostRights, Visibility,
+    Admission, InviteProof, JournalFacts, JournalState, KnobChanges, Knobs, PostRights, Visibility,
     build_journal,
 };
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
-use journal_core::{Body, Envelope, Id, SecretKey, SignedEnvelope, sign_envelope};
+use journal_core::{Body, Envelope, Id, SecretKey, SignedEnvelope, invite_key, sign_envelope};
 
 use super::identity::shuffled;
 
@@ -29,6 +29,8 @@ impl Person {
 pub const ALICE: Person = Person(1);
 pub const BOB: Person = Person(2);
 pub const CAROL: Person = Person(3);
+pub const DAVE: Person = Person(4);
+pub const MALLORY: Person = Person(5);
 
 pub fn knobs() -> Knobs {
     Knobs {
@@ -142,7 +144,44 @@ fn needs_body(facts: &JournalFacts) -> bool {
             archived,
             ..
         } => post_rights.is_none() && archived.is_none(),
+        JournalFacts::InviteCreate { .. }
+        | JournalFacts::MemberAdmit { .. }
+        | JournalFacts::ModApprove { .. } => false,
     }
+}
+
+/// The secret behind invite number `n`.
+pub fn invite_secret(n: u8) -> [u8; 32] {
+    [100 + n; 32]
+}
+
+pub fn new_invite(n: u8, uses: u16) -> JournalFacts {
+    JournalFacts::InviteCreate {
+        invite_pub: invite_key(&invite_secret(n)).public_key(),
+        uses,
+    }
+}
+
+/// An admit for `who`, signed with invite number `n`'s key.
+pub fn admit_with(journal: Id, invite: Id, n: u8, who: Person) -> JournalFacts {
+    let sig = invite_key(&invite_secret(n)).sign_invite(&journal, &who.id());
+    JournalFacts::MemberAdmit {
+        invite: Some(InviteProof { invite, sig }),
+    }
+}
+
+pub fn join_request() -> JournalFacts {
+    JournalFacts::MemberAdmit { invite: None }
+}
+
+pub fn approve(target: Id) -> JournalFacts {
+    JournalFacts::ModApprove { target }
+}
+
+pub fn knobs_with_admission(admission: Admission) -> Knobs {
+    let mut k = knobs();
+    k.admission = admission;
+    k
 }
 
 pub fn set_quota(n: u16) -> JournalFacts {

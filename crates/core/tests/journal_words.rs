@@ -201,3 +201,18 @@ fn topic_update_words() {
         Err(JournalError::NothingChanged)
     );
 }
+
+#[test]
+fn approve_note_words() {
+    let approve = JournalFacts::ModApprove {
+        target: Id::hash_of(b"request"),
+    };
+    assert_eq!(check_journal_words(&approve, &body(vec![])), Ok(()));
+    let note = body(vec![(0, text("Welcome!\nKnown from the track."))]);
+    assert_eq!(check_journal_words(&approve, &note), Ok(()));
+    let long = body(vec![(0, text(&"x".repeat(501)))]);
+    assert_eq!(
+        check_journal_words(&approve, &long),
+        Err(JournalError::BadText(0, TextError::TooLong))
+    );
+}

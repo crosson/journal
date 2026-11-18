@@ -18,7 +18,7 @@ pub mod signed;
 pub mod text;
 
 pub use body::{Body, check_body};
-pub use derive::{next_root_hash, root_key};
+pub use derive::{invite_key, next_root_hash, root_key};
 pub use envelope::Envelope;
 pub use error::{CborError, EntryError, IdentityError, JournalError, SeedError, TextError};
 pub use id::Id;

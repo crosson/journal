@@ -3,7 +3,7 @@
 
 use crate::id::Id;
 use crate::keys::{PublicKey, SecretKey};
-use crate::registry::{CONTEXT_ROOT_KEY, LABEL_NEXT_ROOT};
+use crate::registry::{CONTEXT_INVITE_KEY, CONTEXT_ROOT_KEY, LABEL_NEXT_ROOT};
 use crate::seed::Seed;
 
 /// Root key number `root` of identity number `identity`. Both count from 0.
@@ -24,4 +24,9 @@ pub fn next_root_hash(next_root: &PublicKey) -> Id {
     message.push(0);
     message.extend_from_slice(next_root.as_bytes());
     Id::hash_of(&message)
+}
+
+/// The invite key made from an invite's random secret (SPEC §6.6).
+pub fn invite_key(secret: &[u8; 32]) -> SecretKey {
+    SecretKey::from_bytes(&blake3::derive_key(CONTEXT_INVITE_KEY, secret))
 }

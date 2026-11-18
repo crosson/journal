@@ -2,7 +2,7 @@ use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 
 use crate::error::EntryError;
 use crate::id::Id;
-use crate::registry::LABEL_ENTRY;
+use crate::registry::{LABEL_ENTRY, LABEL_INVITE};
 
 pub const PUBLIC_KEY_LEN: usize = 32;
 pub const SIGNATURE_LEN: usize = 64;
@@ -33,6 +33,12 @@ impl SecretKey {
         let message = labeled(LABEL_ENTRY, &id.to_bytes());
         Signature(self.0.sign(&message).to_bytes())
     }
+
+    /// Sign with an invite key: lets `identity` join `journal` (SPEC §6.6).
+    pub fn sign_invite(&self, journal: &Id, identity: &Id) -> Signature {
+        let message = labeled(LABEL_INVITE, &invite_data(journal, identity));
+        Signature(self.0.sign(&message).to_bytes())
+    }
 }
 
 impl PublicKey {
@@ -55,6 +61,22 @@ impl PublicKey {
     }
 }
 
+impl PublicKey {
+    /// Check an invite signature made by `sign_invite`.
+    pub fn verify_invite(
+        &self,
+        journal: &Id,
+        identity: &Id,
+        signature: &Signature,
+    ) -> Result<(), EntryError> {
+        let key = VerifyingKey::from_bytes(&self.0).map_err(|_| EntryError::BadPublicKey)?;
+        let sig = ed25519_dalek::Signature::from_bytes(&signature.0);
+        let message = labeled(LABEL_INVITE, &invite_data(journal, identity));
+        key.verify_strict(&message, &sig)
+            .map_err(|_| EntryError::BadSignature)
+    }
+}
+
 impl Signature {
     pub fn from_bytes(bytes: &[u8]) -> Result<Signature, EntryError> {
         let array: [u8; SIGNATURE_LEN] = bytes
@@ -66,6 +88,12 @@ impl Signature {
     pub fn as_bytes(&self) -> &[u8; SIGNATURE_LEN] {
         &self.0
     }
+}
+
+fn invite_data(journal: &Id, identity: &Id) -> Vec<u8> {
+    let mut data = journal.to_bytes().to_vec();
+    data.extend_from_slice(&identity.to_bytes());
+    data
 }
 
 /// The bytes we really sign: label, a zero byte, then the data (SPEC §13.1).

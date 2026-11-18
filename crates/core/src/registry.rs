@@ -19,11 +19,20 @@ pub const CONTEXT_ROOT_KEY: &str = "jrnl root key v1";
 /// Label hashed before a next root public key (SPEC §4.1).
 pub const LABEL_NEXT_ROOT: &[u8] = b"jrnl next root v1";
 
+/// BLAKE3 derive_key context that turns an invite secret into a key (SPEC §6.6).
+pub const CONTEXT_INVITE_KEY: &str = "jrnl invite key v1";
+
+/// Label signed by an invite key in `member.admit` (SPEC §13.1).
+pub const LABEL_INVITE: &[u8] = b"jrnl invite v1";
+
 /// The entry that starts a journal. Its hash is the journal ID.
 pub const JOURNAL_GENESIS: &str = "journal.genesis";
 pub const JOURNAL_KNOBS: &str = "journal.knobs";
 pub const TOPIC_CREATE: &str = "topic.create";
 pub const TOPIC_UPDATE: &str = "topic.update";
+pub const INVITE_CREATE: &str = "invite.create";
+pub const MEMBER_ADMIT: &str = "member.admit";
+pub const MOD_APPROVE: &str = "mod.approve";
 
 /// Highest journal feature level this code knows (SPEC §13.4, §13.5).
 pub const PROTOCOL_LEVEL: u16 = 1;
@@ -125,6 +134,20 @@ pub mod topic_update_key {
     pub const ARCHIVED: u64 = 2;
 }
 
+pub mod invite_create_key {
+    pub const INVITE_PUB: u64 = 0;
+    pub const USES: u64 = 1;
+}
+
+pub mod member_admit_key {
+    pub const INVITE: u64 = 0;
+    pub const INVITE_SIG: u64 = 1;
+}
+
+pub mod mod_approve_key {
+    pub const TARGET: u64 = 0;
+}
+
 // Word keys inside a body's `content` (SPEC §13.3).
 
 pub mod journal_words_key {
@@ -136,6 +159,10 @@ pub mod topic_words_key {
     pub const TITLE: u64 = 0;
     pub const DESCRIPTION: u64 = 1;
     pub const ORDER: u64 = 2;
+}
+
+pub mod mod_words_key {
+    pub const NOTE: u64 = 0;
 }
 
 pub mod body_key {

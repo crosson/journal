@@ -33,3 +33,6 @@ pub const MAX_DESCRIPTION_CHARS: usize = 500;
 
 /// Longest topic title, in code points (SPEC §13.8).
 pub const MAX_TOPIC_TITLE_CHARS: usize = 100;
+
+/// Longest mod note, in code points (SPEC §13.8).
+pub const MAX_NOTE_CHARS: usize = 500;

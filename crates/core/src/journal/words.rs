@@ -5,8 +5,10 @@ use crate::cbor::Value;
 use crate::error::{EntryError, JournalError};
 use crate::fields::{optional_text, optional_uint};
 use crate::journal::facts::JournalFacts;
-use crate::limits::{MAX_DESCRIPTION_CHARS, MAX_JOURNAL_NAME_CHARS, MAX_TOPIC_TITLE_CHARS};
-use crate::registry::{journal_words_key, topic_words_key};
+use crate::limits::{
+    MAX_DESCRIPTION_CHARS, MAX_JOURNAL_NAME_CHARS, MAX_NOTE_CHARS, MAX_TOPIC_TITLE_CHARS,
+};
+use crate::registry::{journal_words_key, mod_words_key, topic_words_key};
 use crate::text::{check_line, check_multiline};
 
 /// Must the field be there?
@@ -34,6 +36,11 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
         } => {
             let found = check_topic_words(words, Need::Optional)?;
             nothing_changed(post_rights.is_none() && archived.is_none() && !found)
+        }
+        // These have no body; `read_journal_facts` refuses one.
+        JournalFacts::InviteCreate { .. } | JournalFacts::MemberAdmit { .. } => Ok(false),
+        JournalFacts::ModApprove { .. } => {
+            multiline(words, mod_words_key::NOTE, MAX_NOTE_CHARS, Need::Optional)
         }
     }
     .map(|_| ())

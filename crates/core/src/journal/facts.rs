@@ -6,10 +6,15 @@ use crate::error::{EntryError, JournalError};
 use crate::fields::{field, get_id, get_id_list, get_text, id_value, optional_bool, optional_text};
 use crate::id::Id;
 use crate::journal::knobs::{KnobChanges, Knobs};
+use crate::journal::member_facts::{
+    InviteProof, approve_value, invite_create_value, member_admit_value, read_approve_target,
+    read_invite_proof, read_invite_pub, read_uses,
+};
+use crate::keys::PublicKey;
 use crate::limits::MAX_ADMINS;
 use crate::registry::{
-    JOURNAL_GENESIS, JOURNAL_KNOBS, TOPIC_CREATE, TOPIC_UPDATE, genesis_key, journal_knobs_key,
-    parent_key, topic_create_key, topic_update_key,
+    INVITE_CREATE, JOURNAL_GENESIS, JOURNAL_KNOBS, MEMBER_ADMIT, MOD_APPROVE, TOPIC_CREATE,
+    TOPIC_UPDATE, genesis_key, journal_knobs_key, parent_key, topic_create_key, topic_update_key,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +54,18 @@ pub enum JournalFacts {
         topic: Id,
         post_rights: Option<PostRights>,
         archived: Option<bool>,
+    },
+    InviteCreate {
+        invite_pub: PublicKey,
+        uses: u16,
+    },
+    /// With an invite proof, or a join request without one.
+    MemberAdmit {
+        invite: Option<InviteProof>,
+    },
+    /// Approve a join request, a probation post, or a member.
+    ModApprove {
+        target: Id,
     },
 }
 
@@ -93,6 +110,9 @@ impl JournalFacts {
             JournalFacts::Knobs(_) => JOURNAL_KNOBS,
             JournalFacts::TopicCreate { .. } => TOPIC_CREATE,
             JournalFacts::TopicUpdate { .. } => TOPIC_UPDATE,
+            JournalFacts::InviteCreate { .. } => INVITE_CREATE,
+            JournalFacts::MemberAdmit { .. } => MEMBER_ADMIT,
+            JournalFacts::ModApprove { .. } => MOD_APPROVE,
         }
     }
 
@@ -140,6 +160,11 @@ impl JournalFacts {
                 }
                 Value::Map(pairs)
             }
+            JournalFacts::InviteCreate { invite_pub, uses } => {
+                invite_create_value(invite_pub, *uses)
+            }
+            JournalFacts::MemberAdmit { invite } => member_admit_value(invite),
+            JournalFacts::ModApprove { target } => approve_value(target),
         }
     }
 }
@@ -167,6 +192,16 @@ pub fn read_journal_facts(envelope: &Envelope) -> Result<JournalFacts, JournalEr
                 None => None,
             },
             archived: optional_bool(facts, topic_update_key::ARCHIVED)?,
+        },
+        INVITE_CREATE => JournalFacts::InviteCreate {
+            invite_pub: read_invite_pub(facts)?,
+            uses: read_uses(facts)?,
+        },
+        MEMBER_ADMIT => JournalFacts::MemberAdmit {
+            invite: read_invite_proof(facts)?,
+        },
+        MOD_APPROVE => JournalFacts::ModApprove {
+            target: read_approve_target(facts)?,
         },
         _ => return Err(JournalError::NotAJournalType),
     };
@@ -216,6 +251,14 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
                 false => Err(JournalError::BodyRequired),
             };
         }
+        JournalFacts::InviteCreate { .. } | JournalFacts::MemberAdmit { .. } => {
+            return match has_body {
+                true => Err(JournalError::BodyNotAllowed),
+                false => Ok(()),
+            };
+        }
+        // A note is optional.
+        JournalFacts::ModApprove { .. } => return Ok(()),
         JournalFacts::Knobs(changes) => !changes.is_empty(),
         JournalFacts::TopicUpdate {
             post_rights,

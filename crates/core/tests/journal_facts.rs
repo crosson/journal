@@ -404,3 +404,81 @@ fn unknown_type_and_version() {
     let envelope = later_envelope("journal.rename", Value::Map(vec![]), true);
     assert_eq!(read(&envelope), Err(JournalError::NotAJournalType));
 }
+
+fn invite_facts(uses: u64) -> Value {
+    let key = journal_core::invite_key(&[1; 32]).public_key();
+    Value::Map(vec![
+        (Value::Uint(0), Value::Bytes(key.as_bytes().to_vec())),
+        (Value::Uint(1), Value::Uint(uses)),
+    ])
+}
+
+#[test]
+fn invite_create_rules() {
+    let facts = JournalFacts::InviteCreate {
+        invite_pub: journal_core::invite_key(&[1; 32]).public_key(),
+        uses: 3,
+    };
+    assert_round_trip(
+        later_envelope("invite.create", facts.to_value(), false),
+        &facts,
+    );
+
+    for bad in [0, 65_536] {
+        let envelope = later_envelope("invite.create", invite_facts(bad), false);
+        assert_eq!(read(&envelope), Err(JournalError::BadUses), "uses {bad}");
+    }
+    let max = later_envelope("invite.create", invite_facts(65_535), false);
+    assert!(read(&max).is_ok());
+
+    let with_body = later_envelope("invite.create", invite_facts(1), true);
+    assert_eq!(read(&with_body), Err(JournalError::BodyNotAllowed));
+}
+
+#[test]
+fn member_admit_rules() {
+    let request = JournalFacts::MemberAdmit { invite: None };
+    assert_round_trip(
+        later_envelope("member.admit", request.to_value(), false),
+        &request,
+    );
+
+    let key = journal_core::invite_key(&[1; 32]);
+    let proof = journal_core::journal::InviteProof {
+        invite: Id::hash_of(b"invite"),
+        sig: key.sign_invite(&Id::hash_of(b"journal"), &founder()),
+    };
+    let with_invite = JournalFacts::MemberAdmit {
+        invite: Some(proof),
+    };
+    assert_round_trip(
+        later_envelope("member.admit", with_invite.to_value(), false),
+        &with_invite,
+    );
+
+    let full = with_invite.to_value();
+    for half in [0, 1] {
+        let facts = with_key(&full, half, None);
+        let envelope = later_envelope("member.admit", facts, false);
+        assert_eq!(
+            read(&envelope),
+            Err(JournalError::InviteHalfMissing),
+            "only key {half} removed"
+        );
+    }
+}
+
+#[test]
+fn mod_approve_note_is_optional() {
+    let facts = JournalFacts::ModApprove {
+        target: Id::hash_of(b"request"),
+    };
+    assert_round_trip(
+        later_envelope("mod.approve", facts.to_value(), false),
+        &facts,
+    );
+    assert_round_trip(
+        later_envelope("mod.approve", facts.to_value(), true),
+        &facts,
+    );
+}

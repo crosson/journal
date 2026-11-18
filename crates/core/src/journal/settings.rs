@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use crate::id::Id;
 use crate::journal::facts::{JournalFacts, PostRights};
 use crate::journal::knobs::{KnobChanges, Knobs};
+use crate::journal::members::Member;
 use crate::journal::state::JournalState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub struct Settings {
     pub admins: Vec<Id>,
     /// Sorted by topic ID.
     pub topics: Vec<Topic>,
+    /// Sorted by identity.
+    pub members: Vec<Member>,
 }
 
 impl Settings {
@@ -31,6 +34,14 @@ impl Settings {
     pub fn is_admin(&self, identity: &Id) -> bool {
         self.admins.contains(identity)
     }
+
+    pub fn is_member(&self, identity: &Id) -> bool {
+        self.member(identity).is_some()
+    }
+
+    pub fn member(&self, identity: &Id) -> Option<&Member> {
+        self.members.iter().find(|m| m.identity == *identity)
+    }
 }
 
 impl JournalState {
@@ -40,6 +51,7 @@ impl JournalState {
             knobs: self.knobs_at(past),
             admins: self.genesis_admins.clone(),
             topics: self.topics_at(past),
+            members: self.members_at(past),
         }
     }
 

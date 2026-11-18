@@ -6,6 +6,7 @@ use crate::error::JournalError;
 use crate::id::Id;
 use crate::journal::facts::{JournalFacts, read_journal_facts};
 use crate::journal::knobs::{Admission, KnobChanges, Visibility};
+use crate::journal::member_rules::{admit_info, check_admit, check_approve, check_invite_create};
 use crate::journal::settings::Settings;
 use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
@@ -70,6 +71,7 @@ fn start_from_genesis(
         genesis_admins,
         genesis_knobs,
         accepted,
+        admits: BTreeMap::new(),
         rejected: Vec::new(),
         not_placed: Vec::new(),
         needs_newer: false,
@@ -103,8 +105,8 @@ fn judge_in_causal_order(
             };
             progress = true;
             let settings = state.settings_at(&past);
-            match check_entry(&settings, entry, &facts) {
-                Ok(()) => accept(state, entry, facts, past),
+            match check_entry(state, &settings, &past, entry, &facts) {
+                Ok(()) => accept(state, &settings, entry, facts, past),
                 Err(error) => state.rejected.push((entry.id, error)),
             }
         }
@@ -120,6 +122,7 @@ fn judge_in_causal_order(
 
 fn accept(
     state: &mut JournalState,
+    settings: &Settings,
     entry: &SignedEnvelope,
     facts: JournalFacts,
     past: BTreeSet<Id>,
@@ -127,6 +130,10 @@ fn accept(
     let Some(author) = entry.envelope.author else {
         return;
     };
+    if let JournalFacts::MemberAdmit { invite } = &facts {
+        let info = admit_info(settings, author, invite);
+        state.admits.insert(entry.id, info);
+    }
     state.accepted.insert(
         entry.id,
         Accepted {
@@ -139,7 +146,9 @@ fn accept(
 
 /// Rules that need the journal as this entry saw it.
 fn check_entry(
+    state: &JournalState,
     settings: &Settings,
+    past: &BTreeSet<Id>,
     entry: &SignedEnvelope,
     facts: &JournalFacts,
 ) -> Result<(), JournalError> {
@@ -157,6 +166,13 @@ fn check_entry(
                 Some(_) => Ok(()),
                 None => Err(JournalError::UnknownTopic),
             }
+        }
+        JournalFacts::InviteCreate { uses, .. } => {
+            check_invite_create(state, settings, past, &author, *uses)
+        }
+        JournalFacts::MemberAdmit { invite } => check_admit(state, settings, past, &author, invite),
+        JournalFacts::ModApprove { target } => {
+            check_approve(state, settings, past, &author, target)
         }
     }
 }
