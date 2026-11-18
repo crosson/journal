@@ -39,7 +39,7 @@ A forum system with **no central host**. Each forum ("journal") is a replicated,
 | Index / views | SQLite (WAL mode) | Derived: threads, stars, mod state, FTS5 search. Can be deleted and rebuilt from the journal at any time. Never the source of truth. |
 | Alt. index (optional) | redb + tantivy | All-Rust option if we want to avoid C/SQL entirely; journal-as-truth makes swapping cheap |
 | Encoding | Canonical CBOR | Deterministic bytes for signing |
-| Hashing | BLAKE3 (or SHA-256) | Entry ID = hash of canonical bytes |
+| Hashing | BLAKE3 | Entry ID = hash of canonical bytes |
 | Signatures | Ed25519 | Versioned to allow future post-quantum (e.g., ML-DSA) |
 | Networking | iroh (1.0, stable June 2026) | Dial peers by public key; QUIC; NAT hole punching; relay fallback; local-network discovery |
 | Set reconciliation | Negentropy (range-based) | Efficient "what do you have that I don't" |
