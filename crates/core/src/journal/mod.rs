@@ -7,6 +7,7 @@ mod content_rules;
 mod facts;
 mod facts_value;
 mod genesis;
+mod hide_prune;
 mod knobs;
 mod member_facts;
 mod member_rules;

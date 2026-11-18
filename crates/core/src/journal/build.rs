@@ -11,6 +11,7 @@ use crate::journal::content_rules::{
     check_comment, check_delete, check_edit, check_post, check_star,
 };
 use crate::journal::facts::{JournalFacts, read_journal_facts};
+use crate::journal::hide_prune::{check_hide, check_prune};
 use crate::journal::knobs::{Admission, KnobChanges, Visibility};
 use crate::journal::member_rules::{
     admit_info, check_admit, check_approve, check_invite_create, check_invite_revoke, check_leave,
@@ -273,7 +274,9 @@ fn check_entry(
         JournalFacts::InviteRevoke { invite, reason } => {
             check_invite_revoke(state, settings, past, &author, invite, reason)
         }
-        JournalFacts::MemberRevoke { target, .. } => check_member_revoke(settings, &author, target),
+        JournalFacts::MemberRevoke { target, sweep, .. } => {
+            check_member_revoke(settings, &author, target, *sweep)
+        }
         JournalFacts::MemberLeave { .. } => check_leave(settings, &author),
         JournalFacts::PostCreate { topic } => check_post(settings, &author, topic, body_len),
         JournalFacts::CommentCreate { post } => {
@@ -291,6 +294,10 @@ fn check_entry(
         }
         JournalFacts::ModMove { post, to_topic, .. } => {
             check_move(state, settings, past, &author, post, to_topic)
+        }
+        JournalFacts::ModHide { target, .. } => check_hide(state, settings, past, &author, target),
+        JournalFacts::ModPrune { target, .. } => {
+            check_prune(state, settings, past, &author, target)
         }
     }
 }

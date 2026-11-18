@@ -150,6 +150,16 @@ impl Journal {
         build_journal(&self.id(), &self.entries, &self.bodies).unwrap()
     }
 
+    /// Each body gets its own nonce, like real clients' random ones, so two
+    /// entries with the same words never share a body hash.
+    fn next_nonce(&self) -> [u8; 16] {
+        let count = self.entries.len() as u64;
+        let digest = Id::hash_of(&count.to_be_bytes()).to_bytes();
+        let mut nonce = [0u8; 16];
+        nonce.copy_from_slice(&digest[1..17]);
+        nonce
+    }
+
     fn make(
         &self,
         who: Person,
@@ -165,11 +175,13 @@ impl Journal {
             .filter(|e| e.envelope.signer == key.public_key())
             .collect();
         let prev = mine.last().map(|e| e.id);
+        // Any words given (like a mod's note) make a body, even if optional.
+        let has_note = matches!(&content, Value::Map(pairs) if !pairs.is_empty());
+        let has_body = needs_body(facts) || has_note;
         let body = Body {
-            nonce: [9; 16],
+            nonce: self.next_nonce(),
             content,
         };
-        let has_body = needs_body(facts);
         let envelope = Envelope {
             version: ENVELOPE_V1,
             log,
@@ -244,7 +256,9 @@ fn needs_body(facts: &JournalFacts) -> bool {
         | JournalFacts::ContentDelete { .. }
         | JournalFacts::ModPin { .. }
         | JournalFacts::ModLock { .. }
-        | JournalFacts::ModMove { .. } => false,
+        | JournalFacts::ModMove { .. }
+        | JournalFacts::ModHide { .. }
+        | JournalFacts::ModPrune { .. } => false,
     }
 }
 
@@ -411,5 +425,29 @@ pub fn move_post(post: Id, to_topic: Id) -> JournalFacts {
         post,
         to_topic,
         reason: ReasonCode::OffTopic,
+    }
+}
+
+pub fn hide(target: Id, hidden: bool) -> JournalFacts {
+    JournalFacts::ModHide {
+        target,
+        hidden,
+        reason: hidden.then_some(ReasonCode::OffTopic),
+    }
+}
+
+pub fn prune(target: Id) -> JournalFacts {
+    JournalFacts::ModPrune {
+        target,
+        reason: ReasonCode::Spam,
+    }
+}
+
+pub fn revoke_with_sweep(target: Person, sweep: Sweep, branch: bool) -> JournalFacts {
+    JournalFacts::MemberRevoke {
+        target: target.id(),
+        reason: ReasonCode::Spam,
+        sweep,
+        branch,
     }
 }

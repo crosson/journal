@@ -55,7 +55,9 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
         | JournalFacts::MemberRevoke { .. }
         | JournalFacts::ModPin { .. }
         | JournalFacts::ModLock { .. }
-        | JournalFacts::ModMove { .. } => {
+        | JournalFacts::ModMove { .. }
+        | JournalFacts::ModHide { .. }
+        | JournalFacts::ModPrune { .. } => {
             multiline(words, mod_words_key::NOTE, MAX_NOTE_CHARS, Need::Optional)
         }
     }

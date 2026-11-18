@@ -44,6 +44,8 @@ pub const CONTENT_DELETE: &str = "content.delete";
 pub const MOD_PIN: &str = "mod.pin";
 pub const MOD_LOCK: &str = "mod.lock";
 pub const MOD_MOVE: &str = "mod.move";
+pub const MOD_HIDE: &str = "mod.hide";
+pub const MOD_PRUNE: &str = "mod.prune";
 
 /// Highest journal feature level this code knows (SPEC §13.4, §13.5).
 pub const PROTOCOL_LEVEL: u16 = 1;
@@ -215,6 +217,17 @@ pub mod mod_move_key {
     pub const POST: u64 = 0;
     pub const TO_TOPIC: u64 = 1;
     pub const REASON_CODE: u64 = 2;
+}
+
+pub mod mod_hide_key {
+    pub const TARGET: u64 = 0;
+    pub const HIDDEN: u64 = 1;
+    pub const REASON_CODE: u64 = 2;
+}
+
+pub mod mod_prune_key {
+    pub const TARGET: u64 = 0;
+    pub const REASON_CODE: u64 = 1;
 }
 
 pub mod mod_approve_key {

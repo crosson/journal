@@ -14,14 +14,14 @@ use crate::journal::member_facts::{
     InviteProof, LeaveCut, read_approve_target, read_invite_proof, read_invite_pub,
     read_invite_revoke, read_member_leave, read_member_revoke, read_uses,
 };
-use crate::journal::mod_facts::{read_lock, read_move, read_pin};
+use crate::journal::mod_facts::{read_hide, read_lock, read_move, read_pin, read_prune};
 use crate::journal::reason::{ReasonCode, Sweep};
 use crate::keys::PublicKey;
 use crate::registry::{
     COMMENT_CREATE, CONTENT_DELETE, CONTENT_EDIT, INVITE_CREATE, INVITE_REVOKE, JOURNAL_GENESIS,
-    JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE, MOD_LOCK, MOD_MOVE,
-    MOD_PIN, POST_CREATE, STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, genesis_key, journal_knobs_key,
-    topic_create_key, topic_update_key,
+    JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE, MOD_HIDE, MOD_LOCK,
+    MOD_MOVE, MOD_PIN, MOD_PRUNE, POST_CREATE, STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, genesis_key,
+    journal_knobs_key, topic_create_key, topic_update_key,
 };
 
 /// The facts of one journal entry. More types come in later steps.
@@ -101,6 +101,17 @@ pub enum JournalFacts {
         to_topic: Id,
         reason: ReasonCode,
     },
+    /// A post or comment; `hidden: false` unhides.
+    ModHide {
+        target: Id,
+        hidden: bool,
+        reason: Option<ReasonCode>,
+    },
+    /// A post or comment, or a mod action's note. Admins only; final.
+    ModPrune {
+        target: Id,
+        reason: ReasonCode,
+    },
 }
 
 impl JournalFacts {
@@ -124,6 +135,8 @@ impl JournalFacts {
             JournalFacts::ModPin { .. } => MOD_PIN,
             JournalFacts::ModLock { .. } => MOD_LOCK,
             JournalFacts::ModMove { .. } => MOD_MOVE,
+            JournalFacts::ModHide { .. } => MOD_HIDE,
+            JournalFacts::ModPrune { .. } => MOD_PRUNE,
         }
     }
 }
@@ -222,6 +235,18 @@ pub fn read_journal_facts(envelope: &Envelope) -> Result<JournalFacts, JournalEr
                 reason,
             }
         }
+        MOD_HIDE => {
+            let (target, hidden, reason) = read_hide(facts)?;
+            JournalFacts::ModHide {
+                target,
+                hidden,
+                reason,
+            }
+        }
+        MOD_PRUNE => {
+            let (target, reason) = read_prune(facts)?;
+            JournalFacts::ModPrune { target, reason }
+        }
         _ => return Err(JournalError::NotAJournalType),
     };
     check_body_presence(&read, envelope.body_hash.is_some())?;
@@ -275,7 +300,9 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
         | JournalFacts::MemberRevoke { .. }
         | JournalFacts::ModPin { .. }
         | JournalFacts::ModLock { .. }
-        | JournalFacts::ModMove { .. } => return Ok(()),
+        | JournalFacts::ModMove { .. }
+        | JournalFacts::ModHide { .. }
+        | JournalFacts::ModPrune { .. } => return Ok(()),
         JournalFacts::Knobs(changes) => !changes.is_empty(),
         JournalFacts::TopicUpdate {
             post_rights,

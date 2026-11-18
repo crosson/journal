@@ -730,3 +730,47 @@ fn pin_lock_move_reasons() {
         Err(JournalError::BadPosition)
     );
 }
+
+#[test]
+fn hide_and_prune_reasons() {
+    use journal_core::journal::ReasonCode;
+    let target = Id::hash_of(b"post");
+    let unhide = JournalFacts::ModHide {
+        target,
+        hidden: false,
+        reason: None,
+    };
+    assert_round_trip(
+        later_envelope("mod.hide", unhide.to_value(), false),
+        &unhide,
+    );
+    let hide_no_reason = JournalFacts::ModHide {
+        target,
+        hidden: true,
+        reason: None,
+    };
+    assert_eq!(
+        read(&later_envelope(
+            "mod.hide",
+            hide_no_reason.to_value(),
+            false
+        )),
+        Err(JournalError::ReasonRequired)
+    );
+    let pruned = JournalFacts::ModPrune {
+        target,
+        reason: ReasonCode::Spam,
+    };
+    assert_round_trip(
+        later_envelope("mod.prune", pruned.to_value(), true),
+        &pruned,
+    );
+    assert_eq!(
+        read(&later_envelope(
+            "mod.prune",
+            with_key(&pruned.to_value(), 1, None),
+            false
+        )),
+        Err(JournalError::Entry(EntryError::MissingField(1)))
+    );
+}

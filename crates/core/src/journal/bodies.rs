@@ -57,18 +57,25 @@ pub fn body_verdict(
     Ok(())
 }
 
-/// Would a client show nothing for this entry anyway? A delete covers a post
-/// or comment and all its edits. Hides and prunes join in Step 3.4.
+/// Would a client show nothing for this entry anyway? A delete, hide, or
+/// prune (directly or by a sweep) covers a post or comment and all its edits.
+/// A prune covers a mod action's note. Covering is permanent: a later unhide
+/// does not undo it (SPEC §9.7).
 pub fn is_covered(state: &JournalState, id: &Id, all: &BTreeSet<Id>) -> bool {
     match state.accepted.get(id).map(|e| &e.facts) {
         Some(JournalFacts::PostCreate { .. } | JournalFacts::CommentCreate { .. }) => {
-            state.is_deleted(id, all)
+            original_covered(state, id, all)
         }
         Some(JournalFacts::ContentEdit { target }) => {
-            state.is_deleted(id, all) || state.is_deleted(target, all)
+            state.is_deleted(id, all) || original_covered(state, target, all)
         }
-        _ => false,
+        Some(_) => state.is_pruned(id, all),
+        None => false,
     }
+}
+
+fn original_covered(state: &JournalState, id: &Id, all: &BTreeSet<Id>) -> bool {
+    state.is_deleted(id, all) || state.was_hidden(id, all) || state.is_pruned(id, all)
 }
 
 /// Accepted entries whose body is missing or bad and that nothing covers.

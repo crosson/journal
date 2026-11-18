@@ -8,7 +8,7 @@ use crate::journal::facts::JournalFacts;
 use crate::journal::knobs::Admission;
 use crate::journal::member_facts::InviteProof;
 use crate::journal::members::AdmitInfo;
-use crate::journal::reason::ReasonCode;
+use crate::journal::reason::{ReasonCode, Sweep};
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
 
@@ -144,13 +144,18 @@ pub fn check_invite_revoke(
     Ok(())
 }
 
-/// Admins revoke for now; mods join them in Step 3.5. Never someone with a role.
+/// Admins revoke for now; mods join them in Step 3.5. Never someone with a
+/// role. A sweep that prunes needs an admin (SPEC §6.2).
 pub fn check_member_revoke(
     settings: &Settings,
     author: &Id,
     target: &Id,
+    sweep: Sweep,
 ) -> Result<(), JournalError> {
     if !settings.is_admin(author) {
+        return Err(JournalError::NotAdmin);
+    }
+    if sweep == Sweep::Prune && !settings.is_admin(author) {
         return Err(JournalError::NotAdmin);
     }
     if !settings.is_member(target) {
