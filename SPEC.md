@@ -469,7 +469,14 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 ## 8. Content rules
 
 - **Markdown only.** No raw HTML, no media. Images are external links (e.g., imgur). Broken old image links are acceptable.
-- **Body rules (validity, every peer):** valid UTF-8; length matches the envelope's `body_len`; no control characters; no zero-width / bidi characters in titles and usernames; links restricted to `http`/`https` (blocks `javascript:`, `data:`). Stray `<tags>` are treated as literal text, not rejected. A body that breaks a rule makes its whole entry invalid (§9.7).
+- **Body rules (validity, every peer):** valid UTF-8; length matches the envelope's `body_len`; text follows the text rules below; links restricted to `http`/`https` (blocks `javascript:`, `data:`). Stray `<tags>` are treated as literal text, not rejected. A body that breaks a rule makes its whole entry invalid (§9.7).
+- **Text rules (protocol level 1).** Every list here is fixed; it never follows a newer Unicode version, so peers on different software always agree.
+  - **Lengths count code points**, not visible characters (whose rules change between Unicode versions). A family emoji like 👨‍👩‍👧 counts as 5. Clients show a live count and say why: *"Too long: 66 of 64. Some emoji count as more than one."*
+  - **One-line text** (journal names, topic titles, post titles, display names): no control characters (U+0000–001F, U+007F–009F), no banned invisible characters (below), and not blank — at least one character that is not a space and not banned. There is no other minimum length; clients may nudge (*"Short names are hard to find. Add a few words?"*).
+  - **Multi-line text** (descriptions, post and comment bodies, notes): no control characters except line feed (U+000A) and tab (U+0009). Carriage returns are refused; clients convert line endings before signing.
+  - **Banned in one-line text:** direction controls U+061C, U+200E, U+200F, U+202A–202E, U+2066–2069; invisible characters U+00AD, U+034F, U+180E, U+200B, U+2060–2064, U+FEFF; Hangul fillers U+115F, U+1160, U+3164, U+FFA0; tag characters U+E0000–E007F.
+  - **Allowed on purpose:** zero-width joiner and non-joiner (U+200D, U+200C), which real scripts (e.g. Persian) and emoji need, and variation selectors (e.g. U+FE0F for color emoji). This follows Unicode's security guidance (UTS #39). Lookalike warnings (§5.4) handle spoofing at display time.
+  - **Spaces** (for "not blank") are U+0009–000D, U+0020, U+0085, U+00A0, U+1680, U+2000–200A, U+2028, U+2029, U+202F, U+205F, U+3000.
 - **Body rules are frozen per `protocol` level.** A body is judged by the rules of the `protocol` level in its entry's causal past. Making a rule stricter needs a new level, so a client update can never turn an old honest post into a "bad" one.
 - **Render (both clients):** markdown parser with raw HTML disabled (e.g., comrak); escape all output; gateway sends strict CSP.
 - **Link privacy:** clients do **not** auto-load external images (they act as tracking pixels); show links or click-to-load previews.
