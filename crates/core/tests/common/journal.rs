@@ -2,8 +2,8 @@
 
 use journal_core::cbor::Value;
 use journal_core::journal::{
-    Admission, InviteProof, JournalFacts, JournalState, KnobChanges, Knobs, PostRights, ReasonCode,
-    Sweep, Visibility, build_journal,
+    Admission, Bodies, InviteProof, JournalFacts, JournalState, KnobChanges, Knobs, PostRights,
+    ReasonCode, Sweep, Visibility, build_journal,
 };
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
 use journal_core::{Body, Envelope, Id, SecretKey, SignedEnvelope, invite_key, sign_envelope};
@@ -48,6 +48,7 @@ pub fn knobs() -> Knobs {
 /// Builds a journal like honest clients would, keeping each signer's chain.
 pub struct Journal {
     pub entries: Vec<SignedEnvelope>,
+    pub bodies: Bodies,
 }
 
 impl Journal {
@@ -64,9 +65,10 @@ impl Journal {
         };
         let mut journal = Journal {
             entries: Vec::new(),
+            bodies: Bodies::new(),
         };
-        let genesis = journal.make(ALICE, &facts, None, &[], "words");
-        journal.entries.push(genesis);
+        let content = words_for(&facts, "RC Hobbyist Forum");
+        journal.push(ALICE, &facts, None, &[], content);
         journal
     }
 
@@ -87,9 +89,47 @@ impl Journal {
         parents: &[Id],
         words: &str,
     ) -> Id {
-        let entry = self.make(who, facts, Some(self.id()), parents, words);
+        let content = words_for(facts, words);
+        self.push(who, facts, Some(self.id()), parents, content)
+    }
+
+    /// Like `add`, with exactly this body content (for bad bodies).
+    pub fn add_with_content(
+        &mut self,
+        who: Person,
+        facts: &JournalFacts,
+        parents: &[Id],
+        content: Value,
+    ) -> Id {
+        self.push(who, facts, Some(self.id()), parents, content)
+    }
+
+    /// Forget an entry's body, as if it never arrived.
+    pub fn drop_body(&mut self, id: Id) {
+        let hash = self.body_hash(id);
+        self.bodies.remove(&hash);
+    }
+
+    pub fn body_hash(&self, id: Id) -> Id {
+        let entry = self.entries.iter().find(|e| e.id == id).unwrap();
+        entry.envelope.body_hash.unwrap()
+    }
+
+    fn push(
+        &mut self,
+        who: Person,
+        facts: &JournalFacts,
+        log: Option<Id>,
+        parents: &[Id],
+        content: Value,
+    ) -> Id {
+        let (entry, body) = self.make(who, facts, log, parents, content);
         let id = entry.id;
         self.entries.push(entry);
+        if let Some(body) = body {
+            let bytes = body.encode().unwrap();
+            self.bodies.insert(Id::hash_of(&bytes), bytes);
+        }
         id
     }
 
@@ -100,7 +140,7 @@ impl Journal {
     }
 
     pub fn build(&self) -> JournalState {
-        build_journal(&self.id(), &self.entries).unwrap()
+        build_journal(&self.id(), &self.entries, &self.bodies).unwrap()
     }
 
     fn make(
@@ -109,8 +149,8 @@ impl Journal {
         facts: &JournalFacts,
         log: Option<Id>,
         parents: &[Id],
-        words: &str,
-    ) -> SignedEnvelope {
+        content: Value,
+    ) -> (SignedEnvelope, Option<Body>) {
         let key = who.key();
         let mine: Vec<&SignedEnvelope> = self
             .entries
@@ -120,7 +160,7 @@ impl Journal {
         let prev = mine.last().map(|e| e.id);
         let body = Body {
             nonce: [9; 16],
-            content: Value::Map(vec![(Value::Uint(0), Value::Text(words.to_string()))]),
+            content,
         };
         let has_body = needs_body(facts);
         let envelope = Envelope {
@@ -143,8 +183,35 @@ impl Journal {
                 0
             },
         };
-        sign_envelope(envelope, &key).unwrap()
+        let signed = sign_envelope(envelope, &key).unwrap();
+        (signed, has_body.then_some(body))
     }
+}
+
+fn text(s: &str) -> Value {
+    Value::Text(s.to_string())
+}
+
+/// Good words for each type, with `main` as the main text.
+pub fn words_for(facts: &JournalFacts, main: &str) -> Value {
+    let pairs = match facts {
+        JournalFacts::Genesis { .. } => vec![(0, text(main)), (1, text(""))],
+        JournalFacts::Knobs(_) => vec![(0, text(main))],
+        JournalFacts::TopicCreate { .. } => {
+            vec![(0, text("General")), (1, text(main)), (2, Value::Uint(1))]
+        }
+        JournalFacts::TopicUpdate { .. } => vec![(0, text("Renamed"))],
+        JournalFacts::PostCreate { .. } => vec![(0, text("A post")), (1, text(main))],
+        JournalFacts::CommentCreate { .. } => vec![(0, text(main))],
+        JournalFacts::ContentEdit { .. } => vec![(1, text(main))],
+        _ => Vec::new(),
+    };
+    Value::Map(
+        pairs
+            .into_iter()
+            .map(|(k, v)| (Value::Uint(k), v))
+            .collect(),
+    )
 }
 
 fn needs_body(facts: &JournalFacts) -> bool {
@@ -238,15 +305,21 @@ pub fn assert_same_in_any_order(journal: &Journal) -> JournalState {
     let want = journal.build();
     let mut reversed = journal.entries.clone();
     reversed.reverse();
-    assert_eq!(build_journal(&journal.id(), &reversed).unwrap(), want);
+    assert_eq!(
+        build_journal(&journal.id(), &reversed, &journal.bodies).unwrap(),
+        want
+    );
     for seed in 0..50 {
         let order = shuffled(&journal.entries, seed);
-        let state = build_journal(&journal.id(), &order).unwrap();
+        let state = build_journal(&journal.id(), &order, &journal.bodies).unwrap();
         assert_eq!(state, want, "seed {seed}");
     }
     let mut doubled = journal.entries.clone();
     doubled.extend(shuffled(&journal.entries, 99));
-    assert_eq!(build_journal(&journal.id(), &doubled).unwrap(), want);
+    assert_eq!(
+        build_journal(&journal.id(), &doubled, &journal.bodies).unwrap(),
+        want
+    );
     want
 }
 

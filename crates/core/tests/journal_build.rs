@@ -29,7 +29,7 @@ fn missing_genesis_is_an_error() {
     journal.add_on_genesis(ALICE, &set_quota(10));
     let without_genesis = journal.entries[1..].to_vec();
     assert_eq!(
-        build_journal(&journal.id(), &without_genesis),
+        build_journal(&journal.id(), &without_genesis, &journal.bodies),
         Err(JournalError::NoGenesis)
     );
 }

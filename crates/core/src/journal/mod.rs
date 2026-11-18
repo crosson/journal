@@ -1,5 +1,6 @@
 //! Journal entries: genesis, knobs, topics, and more in later steps (SPEC §5, §6, §13.3).
 
+mod bodies;
 mod build;
 mod content_facts;
 mod content_rules;
@@ -14,6 +15,7 @@ mod settings;
 mod state;
 mod words;
 
+pub use bodies::Bodies;
 pub use build::build_journal;
 pub use facts::{JournalFacts, read_journal_facts};
 pub use genesis::{Parent, ParentKind, PostRights};
@@ -22,5 +24,5 @@ pub use member_facts::{InviteProof, LeaveCut};
 pub use members::{AdmitInfo, Member};
 pub use reason::{ReasonCode, Sweep};
 pub use settings::{Settings, Topic, highest_protocol};
-pub use state::{Accepted, JournalState};
+pub use state::{Accepted, BadBody, JournalState};
 pub use words::{check_journal_words, edit_has_title};

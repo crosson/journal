@@ -7,6 +7,7 @@ use crate::id::Id;
 use crate::journal::facts::JournalFacts;
 use crate::journal::knobs::Knobs;
 use crate::journal::members::AdmitInfo;
+use crate::keys::PublicKey;
 
 /// One entry that passed every check.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,9 +34,20 @@ pub struct JournalState {
     pub rejected: Vec<(Id, JournalError)>,
     /// Entries with no verdict yet, e.g. waiting for a missing parent. Sorted.
     pub not_placed: Vec<Id>,
+    /// Bodies that match their hash but break the rules: proof that this
+    /// device misbehaved (SPEC §9.7). Kept even when the entry is covered.
+    pub bad_bodies: Vec<BadBody>,
     /// Set when an entry needs a newer protocol level than this code knows.
     /// The client should go read-only for this journal (SPEC §13.5).
     pub needs_newer: bool,
+}
+
+/// A signed envelope whose matching body breaks the rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BadBody {
+    pub entry: Id,
+    pub signer: PublicKey,
+    pub reason: JournalError,
 }
 
 impl JournalState {

@@ -4,6 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::JournalError;
 use crate::id::Id;
+use crate::journal::bodies::{
+    Bodies, BodyFault, bad_body_proofs, body_verdict, record_failures, uncovered_failures,
+};
 use crate::journal::content_rules::{
     check_comment, check_delete, check_edit, check_post, check_star,
 };
@@ -18,19 +21,69 @@ use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
 
 /// Read one journal. `entries` may be in any order and may include duplicates;
-/// the answer is always the same.
+/// `bodies` holds whatever bodies we have, by hash. The answer is always the same.
 pub fn build_journal(
     journal: &Id,
     entries: &[SignedEnvelope],
+    bodies: &Bodies,
 ) -> Result<JournalState, JournalError> {
-    let mut entries: Vec<&SignedEnvelope> = entries.iter().collect();
-    entries.sort_by_key(|entry| entry.id);
-    entries.dedup_by_key(|entry| entry.id);
+    let mut list: Vec<&SignedEnvelope> = entries.iter().collect();
+    list.sort_by_key(|entry| entry.id);
+    list.dedup_by_key(|entry| entry.id);
+    let by_id: BTreeMap<Id, &SignedEnvelope> = list.iter().map(|e| (e.id, *e)).collect();
+    check_genesis_body(journal, &list, bodies)?;
 
-    let mut state = start_from_genesis(journal, &entries)?;
+    // Judge envelopes, drop entries whose body fails and isn't covered, and
+    // judge again: dropping one can uncover another. Stops when nothing changes.
+    let mut failed: BTreeMap<Id, BodyFault> = BTreeMap::new();
+    loop {
+        let skip: BTreeSet<Id> = failed.keys().copied().collect();
+        let mut state = judge_envelopes(journal, &list, &skip)?;
+        let new = uncovered_failures(&state, &by_id, bodies);
+        if new.is_empty() {
+            record_failures(&mut state, &failed);
+            let facts = readable_facts(&list);
+            state.bad_bodies = bad_body_proofs(&state, &by_id, &facts, bodies);
+            return Ok(state);
+        }
+        failed.extend(new);
+    }
+}
+
+/// Nothing in a journal can be judged until its genesis body checks out.
+fn check_genesis_body(
+    journal: &Id,
+    list: &[&SignedEnvelope],
+    bodies: &Bodies,
+) -> Result<(), JournalError> {
+    let state = start_from_genesis(journal, list)?;
+    let Some(genesis) = list.iter().find(|entry| entry.id == *journal) else {
+        return Err(JournalError::NoGenesis);
+    };
+    let facts = read_journal_facts(&genesis.envelope)?;
+    match body_verdict(&state, genesis, &facts, bodies) {
+        Ok(()) => Ok(()),
+        Err(BodyFault::Missing) => Err(JournalError::GenesisBodyMissing),
+        Err(BodyFault::Bad(_)) => Err(JournalError::BadBody),
+    }
+}
+
+fn readable_facts(list: &[&SignedEnvelope]) -> BTreeMap<Id, JournalFacts> {
+    list.iter()
+        .filter_map(|e| read_journal_facts(&e.envelope).ok().map(|f| (e.id, f)))
+        .collect()
+}
+
+/// Judge every envelope except those in `skip`, as if each body were fine.
+fn judge_envelopes(
+    journal: &Id,
+    list: &[&SignedEnvelope],
+    skip: &BTreeSet<Id>,
+) -> Result<JournalState, JournalError> {
+    let mut state = start_from_genesis(journal, list)?;
     let mut waiting = Vec::new();
-    for entry in entries {
-        if entry.id == *journal {
+    for entry in list.iter().copied() {
+        if entry.id == *journal || skip.contains(&entry.id) {
             continue;
         }
         match read_for_journal(journal, entry) {
@@ -81,6 +134,7 @@ fn start_from_genesis(
         removals: BTreeMap::new(),
         rejected: Vec::new(),
         not_placed: Vec::new(),
+        bad_bodies: Vec::new(),
         needs_newer: false,
     })
 }

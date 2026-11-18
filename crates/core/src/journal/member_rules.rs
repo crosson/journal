@@ -265,6 +265,7 @@ mod tests {
             removals: BTreeMap::new(),
             rejected: Vec::new(),
             not_placed: Vec::new(),
+            bad_bodies: Vec::new(),
             needs_newer: false,
         };
         let settings = Settings {
