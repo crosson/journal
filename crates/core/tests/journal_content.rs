@@ -217,19 +217,15 @@ fn leaving_with_delete_removes_what_you_wrote_before() {
 
 #[test]
 fn stars_count_people_and_the_latest_answer_wins() {
+    // Alice and Bob are genesis admins, so never on probation.
     let (mut journal, topic, carol) = forum();
     let post = journal.add(CAROL, &new_post(topic), &[carol]);
-    let own = journal.add(CAROL, &star(post, true), &[post]);
-    let twice = journal.add(CAROL, &star(post, true), &[own]);
+    let alice = journal.add(ALICE, &star(post, true), &[post]);
+    journal.add(ALICE, &star(post, true), &[alice]);
     let bob_on = journal.add(BOB, &star(post, true), &[post]);
     journal.add(BOB, &star(post, false), &[bob_on]);
-    journal.add(ALICE, &star(post, true), &[twice]);
     let state = assert_same_in_any_order(&journal);
-    assert_eq!(
-        stars(&state, post),
-        2,
-        "Carol once, Alice; Bob took his back"
-    );
+    assert_eq!(stars(&state, post), 1, "Alice once; Bob took his back");
 }
 
 #[test]

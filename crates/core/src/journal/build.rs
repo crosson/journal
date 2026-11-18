@@ -132,6 +132,8 @@ fn start_from_genesis(
         accepted,
         admits: BTreeMap::new(),
         removals: BTreeMap::new(),
+        posts_without_approval: BTreeSet::new(),
+        held_when_made: BTreeSet::new(),
         rejected: Vec::new(),
         not_placed: Vec::new(),
         bad_bodies: Vec::new(),
@@ -203,6 +205,9 @@ fn accept(
         JournalFacts::MemberLeave { .. } => {
             state.removals.insert(entry.id, vec![author]);
         }
+        JournalFacts::PostCreate { .. } | JournalFacts::CommentCreate { .. } => {
+            note_probation(state, settings, entry.id, &author, &facts);
+        }
         _ => {}
     }
     state.accepted.insert(
@@ -213,6 +218,24 @@ fn accept(
             past,
         },
     );
+}
+
+/// Remember what probation meant for this post or comment when it was made.
+fn note_probation(
+    state: &mut JournalState,
+    settings: &Settings,
+    id: Id,
+    author: &Id,
+    facts: &JournalFacts,
+) {
+    let approval_on = settings.knobs.probation_approval;
+    if !approval_on && matches!(facts, JournalFacts::PostCreate { .. }) {
+        state.posts_without_approval.insert(id);
+    }
+    let on_probation = settings.member(author).is_some_and(|m| !m.graduated);
+    if approval_on && on_probation {
+        state.held_when_made.insert(id);
+    }
 }
 
 /// Rules that need the journal as this entry saw it.

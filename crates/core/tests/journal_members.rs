@@ -149,7 +149,7 @@ fn multi_use_invite() {
 
 #[test]
 fn quota_counts_seats_not_invites() {
-    let mut journal = Journal::new();
+    let mut journal = Journal::without_probation();
     let (_, carol) = carol_joins(&mut journal);
     // Carol's quota is 5 seats.
     let too_big = journal.add(CAROL, &new_invite(2, 6), &[carol]);

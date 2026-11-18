@@ -155,8 +155,15 @@ impl JournalState {
             })
     }
 
-    /// Stars on a post: people whose latest star (same tiebreak as settings) is on.
+    /// Stars on a post: people whose latest star (same tiebreak as settings) is
+    /// on. Stars from people still on probation don't count (SPEC §5.1).
     pub fn star_count(&self, post: &Id, past: &BTreeSet<Id>) -> usize {
+        let members = self.members_at(past);
+        let on_probation = |person: &Id| {
+            members
+                .iter()
+                .any(|m| m.identity == *person && !m.graduated)
+        };
         let mut people: Vec<Id> = Vec::new();
         let mut changes: Vec<(Id, Id, bool)> = Vec::new();
         for id in past {
@@ -174,6 +181,7 @@ impl JournalState {
         }
         people
             .iter()
+            .filter(|person| !on_probation(person))
             .filter(|person| {
                 let mine: Vec<(Id, bool)> = changes
                     .iter()

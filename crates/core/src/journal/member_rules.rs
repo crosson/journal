@@ -12,7 +12,7 @@ use crate::journal::reason::ReasonCode;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
 
-/// A member may invite while they have seats left. Admins have no limit.
+/// A graduated member may invite while they have seats left. Admins have no limit.
 pub fn check_invite_create(
     state: &JournalState,
     settings: &Settings,
@@ -20,8 +20,11 @@ pub fn check_invite_create(
     author: &Id,
     uses: u16,
 ) -> Result<(), JournalError> {
-    if !settings.is_member(author) {
+    let Some(member) = settings.member(author) else {
         return Err(JournalError::NotMember);
+    };
+    if !member.graduated {
+        return Err(JournalError::OnProbation);
     }
     if settings.is_admin(author) {
         return Ok(());
@@ -73,7 +76,7 @@ pub fn check_admit(
 }
 
 /// Admins approve for now; mods join them in Step 3.5. A target is a join
-/// request in this entry's past, or a member. Posts come in Step 3.3.
+/// request or a post or comment in this entry's past, or a member.
 pub fn check_approve(
     state: &JournalState,
     settings: &Settings,
@@ -89,7 +92,14 @@ pub fn check_approve(
             .admits
             .get(target)
             .is_some_and(|info| info.needs_approval);
-    if is_request || settings.is_member(target) {
+    let is_content = matches!(
+        state.content_in(target, past),
+        Some((
+            JournalFacts::PostCreate { .. } | JournalFacts::CommentCreate { .. },
+            _
+        ))
+    );
+    if is_request || is_content || settings.is_member(target) {
         return Ok(());
     }
     Err(JournalError::UnknownTarget)
@@ -245,6 +255,7 @@ mod tests {
             admit: None,
             invite: invited_by.map(|inviter| id(&format!("invite from {inviter}"))),
             bar: 0,
+            graduated: true,
         }
     }
 
@@ -263,6 +274,8 @@ mod tests {
             accepted,
             admits: BTreeMap::new(),
             removals: BTreeMap::new(),
+            posts_without_approval: BTreeSet::new(),
+            held_when_made: BTreeSet::new(),
             rejected: Vec::new(),
             not_placed: Vec::new(),
             bad_bodies: Vec::new(),

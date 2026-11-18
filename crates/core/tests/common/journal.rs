@@ -57,6 +57,13 @@ impl Journal {
         Journal::with_knobs(knobs())
     }
 
+    /// Like `new`, but members graduate at once, for tests about other rules.
+    pub fn without_probation() -> Journal {
+        let mut k = knobs();
+        k.probation_posts = 0;
+        Journal::with_knobs(k)
+    }
+
     pub fn with_knobs(knobs: Knobs) -> Journal {
         let facts = JournalFacts::Genesis {
             admins: vec![ALICE.id(), BOB.id()],

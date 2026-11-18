@@ -142,7 +142,7 @@ fn chain(journal: &mut Journal) -> Id {
 
 #[test]
 fn branch_revoke_follows_the_invite_tree() {
-    let mut journal = Journal::new();
+    let mut journal = Journal::without_probation();
     let erin = chain(&mut journal);
     journal.add(ALICE, &revoke_member(CAROL, true), &[erin]);
     let state = assert_same_in_any_order(&journal);
@@ -154,7 +154,7 @@ fn branch_revoke_follows_the_invite_tree() {
 
 #[test]
 fn plain_revoke_leaves_the_branch_alone() {
-    let mut journal = Journal::new();
+    let mut journal = Journal::without_probation();
     let erin = chain(&mut journal);
     journal.add(ALICE, &revoke_member(CAROL, false), &[erin]);
     let state = assert_same_in_any_order(&journal);
@@ -164,7 +164,7 @@ fn plain_revoke_leaves_the_branch_alone() {
 
 #[test]
 fn revoking_a_member_revokes_their_invites() {
-    let mut journal = Journal::new();
+    let mut journal = Journal::without_probation();
     let carol = invite_on_genesis(&mut journal, ALICE, CAROL, 1);
     let invite = journal.add(CAROL, &new_invite(2, 1), &[carol]);
     let revoke = journal.add(ALICE, &revoke_member(CAROL, false), &[invite]);
@@ -178,7 +178,7 @@ fn revoking_a_member_revokes_their_invites() {
 
 #[test]
 fn invite_revoke_rules() {
-    let mut journal = Journal::new();
+    let mut journal = Journal::without_probation();
     let carol = invite_on_genesis(&mut journal, ALICE, CAROL, 1);
     let invite = journal.add(CAROL, &new_invite(2, 1), &[carol]);
     let no_reason = journal.add(BOB, &revoke_invite(invite, None), &[invite]);

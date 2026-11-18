@@ -24,6 +24,8 @@ pub struct Member {
     pub admit: Option<Id>,
     pub invite: Option<Id>,
     pub bar: u16,
+    /// Off probation, as seen from the same past (SPEC §6.4).
+    pub graduated: bool,
 }
 
 impl JournalState {
@@ -37,6 +39,7 @@ impl JournalState {
                     admit: None,
                     invite: None,
                     bar: 0,
+                    graduated: true,
                 });
             }
         }
@@ -53,8 +56,13 @@ impl JournalState {
                     admit: Some(*id),
                     invite: info.invite,
                     bar: info.bar,
+                    graduated: false,
                 });
             }
+        }
+        let graduated: Vec<bool> = members.iter().map(|m| self.is_graduated(m, past)).collect();
+        for (member, done) in members.iter_mut().zip(graduated) {
+            member.graduated = done;
         }
         members.sort_by_key(|m| m.identity);
         members

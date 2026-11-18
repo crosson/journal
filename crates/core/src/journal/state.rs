@@ -30,6 +30,12 @@ pub struct JournalState {
     pub admits: BTreeMap<Id, AdmitInfo>,
     /// Who each accepted revoke or leave removed, keyed by its entry ID.
     pub removals: BTreeMap<Id, Vec<Id>>,
+    /// Posts made while `probation_approval` was off: they count toward
+    /// graduation without an approval.
+    pub posts_without_approval: BTreeSet<Id>,
+    /// Posts and comments by probation members that need a mod's approval
+    /// before they are shown.
+    pub held_when_made: BTreeSet<Id>,
     /// Entries that broke a rule, sorted by ID.
     pub rejected: Vec<(Id, JournalError)>,
     /// Entries with no verdict yet, e.g. waiting for a missing parent. Sorted.
