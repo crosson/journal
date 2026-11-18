@@ -1,0 +1,119 @@
+# PLAN.md
+
+Build in this order. Do one step. Test it. Stop and report.
+
+Each step lists "Done when". All checks in CLAUDE.md must pass too.
+
+---
+
+## Step 0: Set up the project
+
+Make the Cargo workspace and folders from CLAUDE.md. Add CI.
+
+Done when:
+- `cargo build` works on an empty workspace.
+- CI runs fmt, clippy, test, and `cargo deny` (license allowlist: MIT, Apache-2.0, BSD, ISC, CC0, public domain).
+- Every crate has `#![forbid(unsafe_code)]`.
+
+## Step 1: Core basics (SPEC §13)
+
+In `core`: IDs, envelope, body, canonical CBOR, hashing, signing.
+
+Done when:
+- An entry can be built, signed, encoded, decoded, and checked.
+- Non-canonical CBOR is rejected.
+- Floats are rejected.
+- Test vectors are saved in `tests/vectors/` and pass.
+- A fuzz target exists for the decoder.
+
+## Step 2: Identity (SPEC §4)
+
+Seed phrase, root key chain, device certs, rotation, revocation, `id.retire`.
+
+Done when:
+- A seed makes the same keys every time.
+- A device cert lets a device sign; a revoked one does not.
+- Rotation only works with the pre-committed next key.
+- A retired identity can't sign anything new.
+- Sigil and proquint name come out the same every time for the same ID.
+
+## Step 3: Journal rules (SPEC §5, §6, §9)
+
+Validation for every journal entry type. This is the biggest step. Split it into small pieces:
+
+1. Genesis, knobs, topics
+2. Members, invites, probation
+3. Posts, comments, stars, edits, deletes
+4. Mod actions (hide, prune, pin, lock, move, approve)
+5. Roles and admin quorum
+6. Concurrency rules (revocation cut, lower-hash tiebreak, per-device chains)
+
+Done when:
+- Each entry type has tests for allowed and not-allowed cases.
+- Feeding the same entries in shuffled order always gives the same result.
+- Reusing a sequence number is caught and flagged.
+
+## Step 4: Storage (SPEC §2, §13.7)
+
+In `store`: journal file, body store, SQLite index.
+
+Done when:
+- Entries survive a restart.
+- Deleting the SQLite file and rebuilding gives the same index.
+- A cut-off write only loses the last entry.
+- Delete and prune remove the body and the search index entry.
+- SQLite runs in defensive mode with extensions off.
+
+## Step 5: Command-line tool
+
+In `cli`: make an identity, make a journal, post, comment, list, export, import.
+
+Done when:
+- Two users can share a journal by copying a file (USB-style) with no network.
+- A tester can follow a short script to try every feature from Steps 1–4.
+
+## Step 6: Sync (SPEC §14)
+
+In `sync` and `daemon`: iroh, peer discovery, Negentropy, gossip, private journal challenge.
+
+Done when:
+- Two machines sync a journal over the network.
+- A new member sees post titles first, then bodies, newest first.
+- A private journal sends nothing to a non-member.
+- Bad entries get the peer dropped.
+- Fuzz targets exist for every network message.
+
+## Step 7: Forks and archives (SPEC §7)
+
+Forks, snapshots, archive-and-continue.
+
+Done when:
+- A fork carries members and history, and the parent's later changes don't reach it.
+- A new member can join from a snapshot without old history.
+- An archived journal is read-only and points to its successor.
+
+## Step 8: Desktop app (SPEC §3, §5.4, §12.1)
+
+Tauri app. Talks only to `daemon`.
+
+Done when:
+- The app never touches the network itself.
+- Markdown is made into HTML in Rust and sanitized before display.
+- Strict CSP; no remote content.
+- Sigils, petnames, lookalike warnings, and notifications work.
+- Creation wizard and fork wizard work.
+
+## Step 9: Web client (SPEC §3, §4.4)
+
+Browser access with 30-day web keys.
+
+Done when:
+- A browser can pair with the desktop app and post.
+- Web keys can't do mod actions.
+
+## Step 10: Hardening (SPEC §15)
+
+Done when:
+- All fuzz targets run in CI.
+- `cargo audit` and `cargo vet` are clean.
+- A short security review is done and issues are fixed.
