@@ -297,7 +297,9 @@ All are signed entries and **require a reason code** (except approve, which need
 
 **Revoke with sweep:** `member.revoke` has `sweep: none | hide | prune`. One entry hides or prunes everything the revoked member wrote in this journal. This is how a community cleans up a spam bot in one step.
 
-**Branch revoke:** `member.revoke` with `branch: true` also revokes everyone admitted through the target's invites, all the way down the invite tree, with the same sweep. Trust in the inviter is gone, so trust in their invitees is gone too. Anyone wrongly removed can get a new invite and rejoin. A revoked identity can come back **only through a new invite** — never by self-admitting (open mode) or a join request (approval mode).
+**Roles first:** `member.revoke` can't target anyone holding a role. To remove a mod or admin, first take the role away (`role.revoke`: an admin for mods, a quorum for admins), then revoke the membership. Otherwise one stolen key could knock out every other admin without a quorum.
+
+**Branch revoke:** `member.revoke` with `branch: true` also revokes everyone admitted through the target's invites, all the way down the invite tree, with the same sweep. A branch revoke **skips role holders and everyone below them** in the tree: their trust was given separately. Trust in the inviter is gone, so trust in their invitees is gone too. Anyone wrongly removed can get a new invite and rejoin. A revoked identity can come back **only through a new invite** — never by self-admitting (open mode) or a join request (approval mode).
 
 ### 6.3 Checks on over-moderation (built into the protocol)
 - Public, signed mod log with required reasons.
@@ -550,7 +552,7 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 - Deleting a post removes its title and body; **comments remain** (they belong to others).
 - **Final:** no undelete. After deletion, edits and stars on the target are invalid. Author may repost.
 - **Per journal:** a delete applies only in the journal where it is issued. It does not propagate into forks (forks are a clean break); authors may delete separately in each journal where they're a member.
-- **Leaving:** `member.leave { delete_content, cut }` — leave the journal, optionally deleting everything authored there. `cut` lists each device's last sequence number (deterministic scope). Rejoining requires a new invite.
+- **Leaving:** `member.leave { delete_content, cut }` — leave the journal, optionally deleting everything authored there. `cut` lists each device's last sequence number (deterministic scope). Leaving also drops any role you hold. Rejoining requires a new invite, and you come back as a plain member.
 
 **Peer obligations** on receiving a delete or prune: drop the body; stop serving it; purge it from the SQLite index and FTS; keep relaying the tombstone. Gateways also purge HTTP caches. **Exception:** on a prune, the author's own client keeps its copy (not served, not indexed for others), per §9.5.
 
@@ -709,10 +711,10 @@ One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), 
 | Type | Facts | Words |
 |---|---|---|
 | `invite.create` | `invite_pub`, `uses` (1–65,535) — signed by inviter | — |
-| `invite.revoke` | `invite`, `cut` — by the inviter or a mod (mods include `reason_code`) | `note?` |
+| `invite.revoke` | `invite` — by the inviter or a mod (mods include `reason_code`). No `cut`: its own causal past is the cut (§9.4) | `note?` |
 | `member.admit` | `invite?`, `invite_sig?` (both or neither) — **signed by the joining identity**. With an invite: admitted per §6.6, in any admission mode. Without: a join request, pending until `mod.approve` (approval mode) or immediate (open mode) | — |
-| `member.revoke` | `target`, `reason_code`, `sweep: none \| hide \| prune` (default none), `branch: bool` (default false) — §6.2. No `cut`: the revocation's own causal past is the cut (§9.4) | `note?` |
-| `member.leave` | `delete_content: bool`, `cut` (per-device last seq) — signed by the leaving member | — |
+| `member.revoke` | `target` (must hold no role), `reason_code`, `sweep: none \| hide \| prune` (default none), `branch: bool` (default false) — §6.2. No `cut`: the revocation's own causal past is the cut (§9.4) | `note?` |
+| `member.leave` | `delete_content: bool`, `cut: [{signer, seq}]` (each of the member's devices and its last counted `seq`) — signed by the leaving member | — |
 
 **Content**
 | Type | Facts | Words |
