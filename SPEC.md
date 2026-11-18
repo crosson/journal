@@ -114,6 +114,7 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
 **Label** is free text the user picks ("my laptop", "work phone"), ≤64 chars, for display only. No rule depends on it. Default is generic ("device 1") for privacy (§4.9).
 
 - **Moderation powers are never delegable to a web key** (enforced by `kind`).
+- **Journals are run from the app.** Founding a journal (`journal.genesis`) and every admin or mod entry (knobs, topics, roles, `mod.*`, `member.revoke`) need the `moderate` action, which web keys can't have. Web admin tools may come later; not in v1.
 - Clients show device labels ("posted from web").
 
 **Web pairing flow:**
@@ -122,7 +123,10 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
 3. Cert is published; posts from the browser verify through the chain.
 4. Revocation = one signed entry from the root.
 
-**Web-only users** (no local app): gateway generates and holds the root (custodial). Mark such identities as gateway-held and offer a "take your key" export.
+**Web-only users** (no local app):
+1. At sign-up, **the browser** makes the seed and shows the 24 words for the user to write down. The gateway gets only root key 0 (custodial), which it uses to certify the browser key. Mark such identities as gateway-held.
+2. **Moving to the app ("take your key"):** the user types the 24 words into the app, which rotates to root 1 (§4.6). The gateway's copy of root 0 is now dead, and it never had the seed, so it can't follow.
+3. **Honest limit:** the gateway serves the page's code, so a dishonest gateway could steal the words at sign-up. Only starting in the app avoids trusting a gateway; the web client says so.
 
 **Passkeys: skipped** for now (signature format awkwardness + current scrutiny).
 
@@ -182,7 +186,7 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
 ### 4.9 Anonymity
 - **Pseudonymous by default.** An identity is just a keypair. No email, phone, or real name is ever required. Founders can be anonymous too.
 - **Many unlinkable identities from one seed:** separate identities come from separate derivation branches of the same seed. They can't be linked unless the seed leaks; still one paper backup.
-- **One-click "new identity for this journal,"** including in the creation wizard (*"Found this journal with a new anonymous identity"*).
+- **New identity per journal by default.** Joining or founding a journal makes a fresh identity from the next seed branch, so your journals can't be linked. **Carrying an existing identity** (one name and reputation across journals) is a one-click option.
 - **Device cert scope defaults to `*`** (not a list of journals), so the public identity log doesn't reveal which journals you use.
 - **Generic device labels** by default ("device 1", not a machine name).
 - **Optional timestamp rounding** (to the hour) to hide time zone and routine. Safe because timestamps are display-only.
@@ -358,7 +362,7 @@ This is **access control, not cryptographic confidentiality** — data is unencr
 **Warning:** switching public → private (only by fork or successor, §6.5) cannot recall what was already shared; the client must say so.
 
 ### 6.8 Creation flow (client UX — produces ordinary entries)
-1. **Name & description** — reminder that names aren't unique; the sigil and ID identify the journal.
+1. **Name & description** — reminder that names aren't unique; the sigil and ID identify the journal. The founder gets a new identity for this journal unless they choose to carry an existing one (§4.9).
 2. **Template:** *Classic forum* (an Admin topic with mod-only posting and a pinned + locked Rules post with editable starter text, plus a General topic) or *Blank*.
 3. **Visibility:** public or private.
 4. **Admission:** Invite-only (recommended), Approval, or Open (spam warning; unavailable for private).
@@ -388,6 +392,12 @@ Effect: a thief with one admin key can't remove the real admins, can't add sock-
 | 2 | 2 | Safe from one stolen key; one *lost* key deadlocks the admin set (forking still works) |
 | **3** | **2** | **Recommended** — survives one lost key *and* one stolen key |
 | 5 | 3 | Large communities |
+
+**Stepping down:** any admin or mod may remove their own role alone — a `role.revoke` whose `target` is the signer's own identity needs no approvals and no reason code. A thief can only step down the key they stole, so this gains them nothing.
+
+**Missing admins:** there is no "remove inactive admins" rule. Inactivity can only be judged by time, and timestamps are claims anyone can fake (§11), so such a rule would let one stolen key skip quorum. Instead:
+- The client's **community status** page (kept apart from the main view) shows when each admin was last active, and warns before the active admins lose their majority: *"2 of 5 admins have been quiet for months. Replace them while you still have a majority."* Time is fine here — it is a warning, never validity.
+- If the majority is already gone, the active admins **fork** with a fresh admin list (§7.1). Members, invite tree, topics, and history carry over.
 
 **Last resort:** if a takeover succeeds, the community forks from a point before the attack (forks carry history up to the split). Content a hijacked mod *pruned* can come back in the fork: authors keep their own pruned bodies (§9.5) and can supply them again.
 
@@ -671,7 +681,7 @@ Body {                   // stored alongside the envelope, not inside it
 | `journal.genesis` | `admins: [Id]`, `knobs` (all of them), optional `parent: {journal, split: [Id], kind: fork \| successor}` | `name` (≤64), `description` (≤500) |
 | `journal.knobs` | partial `knobs` update (never `visibility`; `protocol` only as current + 1); must change something | `name?` (≤64), `description?` (≤500) |
 | `role.grant` | `target`, `role: admin \| mod`; for `admin`: `approvals: [{admin, sig}]` meeting quorum | — |
-| `role.revoke` | `target`, `role`, `cut`, `reason_code`; for `admin`: `approvals: [{admin, sig}]` meeting quorum | `note?` |
+| `role.revoke` | `target`, `role`, `cut`, `reason_code`; for `admin`: `approvals: [{admin, sig}]` meeting quorum. Stepping down (target = own identity) needs neither (§6.9) | `note?` |
 | `topic.create` | `post_rights: members \| mods` | `title` (≤100), `description` (≤500), `order` (u16) |
 | `topic.update` | `topic`, `post_rights?`, `archived?`; must change something | `title?`, `description?`, `order?` |
 | `journal.snapshot` | `part`, `of`, any of `members` / `roles` / `invites` / `topics` / `pinned` / `carried_posts` (§7.3) | — |
@@ -679,7 +689,7 @@ Body {                   // stored alongside the envelope, not inside it
 
 One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), and an **archive successor** (`parent.kind = successor`).
 
-**Genesis rules:** it is the journal's first entry (`seq` 0, `prev` null, no `parents`). It lists every knob; code never fills in defaults, so changing a default can't change what an old journal means. `admins` includes the founder (the entry's `author`), has no repeats, and holds at most 16.
+**Genesis rules:** it is the journal's first entry (`seq` 0, `prev` null, no `parents`). It lists every knob; code never fills in defaults, so changing a default can't change what an old journal means. `admins` includes the founder (the entry's `author`), has no repeats, and holds at most 16. Every other entry lists at least one parent, so genesis is in every entry's causal past.
 
 **Membership**
 | Type | Facts | Words |
