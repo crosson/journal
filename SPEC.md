@@ -145,6 +145,7 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
   - **Mods cannot retire identities** (that would give one journal's mod global power). The mod-level equivalent is `member.revoke`, which removes an identity from *their* journal only.
   - Owner retires globally (`id.retire`); mod removes locally (`member.revoke`).
 - **Conflicting rotations** (two valid-looking rotations): identity is frozen and flagged as disputed; communities handle it via `member.revoke` and re-admission.
+  - While an identity is disputed, or flagged for a copied root (§4.3), devices certified **before** the problem slot keep working; certs after it don't count.
 
 ### 4.7 Profile, sigils, names
 - Display names are not unique and not trusted. Per-journal display names allowed.
