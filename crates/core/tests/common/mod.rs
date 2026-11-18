@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod identity;
+
 use journal_core::cbor::Value;
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
 use journal_core::{Body, Envelope, Id, SecretKey};

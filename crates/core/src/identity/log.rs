@@ -59,7 +59,7 @@ fn read_for_log(identity: &Id, entry: &SignedEnvelope) -> Result<IdentityFacts, 
 }
 
 /// Follow the line one slot at a time: the next slot holds entries whose
-/// `prev` is the current head. Stop at a gap, a conflict, or a retire.
+/// `prev` is the current head. Stop at a gap, a retire, or a slot we can't settle.
 fn walk_line(state: &mut IdentityState, mut waiting: Vec<(&SignedEnvelope, IdentityFacts)>) {
     while state.status == LogStatus::Open {
         let (next, rest): (Vec<_>, Vec<_>) = waiting
@@ -74,23 +74,62 @@ fn walk_line(state: &mut IdentityState, mut waiting: Vec<(&SignedEnvelope, Ident
                 Err(error) => state.rejected.push((entry.id, error)),
             }
         }
-        match valid.len() {
-            0 => break,
-            1 => {
-                let Some((entry, facts)) = valid.pop() else {
-                    break;
-                };
-                state.apply(entry, facts);
-            }
-            _ => {
-                let seq = state.head_seq + 1;
-                let ids = valid.iter().map(|(entry, _)| entry.id).collect();
-                state.status = LogStatus::Conflict { seq, ids };
-            }
+        if valid.is_empty() {
+            break;
         }
+        settle_slot(state, valid);
     }
     state.not_placed = waiting.iter().map(|(entry, _)| entry.id).collect();
     state.rejected.sort_by_key(|(id, _)| *id);
+}
+
+/// Pick the winner of a slot (SPEC §4.3). An entry signed by the pre-committed
+/// next root proves the signer holds the seed, so it beats entries signed by the
+/// current root, which a thief may have copied.
+fn settle_slot(state: &mut IdentityState, valid: Vec<(&SignedEnvelope, IdentityFacts)>) {
+    let seq = state.head_seq + 1;
+    let (mut backed, plain): (Vec<_>, Vec<_>) = valid
+        .into_iter()
+        .partition(|(entry, _)| state.is_next_root(&entry.envelope.signer));
+
+    if backed.is_empty() {
+        match plain.len() {
+            1 => {
+                for (entry, facts) in plain {
+                    state.apply(entry, facts);
+                }
+            }
+            _ => {
+                state.status = LogStatus::RootCopied {
+                    seq,
+                    ids: ids_of(&plain),
+                }
+            }
+        }
+        return;
+    }
+    for (entry, _) in &plain {
+        state
+            .rejected
+            .push((entry.id, IdentityError::LostToRotation));
+    }
+    match backed.len() {
+        1 => {
+            if let Some((entry, facts)) = backed.pop() {
+                state.apply(entry, facts);
+            }
+        }
+        _ => {
+            state.status = LogStatus::Disputed {
+                seq,
+                ids: ids_of(&backed),
+            }
+        }
+    }
+}
+
+fn ids_of(entries: &[(&SignedEnvelope, IdentityFacts)]) -> Vec<Id> {
+    entries.iter().map(|(entry, _)| entry.id).collect()
 }
 
 fn check_slot(

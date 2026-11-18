@@ -25,8 +25,12 @@ pub enum LogStatus {
     Open,
     /// The owner retired this identity. Nothing after counts.
     Retired { cut: Vec<Id> },
-    /// Two or more valid entries claim the same slot.
-    Conflict { seq: u64, ids: Vec<Id> },
+    /// Two or more entries signed by the current root claim the same slot: proof
+    /// the root key was copied. A rotation at this slot would settle it.
+    RootCopied { seq: u64, ids: Vec<Id> },
+    /// Two or more entries signed by the next root claim the same slot. Only the
+    /// seed can make them, so the identity is frozen (SPEC §4.6).
+    Disputed { seq: u64, ids: Vec<Id> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +67,11 @@ impl IdentityState {
             rejected: Vec::new(),
             not_placed: Vec::new(),
         }
+    }
+
+    /// Is `key` the pre-committed next root key?
+    pub fn is_next_root(&self, key: &PublicKey) -> bool {
+        next_root_hash(key) == self.next_root_hash
     }
 
     pub fn cert(&self, id: &Id) -> Option<&CertRecord> {
@@ -120,11 +129,6 @@ impl IdentityState {
     }
 }
 
-/// Is `key` the pre-committed next root key?
-fn is_next_root(state: &IdentityState, key: &PublicKey) -> bool {
-    next_root_hash(key) == state.next_root_hash
-}
-
 /// A rotation is signed by the new root. A retire may be signed by the current
 /// root or the next one. Everything else is signed by the current root.
 fn check_signer(
@@ -134,9 +138,9 @@ fn check_signer(
 ) -> Result<(), IdentityError> {
     let ok = match facts {
         IdentityFacts::Rotate { new_root_pub, .. } => {
-            signer == new_root_pub && is_next_root(state, new_root_pub)
+            signer == new_root_pub && state.is_next_root(new_root_pub)
         }
-        IdentityFacts::Retire { .. } => *signer == state.root || is_next_root(state, signer),
+        IdentityFacts::Retire { .. } => *signer == state.root || state.is_next_root(signer),
         _ => *signer == state.root,
     };
     if !ok {

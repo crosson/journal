@@ -142,6 +142,7 @@ pub enum IdentityError {
     TimeWentBack,
     UnknownCert,
     CertAlreadyRevoked,
+    LostToRotation,
 }
 
 impl fmt::Display for IdentityError {
@@ -169,6 +170,7 @@ impl fmt::Display for IdentityError {
             IdentityError::TimeWentBack => "entry time is before the previous entry",
             IdentityError::UnknownCert => "revoked cert is not in this log",
             IdentityError::CertAlreadyRevoked => "cert is already revoked",
+            IdentityError::LostToRotation => "a rotation took this slot",
         };
         f.write_str(text)
     }
