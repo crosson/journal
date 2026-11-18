@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::error::{IdentityError, JournalError};
 use crate::id::Id;
-use crate::identity::{Action, IdentityState, check_device};
+use crate::identity::{Action, IdentityState, Permission, check_device};
 use crate::journal::facts::JournalFacts;
 use crate::journal::state::JournalState;
 use crate::signed::SignedEnvelope;
@@ -32,19 +32,35 @@ const ANY_ACTION: [Action; 7] = [
     Action::Moderate,
 ];
 
-/// Check the signer holds a cert from the author allowing what this entry does.
-/// Revocation and retire cuts are checked in Step 3.6.
+/// Check the signer holds a cert from the author allowing what this entry
+/// does. Revocation and retire cuts are applied later (see `cuts.rs`).
 pub fn check_signer(
     state: &JournalState,
     identities: &Identities,
     entry: &SignedEnvelope,
     facts: &JournalFacts,
 ) -> SignerVerdict {
+    match signer_permission(state, identities, entry, facts) {
+        Ok(_) => SignerVerdict::Allowed,
+        Err(verdict) => verdict,
+    }
+}
+
+/// The permission that lets this signer make this entry, with any revoke or
+/// retire cut that limits it.
+pub fn signer_permission(
+    state: &JournalState,
+    identities: &Identities,
+    entry: &SignedEnvelope,
+    facts: &JournalFacts,
+) -> Result<Permission, SignerVerdict> {
     let Some(author) = entry.envelope.author else {
-        return SignerVerdict::Refused(JournalError::Device(IdentityError::WrongAuthor));
+        return Err(SignerVerdict::Refused(JournalError::Device(
+            IdentityError::WrongAuthor,
+        )));
     };
     let Some(identity) = identities.get(&author) else {
-        return SignerVerdict::Wait;
+        return Err(SignerVerdict::Wait);
     };
     let signer = &entry.envelope.signer;
     let ts = entry.envelope.ts;
@@ -55,11 +71,11 @@ pub fn check_signer(
     let mut refusal = IdentityError::ActionNotGranted;
     for action in actions {
         match check_device(identity, signer, &state.id, action, ts) {
-            Ok(_) => return SignerVerdict::Allowed,
+            Ok(permission) => return Ok(permission),
             Err(error) => refusal = error,
         }
     }
-    SignerVerdict::Refused(JournalError::Device(refusal))
+    Err(SignerVerdict::Refused(JournalError::Device(refusal)))
 }
 
 /// The action an entry needs (SPEC §4.4 table). None means any one action

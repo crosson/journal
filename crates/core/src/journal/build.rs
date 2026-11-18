@@ -8,20 +8,12 @@ use crate::journal::bodies::{
     Bodies, BodyFault, bad_body_proofs, body_verdict, record_failures, uncovered_failures,
 };
 use crate::journal::chain::{check_chain, find_forks, forked_entries};
-use crate::journal::content_rules::{
-    check_comment, check_delete, check_edit, check_post, check_star,
-};
+use crate::journal::cuts::find_cuts;
 use crate::journal::device::{Identities, SignerVerdict, check_signer};
+use crate::journal::entry_rules::check_entry;
 use crate::journal::facts::{JournalFacts, read_journal_facts};
-use crate::journal::hide_prune::{check_hide, check_prune};
-use crate::journal::knobs::{Admission, KnobChanges, Visibility};
-use crate::journal::member_rules::{
-    admit_info, check_admit, check_approve, check_invite_create, check_invite_revoke, check_leave,
-    check_member_revoke, revoked_people,
-};
-use crate::journal::mod_rules::{check_move, check_post_action};
-use crate::journal::quorum::{check_quorum, quorum_digest};
-use crate::journal::roles::{check_role_grant, check_role_revoke};
+use crate::journal::member_rules::{admit_info, revoked_people};
+use crate::journal::quorum::quorum_digest;
 use crate::journal::settings::Settings;
 use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
@@ -41,23 +33,29 @@ pub fn build_journal(
     let by_id: BTreeMap<Id, &SignedEnvelope> = list.iter().map(|e| (e.id, *e)).collect();
     check_genesis(journal, &list, bodies, identities)?;
     let forks = find_forks(journal, &list);
-    let voided = forked_entries(journal, &forks);
+    let mut voided = forked_entries(journal, &forks);
 
-    // Judge envelopes, drop entries whose body fails and isn't covered, and
-    // judge again: dropping one can uncover another. Stops when nothing changes.
+    // Judge envelopes, then drop what fails late: bodies that fail and aren't
+    // covered, and entries a revocation cuts. Judge again, since dropping one
+    // entry can change another. Both sets only grow, so this always stops.
     let mut failed: BTreeMap<Id, BodyFault> = BTreeMap::new();
     loop {
         let skip: BTreeSet<Id> = failed.keys().copied().collect();
         let mut state = judge_envelopes(journal, &list, &skip, &voided, identities)?;
-        let new = uncovered_failures(&state, &by_id, bodies);
-        if new.is_empty() {
+        let new_failures = uncovered_failures(&state, &by_id, bodies);
+        let new_cuts: BTreeSet<Id> = find_cuts(&state, &by_id, identities)
+            .difference(&voided)
+            .copied()
+            .collect();
+        if new_failures.is_empty() && new_cuts.is_empty() {
             record_failures(&mut state, &failed);
             let facts = readable_facts(&list);
             state.bad_bodies = bad_body_proofs(&state, &by_id, &facts, bodies);
             state.forks = forks;
             return Ok(state);
         }
-        failed.extend(new);
+        failed.extend(new_failures);
+        voided.extend(new_cuts);
     }
 }
 
@@ -317,114 +315,4 @@ fn note_probation(
     if approval_on && on_probation {
         state.held_when_made.insert(id);
     }
-}
-
-/// Rules that need the journal as this entry saw it.
-fn check_entry(
-    state: &JournalState,
-    settings: &Settings,
-    past: &BTreeSet<Id>,
-    entry: &SignedEnvelope,
-    facts: &JournalFacts,
-    identities: &Identities,
-) -> Result<(), JournalError> {
-    let author = entry.envelope.author.ok_or(JournalError::NotAdmin)?;
-    let body_len = entry.envelope.body_len;
-    match facts {
-        JournalFacts::Genesis { .. } => Err(JournalError::GenesisNotFirst),
-        JournalFacts::Knobs(changes) => {
-            require_admin(settings, &author)?;
-            check_knob_changes(settings, changes)
-        }
-        JournalFacts::TopicCreate { .. } => require_admin(settings, &author),
-        JournalFacts::TopicUpdate { topic, .. } => {
-            require_admin(settings, &author)?;
-            match settings.topic(topic) {
-                Some(_) => Ok(()),
-                None => Err(JournalError::UnknownTopic),
-            }
-        }
-        JournalFacts::InviteCreate { uses, .. } => {
-            check_invite_create(state, settings, past, &author, *uses)
-        }
-        JournalFacts::MemberAdmit { invite } => check_admit(state, settings, past, &author, invite),
-        JournalFacts::ModApprove { target } => {
-            check_approve(state, settings, past, &author, target)
-        }
-        JournalFacts::InviteRevoke { invite, reason } => {
-            check_invite_revoke(state, settings, past, &author, invite, reason)
-        }
-        JournalFacts::MemberRevoke { target, sweep, .. } => {
-            check_member_revoke(settings, &author, target, *sweep)
-        }
-        JournalFacts::MemberLeave { .. } => check_leave(settings, &author),
-        JournalFacts::PostCreate { topic } => check_post(settings, &author, topic, body_len),
-        JournalFacts::CommentCreate { post } => {
-            check_comment(state, settings, past, &author, post, body_len)
-        }
-        JournalFacts::ContentEdit { target } => {
-            check_edit(state, settings, past, &author, target, body_len)
-        }
-        JournalFacts::StarSet { post, .. } => check_star(state, settings, past, &author, post),
-        JournalFacts::ContentDelete { target } => {
-            check_delete(state, settings, past, &author, target)
-        }
-        JournalFacts::ModPin { post, .. } | JournalFacts::ModLock { post, .. } => {
-            check_post_action(state, settings, past, &author, post)
-        }
-        JournalFacts::ModMove { post, to_topic, .. } => {
-            check_move(state, settings, past, &author, post, to_topic)
-        }
-        JournalFacts::ModHide { target, .. } => check_hide(state, settings, past, &author, target),
-        JournalFacts::ModPrune { target, .. } => {
-            check_prune(state, settings, past, &author, target)
-        }
-        JournalFacts::RoleGrant { target, role, .. } => {
-            check_role_grant(settings, &author, target, *role)?;
-            check_any_quorum(state, settings, identities, past, entry, facts)
-        }
-        JournalFacts::RoleRevoke { target, role, .. } => {
-            check_role_revoke(settings, &author, target, *role)?;
-            check_any_quorum(state, settings, identities, past, entry, facts)
-        }
-    }
-}
-
-/// Run the quorum check when the entry carries one (admin changes do).
-fn check_any_quorum(
-    state: &JournalState,
-    settings: &Settings,
-    identities: &Identities,
-    past: &BTreeSet<Id>,
-    entry: &SignedEnvelope,
-    facts: &JournalFacts,
-) -> Result<(), JournalError> {
-    let quorum = match facts {
-        JournalFacts::RoleGrant { quorum, .. } | JournalFacts::RoleRevoke { quorum, .. } => quorum,
-        _ => &None,
-    };
-    match quorum {
-        Some(quorum) => check_quorum(state, settings, identities, past, entry, quorum),
-        None => Ok(()),
-    }
-}
-
-fn require_admin(settings: &Settings, author: &Id) -> Result<(), JournalError> {
-    match settings.is_admin(author) {
-        true => Ok(()),
-        false => Err(JournalError::NotAdmin),
-    }
-}
-
-fn check_knob_changes(settings: &Settings, changes: &KnobChanges) -> Result<(), JournalError> {
-    if let Some(level) = changes.protocol
-        && u32::from(level) != u32::from(settings.knobs.protocol) + 1
-    {
-        return Err(JournalError::ProtocolNotNext);
-    }
-    let private = settings.knobs.visibility == Visibility::Private;
-    if private && changes.admission == Some(Admission::Open) {
-        return Err(JournalError::OpenWhilePrivate);
-    }
-    Ok(())
 }

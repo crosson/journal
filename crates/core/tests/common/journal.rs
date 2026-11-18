@@ -107,6 +107,29 @@ impl Person {
         self.log_with(&certs)
     }
 
+    /// The usual log, then these entries (say, a device revoke or a retire).
+    pub fn log_then(&self, more: &[IdentityFacts]) -> Vec<SignedEnvelope> {
+        let mut log = self.log();
+        for facts in more {
+            let head = log.last().unwrap();
+            let (prev, seq) = (head.id, head.envelope.seq + 1);
+            log.push(sign_identity(
+                &self.root(),
+                facts,
+                Some(self.id()),
+                Some(prev),
+                seq,
+                TS,
+            ));
+        }
+        log
+    }
+
+    /// The ID of the cert for device `n` in their usual log.
+    pub fn cert_id(&self, n: u8) -> Id {
+        self.log()[usize::from(n) + 1].id
+    }
+
     /// A cert for their device key.
     pub fn cert(&self, kind: DeviceKind, actions: &[Action]) -> DeviceCert {
         DeviceCert {
