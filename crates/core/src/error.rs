@@ -1,0 +1,108 @@
+use std::fmt;
+
+/// Why some bytes are not valid canonical CBOR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CborError {
+    TooLarge,
+    Truncated,
+    TrailingBytes,
+    NotShortest,
+    IndefiniteLength,
+    ReservedInfo,
+    Float,
+    Tag,
+    UnsupportedSimple,
+    InvalidUtf8,
+    UnsortedKeys,
+    DuplicateKey,
+    TooDeep,
+    TooLong,
+    NotCanonical,
+}
+
+impl fmt::Display for CborError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            CborError::TooLarge => "data is too large",
+            CborError::Truncated => "data ends too soon",
+            CborError::TrailingBytes => "extra bytes after the data",
+            CborError::NotShortest => "number not in its shortest form",
+            CborError::IndefiniteLength => "indefinite length is not allowed",
+            CborError::ReservedInfo => "reserved CBOR value",
+            CborError::Float => "floats are not allowed",
+            CborError::Tag => "CBOR tags are not allowed",
+            CborError::UnsupportedSimple => "unsupported simple value",
+            CborError::InvalidUtf8 => "text is not valid UTF-8",
+            CborError::UnsortedKeys => "map keys are not sorted",
+            CborError::DuplicateKey => "map has a repeated key",
+            CborError::TooDeep => "data is nested too deeply",
+            CborError::TooLong => "length is too long",
+            CborError::NotCanonical => "data is not in canonical form",
+        };
+        f.write_str(text)
+    }
+}
+
+impl std::error::Error for CborError {}
+
+/// Why an envelope or body is not valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryError {
+    Cbor(CborError),
+    TooLarge,
+    NotAMap,
+    UnknownField(u64),
+    MissingField(u64),
+    WrongType(u64),
+    UnknownVersion,
+    UnknownSigAlg,
+    UnknownHashAlg,
+    BadIdLength,
+    BadKeyLength,
+    BadSignatureLength,
+    BadPublicKey,
+    BadSignature,
+    BadType,
+    BadSequence,
+    TooManyParents,
+    DuplicateParent,
+    SignerMismatch,
+    BodyHashMismatch,
+    ContentNotAMap,
+}
+
+impl fmt::Display for EntryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EntryError::Cbor(inner) => write!(f, "bad encoding: {inner}"),
+            EntryError::TooLarge => f.write_str("entry is too large"),
+            EntryError::NotAMap => f.write_str("entry is not a map"),
+            EntryError::UnknownField(key) => write!(f, "unknown field {key}"),
+            EntryError::MissingField(key) => write!(f, "missing field {key}"),
+            EntryError::WrongType(key) => write!(f, "field {key} has the wrong type"),
+            EntryError::UnknownVersion => f.write_str("unknown envelope version"),
+            EntryError::UnknownSigAlg => f.write_str("unknown signature algorithm"),
+            EntryError::UnknownHashAlg => f.write_str("unknown hash algorithm"),
+            EntryError::BadIdLength => f.write_str("id has the wrong length"),
+            EntryError::BadKeyLength => f.write_str("key has the wrong length"),
+            EntryError::BadSignatureLength => f.write_str("signature has the wrong length"),
+            EntryError::BadPublicKey => f.write_str("public key is not valid"),
+            EntryError::BadSignature => f.write_str("signature does not match"),
+            EntryError::BadType => f.write_str("entry type name is not valid"),
+            EntryError::BadSequence => f.write_str("sequence number and prev do not agree"),
+            EntryError::TooManyParents => f.write_str("too many parents"),
+            EntryError::DuplicateParent => f.write_str("a parent is listed twice"),
+            EntryError::SignerMismatch => f.write_str("signer does not match the key"),
+            EntryError::BodyHashMismatch => f.write_str("body does not match its hash"),
+            EntryError::ContentNotAMap => f.write_str("body content is not a map"),
+        }
+    }
+}
+
+impl std::error::Error for EntryError {}
+
+impl From<CborError> for EntryError {
+    fn from(inner: CborError) -> Self {
+        EntryError::Cbor(inner)
+    }
+}

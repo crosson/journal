@@ -1,0 +1,113 @@
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+
+use crate::error::EntryError;
+use crate::id::Id;
+
+pub const PUBLIC_KEY_LEN: usize = 32;
+pub const SIGNATURE_LEN: usize = 64;
+
+/// An Ed25519 public key, as raw bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PublicKey([u8; PUBLIC_KEY_LEN]);
+
+/// An Ed25519 signature, as raw bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Signature([u8; SIGNATURE_LEN]);
+
+/// An Ed25519 secret key. No Debug, so it can't end up in logs.
+pub struct SecretKey(SigningKey);
+
+impl SecretKey {
+    /// Make a key from 32 secret bytes. The caller supplies the randomness.
+    pub fn from_seed(seed: &[u8; 32]) -> SecretKey {
+        SecretKey(SigningKey::from_bytes(seed))
+    }
+
+    pub fn public_key(&self) -> PublicKey {
+        PublicKey(self.0.verifying_key().to_bytes())
+    }
+
+    /// Sign an entry Id. We always sign the Id, never the raw entry.
+    pub fn sign_id(&self, id: &Id) -> Signature {
+        Signature(self.0.sign(&id.to_bytes()).to_bytes())
+    }
+}
+
+impl PublicKey {
+    pub fn from_bytes(bytes: &[u8]) -> Result<PublicKey, EntryError> {
+        let array: [u8; PUBLIC_KEY_LEN] = bytes.try_into().map_err(|_| EntryError::BadKeyLength)?;
+        Ok(PublicKey(array))
+    }
+
+    pub fn as_bytes(&self) -> &[u8; PUBLIC_KEY_LEN] {
+        &self.0
+    }
+
+    /// Check a signature on an Id. Uses strict checking to block altered signatures.
+    pub fn verify_id(&self, id: &Id, signature: &Signature) -> Result<(), EntryError> {
+        let key = VerifyingKey::from_bytes(&self.0).map_err(|_| EntryError::BadPublicKey)?;
+        let sig = ed25519_dalek::Signature::from_bytes(&signature.0);
+        key.verify_strict(&id.to_bytes(), &sig)
+            .map_err(|_| EntryError::BadSignature)
+    }
+}
+
+impl Signature {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Signature, EntryError> {
+        let array: [u8; SIGNATURE_LEN] = bytes
+            .try_into()
+            .map_err(|_| EntryError::BadSignatureLength)?;
+        Ok(Signature(array))
+    }
+
+    pub fn as_bytes(&self) -> &[u8; SIGNATURE_LEN] {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn from_hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn crypto_vector(name: &str) -> Vec<u8> {
+        let file = include_str!("../../../tests/vectors/crypto.txt");
+        let line = file
+            .lines()
+            .find(|line| line.starts_with(&format!("{name} =")))
+            .unwrap();
+        from_hex(line.split_once('=').unwrap().1.trim())
+    }
+
+    // RFC 8032 test 1 signs an empty message, so we test the library directly.
+    #[test]
+    fn rfc8032_test_1() {
+        let seed: [u8; 32] = crypto_vector("ed25519_secret").try_into().unwrap();
+        let key = SecretKey::from_seed(&seed);
+        let sig = key.0.sign(b"").to_bytes();
+        assert_eq!(sig.to_vec(), crypto_vector("ed25519_sig"));
+        let public = key.public_key();
+        let verifying = VerifyingKey::from_bytes(public.as_bytes()).unwrap();
+        let sig = ed25519_dalek::Signature::from_bytes(&sig);
+        assert!(verifying.verify_strict(b"", &sig).is_ok());
+    }
+
+    #[test]
+    fn sign_and_verify_id() {
+        let key = SecretKey::from_seed(&[1u8; 32]);
+        let id = Id::hash_of(b"entry");
+        let sig = key.sign_id(&id);
+        assert_eq!(key.public_key().verify_id(&id, &sig), Ok(()));
+        let other = Id::hash_of(b"other");
+        assert_eq!(
+            key.public_key().verify_id(&other, &sig),
+            Err(EntryError::BadSignature)
+        );
+    }
+}

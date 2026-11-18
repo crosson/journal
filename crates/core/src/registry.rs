@@ -1,0 +1,35 @@
+//! Small integer keys used on the wire in place of field names (SPEC §13.1).
+//! Never change or reuse a number once entries exist.
+
+/// Envelope version this code writes and reads.
+pub const ENVELOPE_V1: u16 = 1;
+
+/// Hash tag byte at the start of every Id. Zero is never valid.
+pub const HASH_BLAKE3: u8 = 1;
+
+/// Signature algorithm number in the envelope `alg` field.
+pub const SIG_ED25519: u8 = 1;
+
+pub mod envelope_key {
+    pub const V: u64 = 0;
+    pub const LOG: u64 = 1;
+    pub const TYPE: u64 = 2;
+    pub const TV: u64 = 3;
+    pub const AUTHOR: u64 = 4;
+    pub const SIGNER: u64 = 5;
+    pub const ALG: u64 = 6;
+    pub const SEQ: u64 = 7;
+    pub const PREV: u64 = 8;
+    pub const PARENTS: u64 = 9;
+    pub const TS: u64 = 10;
+    pub const BODY_HASH: u64 = 11;
+    pub const ALL: [u64; 12] = [
+        V, LOG, TYPE, TV, AUTHOR, SIGNER, ALG, SEQ, PREV, PARENTS, TS, BODY_HASH,
+    ];
+}
+
+pub mod body_key {
+    pub const NONCE: u64 = 0;
+    pub const CONTENT: u64 = 1;
+    pub const ALL: [u64; 2] = [NONCE, CONTENT];
+}

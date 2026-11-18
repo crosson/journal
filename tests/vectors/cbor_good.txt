@@ -1,0 +1,38 @@
+# Canonical CBOR that must decode and re-encode to the same bytes.
+# Most come from RFC 8949 Appendix A. Format: hex  # note
+00  # 0
+01  # 1
+0a  # 10
+17  # 23
+1818  # 24
+1819  # 25
+1864  # 100
+1903e8  # 1000
+1a000f4240  # 1000000
+1b000000e8d4a51000  # 1000000000000
+1bffffffffffffffff  # largest u64
+20  # -1
+29  # -10
+3863  # -100
+3903e7  # -1000
+3bffffffffffffffff  # smallest negative
+40  # empty bytes
+4401020304  # bytes 01020304
+60  # empty text
+6161  # "a"
+6449455446  # "IETF"
+62225c  # "\"\"
+62c3bc  # u-umlaut
+63e6b0b4  # water (CJK)
+80  # []
+83010203  # [1, 2, 3]
+8301820203820405  # [1, [2, 3], [4, 5]]
+a0  # {}
+a201020304  # {1: 2, 3: 4}
+a26161016162820203  # {"a": 1, "b": [2, 3]}
+826161a161626163  # ["a", {"b": "c"}]
+a20100616100  # {1: 0, "a": 0} mixed keys sort by encoded bytes
+f4  # false
+f5  # true
+f6  # null
+8181818181818181818181818181818100  # 16 nested arrays, the deepest allowed

@@ -1,0 +1,31 @@
+# Bytes that must be refused. Format: hex ErrorName  # note
+1817 NotShortest  # 23 written in two bytes
+190017 NotShortest  # 23 written in three bytes
+1a000000ff NotShortest  # 255 written in five bytes
+1b00000000ffffffff NotShortest  # u32 max written in nine bytes
+3817 NotShortest  # -24 not shortest
+5f4101ff IndefiniteLength  # indefinite bytes
+9fff IndefiniteLength  # indefinite array
+bfff IndefiniteLength  # indefinite map
+ff IndefiniteLength  # lone break
+1c ReservedInfo  # reserved additional info
+f93c00 Float  # half float 1.0
+fa3f800000 Float  # single float 1.0
+fb3ff199999999999a Float  # double float 1.1
+f97e00 Float  # NaN
+c11a514b67b0 Tag  # tag 1 (epoch time)
+d82000 Tag  # tag 32
+f7 UnsupportedSimple  # undefined
+f0 UnsupportedSimple  # simple value 16
+f818 UnsupportedSimple  # one-byte simple value
+0000 TrailingBytes  # two items
+1a0000 Truncated  # number cut off
+6261 Truncated  # text cut off
+5bffffffffffffffff Truncated  # huge byte string length
+9bffffffffffffffff Truncated  # huge array count
+62c328 InvalidUtf8  # bad UTF-8
+a203040102 UnsortedKeys  # {3: 4, 1: 2}
+a2616201616102 UnsortedKeys  # {"b": 1, "a": 2}
+a26161010102 UnsortedKeys  # {"a": 1, 1: 2}
+a201020103 DuplicateKey  # {1: 2, 1: 3}
+818181818181818181818181818181818100 TooDeep  # 17 nested arrays

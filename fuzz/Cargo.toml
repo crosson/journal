@@ -1,0 +1,23 @@
+[package]
+name = "journal-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+journal-core = { path = "../crates/core" }
+libfuzzer-sys = "0.4.13"
+
+# Kept out of the main workspace: fuzzing needs nightly Rust.
+[workspace]
+
+[[bin]]
+name = "decode"
+path = "fuzz_targets/decode.rs"
+test = false
+doc = false
+bench = false
