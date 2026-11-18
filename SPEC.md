@@ -115,6 +115,19 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
 
 - **Moderation powers are never delegable to a web key** (enforced by `kind`).
 - **Journals are run from the app.** Founding a journal (`journal.genesis`) and every admin or mod entry (knobs, topics, roles, `mod.*`, `member.revoke`) need the `moderate` action, which web keys can't have. Web admin tools may come later; not in v1.
+- **Which action each journal entry needs** (the signer's cert must allow it in this journal, §9.2 step 2):
+
+  | Action | Entries |
+  |---|---|
+  | `post` | `post.create`, `member.admit` (a key that can't post has no reason to join) |
+  | `comment` | `comment.create` |
+  | `star` | `star.set` |
+  | `edit` | `content.edit` |
+  | `delete` | `content.delete` |
+  | `invite` | `invite.create`, `invite.revoke` of your own invite |
+  | `moderate` | `journal.genesis`, `journal.knobs`, `topic.*`, `role.*` (except stepping down), `mod.*`, `member.revoke`, `invite.revoke` of someone else's invite |
+  | any one action | `member.leave`, stepping down — anyone must always be able to give power away |
+  | `sync` | no entry: it only lets a seed box log in to fetch and serve a private journal (§14.7) |
 - Clients show device labels ("posted from web").
 
 **Web pairing flow:**
