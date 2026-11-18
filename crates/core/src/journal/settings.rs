@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use crate::id::Id;
-use crate::journal::facts::{JournalFacts, PostRights};
+use crate::journal::facts::JournalFacts;
+use crate::journal::genesis::PostRights;
 use crate::journal::knobs::{KnobChanges, Knobs};
 use crate::journal::members::Member;
 use crate::journal::state::JournalState;

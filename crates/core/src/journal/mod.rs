@@ -2,6 +2,7 @@
 
 mod build;
 mod facts;
+mod genesis;
 mod knobs;
 mod member_facts;
 mod member_rules;
@@ -12,7 +13,8 @@ mod state;
 mod words;
 
 pub use build::build_journal;
-pub use facts::{JournalFacts, Parent, ParentKind, PostRights, read_journal_facts};
+pub use facts::{JournalFacts, read_journal_facts};
+pub use genesis::{Parent, ParentKind, PostRights};
 pub use knobs::{Admission, KnobChanges, Knobs, Visibility};
 pub use member_facts::{InviteProof, LeaveCut};
 pub use members::{AdmitInfo, Member};
