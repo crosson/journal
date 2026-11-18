@@ -2,8 +2,8 @@
 
 use journal_core::cbor::Value;
 use journal_core::journal::{
-    Admission, InviteProof, JournalFacts, JournalState, KnobChanges, Knobs, PostRights, Visibility,
-    build_journal,
+    Admission, InviteProof, JournalFacts, JournalState, KnobChanges, Knobs, PostRights, ReasonCode,
+    Sweep, Visibility, build_journal,
 };
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
 use journal_core::{Body, Envelope, Id, SecretKey, SignedEnvelope, invite_key, sign_envelope};
@@ -146,7 +146,10 @@ fn needs_body(facts: &JournalFacts) -> bool {
         } => post_rights.is_none() && archived.is_none(),
         JournalFacts::InviteCreate { .. }
         | JournalFacts::MemberAdmit { .. }
-        | JournalFacts::ModApprove { .. } => false,
+        | JournalFacts::ModApprove { .. }
+        | JournalFacts::InviteRevoke { .. }
+        | JournalFacts::MemberRevoke { .. }
+        | JournalFacts::MemberLeave { .. } => false,
     }
 }
 
@@ -235,4 +238,26 @@ pub fn rejected_error(state: &JournalState, id: Id) -> Option<journal_core::Jour
         .iter()
         .find(|(rejected, _)| *rejected == id)
         .map(|(_, error)| *error)
+}
+
+pub const ERIN: Person = Person(6);
+
+pub fn revoke_member(target: Person, branch: bool) -> JournalFacts {
+    JournalFacts::MemberRevoke {
+        target: target.id(),
+        reason: ReasonCode::Spam,
+        sweep: Sweep::None,
+        branch,
+    }
+}
+
+pub fn leave() -> JournalFacts {
+    JournalFacts::MemberLeave {
+        delete_content: false,
+        cut: Vec::new(),
+    }
+}
+
+pub fn revoke_invite(invite: Id, reason: Option<ReasonCode>) -> JournalFacts {
+    JournalFacts::InviteRevoke { invite, reason }
 }

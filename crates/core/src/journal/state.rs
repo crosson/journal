@@ -27,6 +27,8 @@ pub struct JournalState {
     pub accepted: BTreeMap<Id, Accepted>,
     /// Facts about each accepted `member.admit`, keyed by its entry ID.
     pub admits: BTreeMap<Id, AdmitInfo>,
+    /// Who each accepted revoke or leave removed, keyed by its entry ID.
+    pub removals: BTreeMap<Id, Vec<Id>>,
     /// Entries that broke a rule, sorted by ID.
     pub rejected: Vec<(Id, JournalError)>,
     /// Entries with no verdict yet, e.g. waiting for a missing parent. Sorted.

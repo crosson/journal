@@ -6,7 +6,10 @@ use crate::error::JournalError;
 use crate::id::Id;
 use crate::journal::facts::{JournalFacts, read_journal_facts};
 use crate::journal::knobs::{Admission, KnobChanges, Visibility};
-use crate::journal::member_rules::{admit_info, check_admit, check_approve, check_invite_create};
+use crate::journal::member_rules::{
+    admit_info, check_admit, check_approve, check_invite_create, check_invite_revoke, check_leave,
+    check_member_revoke, revoked_people,
+};
 use crate::journal::settings::Settings;
 use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
@@ -72,6 +75,7 @@ fn start_from_genesis(
         genesis_knobs,
         accepted,
         admits: BTreeMap::new(),
+        removals: BTreeMap::new(),
         rejected: Vec::new(),
         not_placed: Vec::new(),
         needs_newer: false,
@@ -130,9 +134,19 @@ fn accept(
     let Some(author) = entry.envelope.author else {
         return;
     };
-    if let JournalFacts::MemberAdmit { invite } = &facts {
-        let info = admit_info(settings, author, invite);
-        state.admits.insert(entry.id, info);
+    match &facts {
+        JournalFacts::MemberAdmit { invite } => {
+            let info = admit_info(settings, author, invite);
+            state.admits.insert(entry.id, info);
+        }
+        JournalFacts::MemberRevoke { target, branch, .. } => {
+            let removed = revoked_people(state, settings, *target, *branch);
+            state.removals.insert(entry.id, removed);
+        }
+        JournalFacts::MemberLeave { .. } => {
+            state.removals.insert(entry.id, vec![author]);
+        }
+        _ => {}
     }
     state.accepted.insert(
         entry.id,
@@ -174,6 +188,11 @@ fn check_entry(
         JournalFacts::ModApprove { target } => {
             check_approve(state, settings, past, &author, target)
         }
+        JournalFacts::InviteRevoke { invite, reason } => {
+            check_invite_revoke(state, settings, past, &author, invite, reason)
+        }
+        JournalFacts::MemberRevoke { target, .. } => check_member_revoke(settings, &author, target),
+        JournalFacts::MemberLeave { .. } => check_leave(settings, &author),
     }
 }
 

@@ -482,3 +482,113 @@ fn mod_approve_note_is_optional() {
         &facts,
     );
 }
+
+#[test]
+fn member_revoke_rules() {
+    use journal_core::journal::{ReasonCode, Sweep};
+    let facts = JournalFacts::MemberRevoke {
+        target: Id::hash_of(b"spammer"),
+        reason: ReasonCode::Spam,
+        sweep: Sweep::Prune,
+        branch: true,
+    };
+    assert_round_trip(
+        later_envelope("member.revoke", facts.to_value(), false),
+        &facts,
+    );
+    assert_round_trip(
+        later_envelope("member.revoke", facts.to_value(), true),
+        &facts,
+    );
+
+    let value = facts.to_value();
+    let bare = with_key(&with_key(&value, 2, None), 3, None);
+    let read_back = read(&later_envelope("member.revoke", bare, false)).unwrap();
+    assert_eq!(
+        read_back,
+        JournalFacts::MemberRevoke {
+            target: Id::hash_of(b"spammer"),
+            reason: ReasonCode::Spam,
+            sweep: Sweep::None,
+            branch: false,
+        },
+        "sweep and branch may be left out"
+    );
+
+    let no_reason = with_key(&value, 1, None);
+    assert_eq!(
+        read(&later_envelope("member.revoke", no_reason, false)),
+        Err(JournalError::Entry(EntryError::MissingField(1)))
+    );
+    let illegal = with_key(&value, 1, Some(Value::Text("illegal".into())));
+    assert_eq!(
+        read(&later_envelope("member.revoke", illegal, false)),
+        Err(JournalError::UnknownReason)
+    );
+    let bad_sweep = with_key(&value, 2, Some(Value::Text("burn".into())));
+    assert_eq!(
+        read(&later_envelope("member.revoke", bad_sweep, false)),
+        Err(JournalError::UnknownSweep)
+    );
+}
+
+#[test]
+fn invite_revoke_rules() {
+    use journal_core::journal::ReasonCode;
+    for reason in [None, Some(ReasonCode::OffTopic)] {
+        let facts = JournalFacts::InviteRevoke {
+            invite: Id::hash_of(b"invite"),
+            reason,
+        };
+        assert_round_trip(
+            later_envelope("invite.revoke", facts.to_value(), false),
+            &facts,
+        );
+    }
+}
+
+#[test]
+fn member_leave_rules() {
+    use journal_core::journal::LeaveCut;
+    let laptop = journal_core::SecretKey::from_bytes(&[1; 32]).public_key();
+    let phone = journal_core::SecretKey::from_bytes(&[2; 32]).public_key();
+    let facts = JournalFacts::MemberLeave {
+        delete_content: true,
+        cut: vec![
+            LeaveCut {
+                signer: laptop,
+                seq: 7,
+            },
+            LeaveCut {
+                signer: phone,
+                seq: 2,
+            },
+        ],
+    };
+    assert_round_trip(
+        later_envelope("member.leave", facts.to_value(), false),
+        &facts,
+    );
+
+    let twice = JournalFacts::MemberLeave {
+        delete_content: false,
+        cut: vec![
+            LeaveCut {
+                signer: laptop,
+                seq: 7,
+            },
+            LeaveCut {
+                signer: laptop,
+                seq: 8,
+            },
+        ],
+    };
+    assert_eq!(
+        read(&later_envelope("member.leave", twice.to_value(), false)),
+        Err(JournalError::BadCut)
+    );
+    assert_eq!(
+        read(&later_envelope("member.leave", facts.to_value(), true)),
+        Err(JournalError::BodyNotAllowed)
+    );
+}

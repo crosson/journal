@@ -29,24 +29,25 @@ pub struct Member {
 impl JournalState {
     /// Members as seen by an entry whose causal past is `past`. Sorted by identity.
     pub fn members_at(&self, past: &BTreeSet<Id>) -> Vec<Member> {
-        let mut members: Vec<Member> = self
-            .genesis_admins
-            .iter()
-            .map(|identity| Member {
-                identity: *identity,
-                admit: None,
-                invite: None,
-                bar: 0,
-            })
-            .collect();
+        let mut members = Vec::new();
+        for identity in &self.genesis_admins {
+            if !self.removed_after(identity, &self.id, past) {
+                members.push(Member {
+                    identity: *identity,
+                    admit: None,
+                    invite: None,
+                    bar: 0,
+                });
+            }
+        }
         // `past` is sorted, so if someone has two admits, the lower ID counts.
         for id in past {
             let Some(info) = self.admits.get(id) else {
                 continue;
             };
             let counts = !info.needs_approval || self.is_approved(id, past);
-            let known = members.iter().any(|m| m.identity == info.identity);
-            if counts && !known {
+            let known = members.iter().any(|m: &Member| m.identity == info.identity);
+            if counts && !known && !self.removed_after(&info.identity, id, past) {
                 members.push(Member {
                     identity: info.identity,
                     admit: Some(*id),
@@ -57,6 +58,51 @@ impl JournalState {
         }
         members.sort_by_key(|m| m.identity);
         members
+    }
+
+    /// Genesis admins who have not left. Role grants come in Step 3.5.
+    pub fn admins_at(&self, past: &BTreeSet<Id>) -> Vec<Id> {
+        self.genesis_admins
+            .iter()
+            .filter(|admin| !self.ever_removed(admin, past))
+            .copied()
+            .collect()
+    }
+
+    /// Did a removal in `past` that had seen `start` remove `identity`?
+    /// `start` is the admit (or genesis) that made them a member.
+    fn removed_after(&self, identity: &Id, start: &Id, past: &BTreeSet<Id>) -> bool {
+        self.removals_in(past)
+            .any(|(removal, removed)| removed.contains(identity) && self.is_before(start, removal))
+    }
+
+    /// Was `identity` revoked or did they leave, at any point in `past`?
+    pub fn ever_removed(&self, identity: &Id, past: &BTreeSet<Id>) -> bool {
+        self.removals_in(past)
+            .any(|(_, removed)| removed.contains(identity))
+    }
+
+    fn removals_in<'a>(
+        &'a self,
+        past: &'a BTreeSet<Id>,
+    ) -> impl Iterator<Item = (&'a Id, &'a Vec<Id>)> + 'a {
+        past.iter()
+            .filter_map(|id| self.removals.get(id).map(|removed| (id, removed)))
+    }
+
+    /// Is this invite revoked in `past`, by `invite.revoke` or by removing
+    /// its creator after the invite was made (SPEC §6.6)?
+    pub fn invite_revoked(&self, invite: &Id, past: &BTreeSet<Id>) -> bool {
+        let revoked_directly = past.iter().any(|id| {
+            matches!(
+                self.accepted.get(id).map(|e| &e.facts),
+                Some(JournalFacts::InviteRevoke { invite: i, .. }) if i == invite
+            )
+        });
+        let Some(creator) = self.accepted.get(invite).map(|e| e.author) else {
+            return revoked_directly;
+        };
+        revoked_directly || self.removed_after(&creator, invite, past)
     }
 
     /// Is there a `mod.approve` of `target` in `past`?

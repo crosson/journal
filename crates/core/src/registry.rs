@@ -33,6 +33,9 @@ pub const TOPIC_UPDATE: &str = "topic.update";
 pub const INVITE_CREATE: &str = "invite.create";
 pub const MEMBER_ADMIT: &str = "member.admit";
 pub const MOD_APPROVE: &str = "mod.approve";
+pub const INVITE_REVOKE: &str = "invite.revoke";
+pub const MEMBER_REVOKE: &str = "member.revoke";
+pub const MEMBER_LEAVE: &str = "member.leave";
 
 /// Highest journal feature level this code knows (SPEC §13.4, §13.5).
 pub const PROTOCOL_LEVEL: u16 = 1;
@@ -142,6 +145,29 @@ pub mod invite_create_key {
 pub mod member_admit_key {
     pub const INVITE: u64 = 0;
     pub const INVITE_SIG: u64 = 1;
+}
+
+pub mod invite_revoke_key {
+    pub const INVITE: u64 = 0;
+    pub const REASON_CODE: u64 = 1;
+}
+
+pub mod member_revoke_key {
+    pub const TARGET: u64 = 0;
+    pub const REASON_CODE: u64 = 1;
+    pub const SWEEP: u64 = 2;
+    pub const BRANCH: u64 = 3;
+}
+
+pub mod member_leave_key {
+    pub const DELETE_CONTENT: u64 = 0;
+    pub const CUT: u64 = 1;
+}
+
+/// One item in a `member.leave` cut.
+pub mod leave_cut_key {
+    pub const SIGNER: u64 = 0;
+    pub const SEQ: u64 = 1;
 }
 
 pub mod mod_approve_key {

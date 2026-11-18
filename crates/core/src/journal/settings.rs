@@ -49,7 +49,7 @@ impl JournalState {
     pub fn settings_at(&self, past: &BTreeSet<Id>) -> Settings {
         Settings {
             knobs: self.knobs_at(past),
-            admins: self.genesis_admins.clone(),
+            admins: self.admins_at(past),
             topics: self.topics_at(past),
             members: self.members_at(past),
         }

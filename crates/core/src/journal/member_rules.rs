@@ -8,6 +8,7 @@ use crate::journal::facts::JournalFacts;
 use crate::journal::knobs::Admission;
 use crate::journal::member_facts::InviteProof;
 use crate::journal::members::AdmitInfo;
+use crate::journal::reason::ReasonCode;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
 
@@ -44,6 +45,9 @@ pub fn check_admit(
         return Err(JournalError::AlreadyMember);
     }
     let Some(proof) = proof else {
+        if state.ever_removed(author, past) {
+            return Err(JournalError::RejoinNeedsInvite);
+        }
         return match settings.knobs.admission {
             Admission::Invite => Err(JournalError::NotJoinable),
             Admission::Approval | Admission::Open => Ok(()),
@@ -59,6 +63,9 @@ pub fn check_admit(
     invite_pub
         .verify_invite(&state.id, author, &proof.sig)
         .map_err(|_| JournalError::BadInviteSig)?;
+    if state.invite_revoked(&proof.invite, past) {
+        return Err(JournalError::InviteRevoked);
+    }
     if state.invite_uses(&proof.invite, past) >= u64::from(*uses) {
         return Err(JournalError::InviteUsedUp);
     }
@@ -95,5 +102,189 @@ pub fn admit_info(settings: &Settings, author: Id, proof: &Option<InviteProof>) 
         invite: proof.map(|p| p.invite),
         needs_approval: proof.is_none() && settings.knobs.admission == Admission::Approval,
         bar: settings.knobs.probation_posts,
+    }
+}
+
+/// The inviter may take back their own invite. Anyone else needs to be an
+/// admin and give a reason (SPEC §13.3).
+pub fn check_invite_revoke(
+    state: &JournalState,
+    settings: &Settings,
+    past: &BTreeSet<Id>,
+    author: &Id,
+    invite: &Id,
+    reason: &Option<ReasonCode>,
+) -> Result<(), JournalError> {
+    if !settings.is_member(author) {
+        return Err(JournalError::NotMember);
+    }
+    let creator = match state.accepted.get(invite).map(|e| (&e.facts, e.author)) {
+        Some((JournalFacts::InviteCreate { .. }, creator)) if past.contains(invite) => creator,
+        _ => return Err(JournalError::UnknownInvite),
+    };
+    if creator == *author {
+        return Ok(());
+    }
+    if !settings.is_admin(author) {
+        return Err(JournalError::NotAdmin);
+    }
+    if reason.is_none() {
+        return Err(JournalError::ReasonRequired);
+    }
+    Ok(())
+}
+
+/// Admins revoke for now; mods join them in Step 3.5. Never someone with a role.
+pub fn check_member_revoke(
+    settings: &Settings,
+    author: &Id,
+    target: &Id,
+) -> Result<(), JournalError> {
+    if !settings.is_admin(author) {
+        return Err(JournalError::NotAdmin);
+    }
+    if !settings.is_member(target) {
+        return Err(JournalError::TargetNotMember);
+    }
+    if settings.is_admin(target) {
+        return Err(JournalError::HoldsRole);
+    }
+    Ok(())
+}
+
+pub fn check_leave(settings: &Settings, author: &Id) -> Result<(), JournalError> {
+    match settings.is_member(author) {
+        true => Ok(()),
+        false => Err(JournalError::NotMember),
+    }
+}
+
+/// The target, plus (for a branch revoke) everyone admitted through their
+/// invites, all the way down. Role holders and everyone below them are skipped.
+pub fn revoked_people(
+    state: &JournalState,
+    settings: &Settings,
+    target: Id,
+    branch: bool,
+) -> Vec<Id> {
+    let mut removed = vec![target];
+    if !branch {
+        return removed;
+    }
+    loop {
+        let mut grew = false;
+        for member in &settings.members {
+            if removed.contains(&member.identity) || settings.is_admin(&member.identity) {
+                continue;
+            }
+            let inviter = member
+                .invite
+                .and_then(|invite| state.accepted.get(&invite))
+                .map(|e| e.author);
+            if inviter.is_some_and(|inviter| removed.contains(&inviter)) {
+                removed.push(member.identity);
+                grew = true;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    removed.sort();
+    removed
+}
+
+#[cfg(test)]
+mod tests {
+    // Test helpers may panic; that is how a test fails.
+    #![allow(clippy::unwrap_used)]
+
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::revoked_people;
+    use crate::id::Id;
+    use crate::journal::facts::JournalFacts;
+    use crate::journal::knobs::{Admission, Knobs, Visibility};
+    use crate::journal::members::Member;
+    use crate::journal::settings::Settings;
+    use crate::journal::state::{Accepted, JournalState};
+    use crate::keys::SecretKey;
+
+    fn id(name: &str) -> Id {
+        Id::hash_of(name.as_bytes())
+    }
+
+    fn knobs() -> Knobs {
+        Knobs {
+            protocol: 1,
+            visibility: Visibility::Public,
+            admission: Admission::Invite,
+            invite_quota: 5,
+            probation_posts: 3,
+            probation_approval: true,
+            post_max_bytes: 1024,
+            archive_warn_bytes: 1,
+        }
+    }
+
+    /// An accepted invite made by `inviter`.
+    fn invite(inviter: &str) -> Accepted {
+        Accepted {
+            author: id(inviter),
+            facts: JournalFacts::InviteCreate {
+                invite_pub: SecretKey::from_bytes(&[1; 32]).public_key(),
+                uses: 1,
+            },
+            past: BTreeSet::new(),
+        }
+    }
+
+    fn member(name: &str, invited_by: Option<&str>) -> Member {
+        Member {
+            identity: id(name),
+            admit: None,
+            invite: invited_by.map(|inviter| id(&format!("invite from {inviter}"))),
+            bar: 0,
+        }
+    }
+
+    /// Joe invited Sam (now an admin) and Kim. Sam invited Pat.
+    #[test]
+    fn branch_revoke_skips_role_holders_and_their_branch() {
+        let mut accepted = BTreeMap::new();
+        for inviter in ["joe", "sam"] {
+            accepted.insert(id(&format!("invite from {inviter}")), invite(inviter));
+        }
+        let state = JournalState {
+            id: id("journal"),
+            founder: id("founder"),
+            genesis_admins: vec![id("founder")],
+            genesis_knobs: knobs(),
+            accepted,
+            admits: BTreeMap::new(),
+            removals: BTreeMap::new(),
+            rejected: Vec::new(),
+            not_placed: Vec::new(),
+            needs_newer: false,
+        };
+        let settings = Settings {
+            knobs: knobs(),
+            admins: vec![id("founder"), id("sam")],
+            topics: Vec::new(),
+            members: vec![
+                member("founder", None),
+                member("joe", None),
+                member("sam", Some("joe")),
+                member("kim", Some("joe")),
+                member("pat", Some("sam")),
+            ],
+        };
+        let mut want = vec![id("joe"), id("kim")];
+        want.sort();
+        assert_eq!(revoked_people(&state, &settings, id("joe"), true), want);
+        assert_eq!(
+            revoked_people(&state, &settings, id("joe"), false),
+            vec![id("joe")]
+        );
     }
 }

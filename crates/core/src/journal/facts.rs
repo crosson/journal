@@ -7,14 +7,18 @@ use crate::fields::{field, get_id, get_id_list, get_text, id_value, optional_boo
 use crate::id::Id;
 use crate::journal::knobs::{KnobChanges, Knobs};
 use crate::journal::member_facts::{
-    InviteProof, approve_value, invite_create_value, member_admit_value, read_approve_target,
-    read_invite_proof, read_invite_pub, read_uses,
+    InviteProof, LeaveCut, approve_value, invite_create_value, invite_revoke_value,
+    member_admit_value, member_leave_value, member_revoke_value, read_approve_target,
+    read_invite_proof, read_invite_pub, read_invite_revoke, read_member_leave, read_member_revoke,
+    read_uses,
 };
+use crate::journal::reason::{ReasonCode, Sweep};
 use crate::keys::PublicKey;
 use crate::limits::MAX_ADMINS;
 use crate::registry::{
-    INVITE_CREATE, JOURNAL_GENESIS, JOURNAL_KNOBS, MEMBER_ADMIT, MOD_APPROVE, TOPIC_CREATE,
-    TOPIC_UPDATE, genesis_key, journal_knobs_key, parent_key, topic_create_key, topic_update_key,
+    INVITE_CREATE, INVITE_REVOKE, JOURNAL_GENESIS, JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE,
+    MEMBER_REVOKE, MOD_APPROVE, TOPIC_CREATE, TOPIC_UPDATE, genesis_key, journal_knobs_key,
+    parent_key, topic_create_key, topic_update_key,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +71,21 @@ pub enum JournalFacts {
     ModApprove {
         target: Id,
     },
+    /// By the inviter (no reason needed) or a mod (reason required).
+    InviteRevoke {
+        invite: Id,
+        reason: Option<ReasonCode>,
+    },
+    MemberRevoke {
+        target: Id,
+        reason: ReasonCode,
+        sweep: Sweep,
+        branch: bool,
+    },
+    MemberLeave {
+        delete_content: bool,
+        cut: Vec<LeaveCut>,
+    },
 }
 
 impl ParentKind {
@@ -113,6 +132,9 @@ impl JournalFacts {
             JournalFacts::InviteCreate { .. } => INVITE_CREATE,
             JournalFacts::MemberAdmit { .. } => MEMBER_ADMIT,
             JournalFacts::ModApprove { .. } => MOD_APPROVE,
+            JournalFacts::InviteRevoke { .. } => INVITE_REVOKE,
+            JournalFacts::MemberRevoke { .. } => MEMBER_REVOKE,
+            JournalFacts::MemberLeave { .. } => MEMBER_LEAVE,
         }
     }
 
@@ -165,6 +187,17 @@ impl JournalFacts {
             }
             JournalFacts::MemberAdmit { invite } => member_admit_value(invite),
             JournalFacts::ModApprove { target } => approve_value(target),
+            JournalFacts::InviteRevoke { invite, reason } => invite_revoke_value(invite, reason),
+            JournalFacts::MemberRevoke {
+                target,
+                reason,
+                sweep,
+                branch,
+            } => member_revoke_value(target, *reason, *sweep, *branch),
+            JournalFacts::MemberLeave {
+                delete_content,
+                cut,
+            } => member_leave_value(*delete_content, cut),
         }
     }
 }
@@ -203,6 +236,26 @@ pub fn read_journal_facts(envelope: &Envelope) -> Result<JournalFacts, JournalEr
         MOD_APPROVE => JournalFacts::ModApprove {
             target: read_approve_target(facts)?,
         },
+        INVITE_REVOKE => {
+            let (invite, reason) = read_invite_revoke(facts)?;
+            JournalFacts::InviteRevoke { invite, reason }
+        }
+        MEMBER_REVOKE => {
+            let (target, reason, sweep, branch) = read_member_revoke(facts)?;
+            JournalFacts::MemberRevoke {
+                target,
+                reason,
+                sweep,
+                branch,
+            }
+        }
+        MEMBER_LEAVE => {
+            let (delete_content, cut) = read_member_leave(facts)?;
+            JournalFacts::MemberLeave {
+                delete_content,
+                cut,
+            }
+        }
         _ => return Err(JournalError::NotAJournalType),
     };
     check_body_presence(&read, envelope.body_hash.is_some())?;
@@ -251,14 +304,18 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
                 false => Err(JournalError::BodyRequired),
             };
         }
-        JournalFacts::InviteCreate { .. } | JournalFacts::MemberAdmit { .. } => {
+        JournalFacts::InviteCreate { .. }
+        | JournalFacts::MemberAdmit { .. }
+        | JournalFacts::MemberLeave { .. } => {
             return match has_body {
                 true => Err(JournalError::BodyNotAllowed),
                 false => Ok(()),
             };
         }
         // A note is optional.
-        JournalFacts::ModApprove { .. } => return Ok(()),
+        JournalFacts::ModApprove { .. }
+        | JournalFacts::InviteRevoke { .. }
+        | JournalFacts::MemberRevoke { .. } => return Ok(()),
         JournalFacts::Knobs(changes) => !changes.is_empty(),
         JournalFacts::TopicUpdate {
             post_rights,

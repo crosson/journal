@@ -38,8 +38,12 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
             nothing_changed(post_rights.is_none() && archived.is_none() && !found)
         }
         // These have no body; `read_journal_facts` refuses one.
-        JournalFacts::InviteCreate { .. } | JournalFacts::MemberAdmit { .. } => Ok(false),
-        JournalFacts::ModApprove { .. } => {
+        JournalFacts::InviteCreate { .. }
+        | JournalFacts::MemberAdmit { .. }
+        | JournalFacts::MemberLeave { .. } => Ok(false),
+        JournalFacts::ModApprove { .. }
+        | JournalFacts::InviteRevoke { .. }
+        | JournalFacts::MemberRevoke { .. } => {
             multiline(words, mod_words_key::NOTE, MAX_NOTE_CHARS, Need::Optional)
         }
     }
