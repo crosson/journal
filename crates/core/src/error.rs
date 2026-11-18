@@ -117,6 +117,55 @@ impl fmt::Display for EntryError {
 
 impl std::error::Error for EntryError {}
 
+/// Why an identity log entry is not valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityError {
+    Entry(EntryError),
+    NotAnIdentityType,
+    UnknownTypeVersion,
+    BodyRequired,
+    BodyNotAllowed,
+    SignerNotRoot,
+    InceptionNotFirst,
+    UnknownKind,
+    UnknownAction,
+    BadActions,
+    ActionNotAllowedForKind,
+    BadJournals,
+    BadLabel,
+    CertAlreadyExpired,
+}
+
+impl fmt::Display for IdentityError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            IdentityError::Entry(inner) => return write!(f, "{inner}"),
+            IdentityError::NotAnIdentityType => "not an identity entry type",
+            IdentityError::UnknownTypeVersion => "unknown identity entry version",
+            IdentityError::BodyRequired => "this entry needs a body",
+            IdentityError::BodyNotAllowed => "this entry must not have a body",
+            IdentityError::SignerNotRoot => "inception must be signed by its own root key",
+            IdentityError::InceptionNotFirst => "inception must be the first entry",
+            IdentityError::UnknownKind => "unknown device kind",
+            IdentityError::UnknownAction => "unknown action",
+            IdentityError::BadActions => "actions must be a list with no repeats",
+            IdentityError::ActionNotAllowedForKind => "this device kind may not have that action",
+            IdentityError::BadJournals => "journals must be \"*\" or a list with no repeats",
+            IdentityError::BadLabel => "label is too long or has control characters",
+            IdentityError::CertAlreadyExpired => "cert expires before it was made",
+        };
+        f.write_str(text)
+    }
+}
+
+impl std::error::Error for IdentityError {}
+
+impl From<EntryError> for IdentityError {
+    fn from(inner: EntryError) -> Self {
+        IdentityError::Entry(inner)
+    }
+}
+
 /// Why a seed phrase could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeedError {

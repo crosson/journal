@@ -24,6 +24,11 @@ pub const JOURNAL_GENESIS: &str = "journal.genesis";
 
 /// The entry that starts an identity. Its hash is the identity ID.
 pub const ID_INCEPTION: &str = "id.inception";
+pub const ID_ROTATE: &str = "id.rotate";
+pub const ID_RETIRE: &str = "id.retire";
+pub const ID_DEVICE_CERT: &str = "id.device_cert";
+pub const ID_DEVICE_REVOKE: &str = "id.device_revoke";
+pub const ID_PROFILE: &str = "id.profile";
 
 pub mod envelope_key {
     pub const V: u64 = 0;
@@ -43,6 +48,36 @@ pub mod envelope_key {
     pub const ALL: [u64; 14] = [
         V, LOG, TYPE, TV, AUTHOR, SIGNER, ALG, SEQ, PREV, PARENTS, TS, BODY_HASH, FACTS, BODY_LEN,
     ];
+}
+
+// Fact keys for each identity entry type (SPEC §13.2).
+
+pub mod inception_key {
+    pub const ROOT_PUB: u64 = 0;
+    pub const NEXT_ROOT_HASH: u64 = 1;
+}
+
+pub mod rotate_key {
+    pub const NEW_ROOT_PUB: u64 = 0;
+    pub const NEXT_ROOT_HASH: u64 = 1;
+}
+
+pub mod retire_key {
+    pub const CUT: u64 = 0;
+}
+
+pub mod device_cert_key {
+    pub const DEVICE_PUB: u64 = 0;
+    pub const KIND: u64 = 1;
+    pub const LABEL: u64 = 2;
+    pub const JOURNALS: u64 = 3;
+    pub const ACTIONS: u64 = 4;
+    pub const EXPIRES: u64 = 5;
+}
+
+pub mod device_revoke_key {
+    pub const CERT: u64 = 0;
+    pub const CUT: u64 = 1;
 }
 
 pub mod body_key {

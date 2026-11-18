@@ -57,6 +57,10 @@ pub fn get_bytes(map: &Value, key: u64) -> Result<&[u8], EntryError> {
     }
 }
 
+pub fn get_id(map: &Value, key: u64) -> Result<Id, EntryError> {
+    Id::from_bytes(get_bytes(map, key)?)
+}
+
 pub fn get_public_key(map: &Value, key: u64) -> Result<PublicKey, EntryError> {
     PublicKey::from_bytes(get_bytes(map, key)?)
 }
