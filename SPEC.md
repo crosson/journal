@@ -314,6 +314,9 @@ Everything else is community norms, written in the pinned Rules post.
 - Probation members cannot invite (protects invite-tree accountability).
 - Only mods approve probation posts.
 - **Knob changes apply going forward only:** each entry is judged against the knobs in its own causal past. Shrinking `post_max_bytes` doesn't invalidate old posts; tightening admission doesn't remove members.
+- **Each setting stands alone.** If two admins change different knobs at the same time, both changes apply. If they change the same knob at the same time, lower hash wins (§9.4).
+- **Visibility is set once, in genesis.** It never changes in place. Going public → private takes a fork or an archive successor, so the switch is deliberate and visible to everyone. Private → public is never allowed: members joined expecting privacy.
+- **`protocol` only goes up, one level at a time** (§13.4).
 - Journal name/description are editable by admins (names were never identity).
 
 ### 6.6 Invites & joining
@@ -352,7 +355,7 @@ This is **access control, not cryptographic confidentiality** — data is unencr
 
 **Later: end-to-end encryption** (group keys, re-keying on removal; MLS / RFC 9420). Designed for now: an encrypted body is just a new body format gated by the `protocol` level, so private journals can upgrade without migration.
 
-**Warning:** switching public → private cannot recall what was already shared; the client must say so.
+**Warning:** switching public → private (only by fork or successor, §6.5) cannot recall what was already shared; the client must say so.
 
 ### 6.8 Creation flow (client UX — produces ordinary entries)
 1. **Name & description** — reminder that names aren't unique; the sigil and ID identify the journal.
@@ -404,7 +407,7 @@ journal.genesis { name, description, admins, knobs,
 - **Anyone can fork.** A fork only matters if people move to it.
 - **Clean break; no merging.** After the split the journals are independent: the parent's later posts, edits, mod actions **and deletes** never flow into the fork (and vice versa). The original community cannot change a fork's history.
 - **Authors keep control of their own words**, per journal: authors are carried into the fork as members, so they may `content.edit` / `content.delete` their own entries *in the fork* directly. Nobody can edit or delete anyone else's content, and edit history stays visible — so no one can falsify what someone else said.
-- **Private parents:** a fork of a private journal **must be private** (genesis invalid otherwise).
+- **Private parents:** a fork or successor of a private journal **must be private** (genesis invalid otherwise). A public journal's fork or successor may be private. This is the only way visibility ever changes (§6.5).
 
 | | Carried into a fork? | Notes |
 |---|---|---|
@@ -417,7 +420,7 @@ journal.genesis { name, description, admins, knobs,
 | Knobs | Copied by default | Forker may change |
 
 ### 7.2 Archive and continue (replaces "chapters")
-One admin action produces:
+One admin quorum action (§6.9) produces:
 1. **Successor journal:** genesis with `parent: { journal, split, kind: "successor" }`, plus a snapshot (§7.3) carrying members + invite tree, **roles**, topics, pinned posts, and a **chosen history window** (e.g., last 12 months).
    - Window rule: include every post with activity in the window (created or commented on) **with its full comment thread** — no conversation is cut in half. The snapshot lists carried posts explicitly; nothing depends on timestamps for validity.
 2. **Frozen original:** `journal.archive { successor?, final_heads }` makes it read-only. Entries not in the archive's causal past are voided (revocation cut); the client keeps the text and offers to repost in the successor.
@@ -430,7 +433,7 @@ One admin action produces:
 
 | | Fork | Archive and continue |
 |---|---|---|
-| Who | Anyone | Admin |
+| Who | Anyone | Admin quorum |
 | Purpose | New governance, clean break | Shed bulk, same community |
 | History carried | Everything up to split | Chosen window |
 | Original | Keeps running | Frozen, redirects to successor |
@@ -498,6 +501,7 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 ### 9.4 Concurrency
 - **Rule 1 — Revocations cut.** Revocation-type entries (revoke member, remove mod, lock, revoke device key) record the latest entries the author had seen. Any entry requiring the revoked right that is **not in the revocation's causal past** is invalid, regardless of claimed parents.
 - **Rule 2 — Deterministic tiebreak.** Otherwise: if one entry has the other in its causal past, the later wins; if truly concurrent, **lower hash wins**. (Edits keep both versions in history.)
+- **Settings are settled one at a time.** For knobs and topic fields, each setting gets its own tiebreak: concurrent changes to different settings all apply. Exception: for `protocol`, the highest level wins (§13.4).
 - Mutual admin removal resolves by tiebreak technically; socially → fork.
 
 ### 9.5 Hide, prune, delete
@@ -664,16 +668,18 @@ Body {                   // stored alongside the envelope, not inside it
 **Structure & governance**
 | Type | Facts | Words |
 |---|---|---|
-| `journal.genesis` | `admins: [Id]`, `knobs`, optional `parent: {journal, split: [Id], kind: fork \| successor}` | `name`, `description` |
-| `journal.knobs` | partial `knobs` update | `name?`, `description?` |
+| `journal.genesis` | `admins: [Id]`, `knobs` (all of them), optional `parent: {journal, split: [Id], kind: fork \| successor}` | `name` (≤64), `description` (≤500) |
+| `journal.knobs` | partial `knobs` update (never `visibility`; `protocol` only as current + 1); must change something | `name?` (≤64), `description?` (≤500) |
 | `role.grant` | `target`, `role: admin \| mod`; for `admin`: `approvals: [{admin, sig}]` meeting quorum | — |
 | `role.revoke` | `target`, `role`, `cut`, `reason_code`; for `admin`: `approvals: [{admin, sig}]` meeting quorum | `note?` |
-| `topic.create` | `post_rights: members \| mods` | `title`, `description`, `order` |
-| `topic.update` | `topic`, `post_rights?`, `archived?` | `title?`, `description?`, `order?` |
+| `topic.create` | `post_rights: members \| mods` | `title` (≤100), `description` (≤500), `order` (u16) |
+| `topic.update` | `topic`, `post_rights?`, `archived?`; must change something | `title?`, `description?`, `order?` |
 | `journal.snapshot` | `part`, `of`, any of `members` / `roles` / `invites` / `topics` / `pinned` / `carried_posts` (§7.3) | — |
 | `journal.archive` | `successor?`, `final_heads: [Id]`, `approvals: [{admin, sig}]` meeting quorum — freezes the journal (§7.2) | — |
 
 One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), and an **archive successor** (`parent.kind = successor`).
+
+**Genesis rules:** it is the journal's first entry (`seq` 0, `prev` null, no `parents`). It lists every knob; code never fills in defaults, so changing a default can't change what an old journal means. `admins` includes the founder (the entry's `author`), has no repeats, and holds at most 16.
 
 **Membership**
 | Type | Facts | Words |
@@ -720,8 +726,8 @@ knobs {
 
 | Knob | Default | Range / options | Notes |
 |---|---|---|---|
-| `protocol` | creating client's current level | — | Raised deliberately by admins |
-| `visibility` | public | public / private | Private = membership-gated sync (§6.7) |
+| `protocol` | creating client's current level | ≥ 1 | Only goes up, one step at a time: `journal.knobs` may set it only to current + 1. If concurrent bumps differ, the highest wins |
+| `visibility` | public | public / private | Private = membership-gated sync (§6.7). Set in genesis only; changes need a fork or successor, public → private only (§6.5) |
 | `admission` | **invite** | open / invite / approval | Open warns about spam; not allowed when private |
 | `invite_quota` | **5** | 0–255 | Mods/admins unlimited |
 | `probation_posts` | **3** | 0–50 | 0 = no probation. Counted in approved posts, never days |
@@ -764,6 +770,11 @@ Bodies are stored separately from envelopes (a body store keyed by `body_hash`).
 | Post title | 200 chars |
 | Display name | 64 chars |
 | Device label | 64 chars |
+| Admins per journal | 16 |
+| Journal name | 64 chars |
+| Journal description | 500 chars |
+| Topic title | 100 chars |
+| Topic description | 500 chars |
 | Mod note | 500 chars |
 | Mentions per entry | 10 |
 
