@@ -282,9 +282,9 @@ Display rules:
 | Probation | Post and comment under probation rules; stars don't count |
 
 ### 6.2 Moderation actions
-All are signed entries and **require a reason code** (except approve, which needs none):
-- **Pin / unpin** (with position within topic)
-- **Lock** (no new comments) — e.g., the Rules post is pinned + locked
+All are signed entries and **require a reason code**, except approve and the undo direction (unhide, unlock, unpin), which need none:
+- **Pin / unpin** (with a position, a small number; pins show in position order, lower hash first on a tie). A pin belongs to the post, so a moved post stays pinned in its new topic.
+- **Lock** (no new comments; edits, stars, and hides still work) — e.g., the Rules post is pinned + locked
 - **Move** post to another topic
 - **Hide** post/comment — shown collapsed as *"Hidden by ~name: reason"* with a reveal toggle (default)
 - **Prune** post/comment — body dropped for good (§9.5). **Admins only.**
@@ -293,11 +293,15 @@ All are signed entries and **require a reason code** (except approve, which need
 
 **Reasons:** every mod action carries a `reason_code` from a fixed list: `spam`, `off_topic`, `rules`, `other`. Clients show friendly text for each code. A mod may add an optional free-text `note` (≤500 chars). The code is a fact, kept forever in the public mod log. The note is words, stored in the mod action's body, and can be pruned like any other words (so a rogue mod can't leave abusive text that can never be removed). Clients show the note where the hidden or pruned content was.
 
+**Any mod can undo any mod's** hide, pin, lock, or move. There are no protocol rules between mods: a hide may be temporary by plan, and admins deal with mods who squabble.
+
+**Targets:** hide targets a post or comment (covering all its edits); a hidden post still takes comments. Prune targets a post or comment (all versions), or a mod action (to remove its note). Pin, lock, and move target posts. Nothing can be done to a deleted post.
+
 **Mods hide, admins prune.** Mods can only hide: hidden content stays one click away for everyone, an admin can undo it, and users always see what was hidden and why. Removing words for good is an admin's call — a mod hides, and an admin decides whether it is pruned (the community status page lists hidden items for admins to review). One admin may prune alone; no quorum, so spam cleanup stays quick. A stolen admin key could prune a lot, but authors keep their pruned text and can bring it back in a fork (§9.5).
 
 **The protocol does not judge legality.** There is no "illegal" code. Prune is a neutral tool; what a community prunes, and why, is the community's business and is always public.
 
-**Revoke with sweep:** `member.revoke` has `sweep: none | hide | prune`. One entry hides or prunes everything the revoked member wrote in this journal. This is how a community cleans up a spam bot in one step. A mod's sweep may only `hide`; `sweep: prune` needs an admin.
+**Revoke with sweep:** `member.revoke` has `sweep: none | hide | prune`. One entry hides or prunes every post and comment the revoked member (and, with `branch`, everyone in the branch) wrote in the revocation's causal past. This is how a community cleans up a spam bot in one step. A mod's sweep may only `hide`; `sweep: prune` needs an admin.
 
 **Roles first:** `member.revoke` can't target anyone holding a role. To remove a mod or admin, first take the role away (`role.revoke`: an admin for mods, a quorum for admins), then revoke the membership. Otherwise one stolen key could knock out every other admin without a quorum.
 
@@ -731,15 +735,15 @@ One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), 
 | `star.set` | `post`, `on: bool` | — |
 | `content.delete` | `target` — original author only; final; covers all versions (§9.6) | — |
 
-**Moderation** (all except `mod.approve` require `reason_code` as a fact; optional `note` ≤500 chars as words — §6.2)
+**Moderation** (all except `mod.approve` and the undo direction require `reason_code` as a fact; optional `note` ≤500 chars as words — §6.2)
 | Type | Facts | Words |
 |---|---|---|
-| `mod.pin` | `post`, `position` (null = unpin) | `note?` |
-| `mod.lock` | `post`, `locked: bool`, `cut` | `note?` |
+| `mod.pin` | `post`, `position: u16 \| null` (null = unpin) | `note?` |
+| `mod.lock` | `post`, `locked: bool`. No `cut`: the lock's own causal past is the cut (§9.4) | `note?` |
 | `mod.move` | `post`, `to_topic` | `note?` |
-| `mod.hide` | `target`, `hidden: bool` | `note?` |
+| `mod.hide` | `target` (post or comment), `hidden: bool` | `note?` |
 | `mod.approve` | `target`: a join request, a probation post/comment, or a member's identity ID (graduates them now) — no `reason_code` | `note?` |
-| `mod.prune` | `target` — **admins only**; peers drop body, keep envelope (§9.5) | `note?` |
+| `mod.prune` | `target` (post, comment, or a mod action's note) — **admins only**; peers drop body, keep envelope (§9.5) | `note?` |
 
 
 ### 13.4 Knobs
