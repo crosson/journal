@@ -6,7 +6,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::journal::*;
-use journal_core::journal::{JournalFacts, JournalState, PostRights, Role, Sweep};
+use journal_core::journal::{JournalState, PostRights, Role, Sweep};
 use journal_core::{Id, JournalError};
 
 /// A topic, Carol and Dave joined, and Carol made a mod. Returns
@@ -146,25 +146,6 @@ fn an_admin_can_step_down_alone() {
     let state = assert_same_in_any_order(&journal);
     assert!(!state.current().is_admin(&BOB.id()));
     assert_eq!(rejected_error(&state, tries), Some(JournalError::NotAdmin));
-}
-
-#[test]
-fn admin_changes_wait_for_the_quorum_step() {
-    let (mut journal, _, grant) = forum();
-    let add = JournalFacts::RoleGrant {
-        target: CAROL.id(),
-        role: Role::Admin,
-        quorum: Some(journal_core::journal::Quorum {
-            nonce: [1; 16],
-            approvals: Vec::new(),
-        }),
-    };
-    let added = journal.add(ALICE, &add, &[grant]);
-    let state = assert_same_in_any_order(&journal);
-    assert_eq!(
-        rejected_error(&state, added),
-        Some(JournalError::AdminQuorumNotReady)
-    );
 }
 
 #[test]

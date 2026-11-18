@@ -5,8 +5,8 @@ use journal_core::identity::{
     Action, DeviceCert, DeviceKind, IdentityFacts, JournalScope, build_identity,
 };
 use journal_core::journal::{
-    Admission, Bodies, Identities, InviteProof, JournalFacts, JournalState, KnobChanges, Knobs,
-    PostRights, ReasonCode, Role, Sweep, Visibility, build_journal,
+    Admission, Approval, Bodies, Identities, InviteProof, JournalFacts, JournalState, KnobChanges,
+    Knobs, PostRights, Quorum, ReasonCode, Role, Sweep, Visibility, build_journal, quorum_digest,
 };
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
 use journal_core::{
@@ -142,8 +142,13 @@ impl Journal {
     }
 
     pub fn with_knobs(knobs: Knobs) -> Journal {
+        Journal::with_admins(&[ALICE.id(), BOB.id()], knobs)
+    }
+
+    /// Alice founds it with these admins (she must be one of them).
+    pub fn with_admins(admins: &[Id], knobs: Knobs) -> Journal {
         let facts = JournalFacts::Genesis {
-            admins: vec![ALICE.id(), BOB.id()],
+            admins: admins.to_vec(),
             knobs,
             parent: None,
         };
@@ -594,5 +599,77 @@ pub fn step_down(who: Person, role: Role) -> JournalFacts {
         role,
         reason: None,
         quorum: None,
+    }
+}
+
+/// Fill in approvals for a quorum action: each approver signs with their app key.
+pub fn approved(journal: Id, facts: JournalFacts, approvers: &[Person]) -> JournalFacts {
+    let digest = quorum_digest(facts.entry_type(), &facts.to_value()).unwrap();
+    let approvals: Vec<Approval> = approvers
+        .iter()
+        .map(|p| Approval {
+            admin: p.id(),
+            signer: p.key().public_key(),
+            sig: p.key().sign_approval(&journal, facts.entry_type(), &digest),
+        })
+        .collect();
+    with_approvals(facts, approvals)
+}
+
+/// Swap in these approvals, keeping everything else.
+pub fn with_approvals(facts: JournalFacts, approvals: Vec<Approval>) -> JournalFacts {
+    match facts {
+        JournalFacts::RoleGrant {
+            target,
+            role,
+            quorum,
+        } => JournalFacts::RoleGrant {
+            target,
+            role,
+            quorum: quorum.map(|q| Quorum {
+                nonce: q.nonce,
+                approvals,
+            }),
+        },
+        JournalFacts::RoleRevoke {
+            target,
+            role,
+            reason,
+            quorum,
+        } => JournalFacts::RoleRevoke {
+            target,
+            role,
+            reason,
+            quorum: quorum.map(|q| Quorum {
+                nonce: q.nonce,
+                approvals,
+            }),
+        },
+        other => other,
+    }
+}
+
+/// "Make `target` an admin", with nonce `n` and no approvals yet.
+pub fn add_admin(target: Person, n: u8) -> JournalFacts {
+    JournalFacts::RoleGrant {
+        target: target.id(),
+        role: Role::Admin,
+        quorum: Some(Quorum {
+            nonce: [n; 16],
+            approvals: Vec::new(),
+        }),
+    }
+}
+
+/// "Remove `target` as admin", with nonce `n` and no approvals yet.
+pub fn remove_admin(target: Person, n: u8) -> JournalFacts {
+    JournalFacts::RoleRevoke {
+        target: target.id(),
+        role: Role::Admin,
+        reason: Some(ReasonCode::Other),
+        quorum: Some(Quorum {
+            nonce: [n; 16],
+            approvals: Vec::new(),
+        }),
     }
 }

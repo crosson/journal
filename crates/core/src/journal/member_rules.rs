@@ -279,6 +279,7 @@ mod tests {
             accepted,
             admits: BTreeMap::new(),
             removals: BTreeMap::new(),
+            quorum_digests: BTreeMap::new(),
             posts_without_approval: BTreeSet::new(),
             held_when_made: BTreeSet::new(),
             rejected: Vec::new(),

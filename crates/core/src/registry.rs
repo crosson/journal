@@ -25,6 +25,9 @@ pub const CONTEXT_INVITE_KEY: &str = "jrnl invite key v1";
 /// Label signed by an invite key in `member.admit` (SPEC §13.1).
 pub const LABEL_INVITE: &[u8] = b"jrnl invite v1";
 
+/// Label signed by an admin's device in a quorum approval (SPEC §13.1).
+pub const LABEL_APPROVAL: &[u8] = b"jrnl approval v1";
+
 /// The entry that starts a journal. Its hash is the journal ID.
 pub const JOURNAL_GENESIS: &str = "journal.genesis";
 pub const JOURNAL_KNOBS: &str = "journal.knobs";

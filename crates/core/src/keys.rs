@@ -2,7 +2,7 @@ use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 
 use crate::error::EntryError;
 use crate::id::Id;
-use crate::registry::{LABEL_ENTRY, LABEL_INVITE};
+use crate::registry::{LABEL_APPROVAL, LABEL_ENTRY, LABEL_INVITE};
 
 pub const PUBLIC_KEY_LEN: usize = 32;
 pub const SIGNATURE_LEN: usize = 64;
@@ -34,6 +34,13 @@ impl SecretKey {
         Signature(self.0.sign(&message).to_bytes())
     }
 
+    /// An admin's yes to one quorum action: `digest` is the hash of its facts
+    /// with `approvals` left out (SPEC §6.9).
+    pub fn sign_approval(&self, journal: &Id, entry_type: &str, digest: &Id) -> Signature {
+        let message = labeled(LABEL_APPROVAL, &approval_data(journal, entry_type, digest));
+        Signature(self.0.sign(&message).to_bytes())
+    }
+
     /// Sign with an invite key: lets `identity` join `journal` (SPEC §6.6).
     pub fn sign_invite(&self, journal: &Id, identity: &Id) -> Signature {
         let message = labeled(LABEL_INVITE, &invite_data(journal, identity));
@@ -62,6 +69,21 @@ impl PublicKey {
 }
 
 impl PublicKey {
+    /// Check an approval made by `sign_approval`.
+    pub fn verify_approval(
+        &self,
+        journal: &Id,
+        entry_type: &str,
+        digest: &Id,
+        signature: &Signature,
+    ) -> Result<(), EntryError> {
+        let key = VerifyingKey::from_bytes(&self.0).map_err(|_| EntryError::BadPublicKey)?;
+        let sig = ed25519_dalek::Signature::from_bytes(&signature.0);
+        let message = labeled(LABEL_APPROVAL, &approval_data(journal, entry_type, digest));
+        key.verify_strict(&message, &sig)
+            .map_err(|_| EntryError::BadSignature)
+    }
+
     /// Check an invite signature made by `sign_invite`.
     pub fn verify_invite(
         &self,
@@ -88,6 +110,15 @@ impl Signature {
     pub fn as_bytes(&self) -> &[u8; SIGNATURE_LEN] {
         &self.0
     }
+}
+
+/// Journal ID and digest have fixed lengths, so the type name between them
+/// can't be confused with either.
+fn approval_data(journal: &Id, entry_type: &str, digest: &Id) -> Vec<u8> {
+    let mut data = journal.to_bytes().to_vec();
+    data.extend_from_slice(entry_type.as_bytes());
+    data.extend_from_slice(&digest.to_bytes());
+    data
 }
 
 fn invite_data(journal: &Id, identity: &Id) -> Vec<u8> {

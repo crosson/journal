@@ -1,0 +1,7 @@
+# Admin quorum approval signatures (SPEC §6.9, label "jrnl approval v1").
+# Regenerate only on purpose: see print_approval_vectors in crates/core/tests/approval_key.rs
+secret = 0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b
+journal = 01f9fd322e7c4ef21abe345f938e476491b7d5aed45bcc553e969372f25edb784b
+entry_type = role.grant
+digest = 01851e8cde791dfb51f925223d14bf7103fe1b2b783685e2d6339c03e6e547785a
+sig = 8ba6c4aad67fae51421b1f85801ca4289591d9fbb453129ce1f7733d3ba6a4ced328bf981e80a80c1fc91bbb10a0d7bc75eaf66c23cc401de083f65b678a1900

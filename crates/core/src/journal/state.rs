@@ -30,6 +30,9 @@ pub struct JournalState {
     pub admits: BTreeMap<Id, AdmitInfo>,
     /// Who each accepted revoke or leave removed, keyed by its entry ID.
     pub removals: BTreeMap<Id, Vec<Id>>,
+    /// Each accepted quorum action's digest (facts without approvals), so
+    /// the same action can't be replayed later (SPEC §6.9).
+    pub quorum_digests: BTreeMap<Id, Id>,
     /// Posts made while `probation_approval` was off: they count toward
     /// graduation without an approval.
     pub posts_without_approval: BTreeSet<Id>,

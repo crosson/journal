@@ -19,6 +19,7 @@ use crate::journal::member_rules::{
     check_member_revoke, revoked_people,
 };
 use crate::journal::mod_rules::{check_move, check_post_action};
+use crate::journal::quorum::{check_quorum, quorum_digest};
 use crate::journal::roles::{check_role_grant, check_role_revoke};
 use crate::journal::settings::Settings;
 use crate::journal::state::{Accepted, JournalState};
@@ -146,6 +147,7 @@ fn start_from_genesis(
         accepted,
         admits: BTreeMap::new(),
         removals: BTreeMap::new(),
+        quorum_digests: BTreeMap::new(),
         posts_without_approval: BTreeSet::new(),
         held_when_made: BTreeSet::new(),
         rejected: Vec::new(),
@@ -193,11 +195,20 @@ fn judge_in_causal_order(
                     continue;
                 }
             }
-            progress = true;
             let settings = state.settings_at(&past);
-            match check_entry(state, &settings, &past, entry, &facts) {
-                Ok(()) => accept(state, &settings, entry, facts, past),
-                Err(error) => state.rejected.push((entry.id, error)),
+            // Only a verdict counts as progress; waiting again does not.
+            match check_entry(state, &settings, &past, entry, &facts, identities) {
+                Ok(()) => {
+                    progress = true;
+                    accept(state, &settings, entry, facts, past);
+                }
+                Err(JournalError::ApproverIdentityMissing) => {
+                    still_waiting.push((entry, facts));
+                }
+                Err(error) => {
+                    progress = true;
+                    state.rejected.push((entry.id, error));
+                }
             }
         }
         waiting = still_waiting;
@@ -220,6 +231,21 @@ fn accept(
     let Some(author) = entry.envelope.author else {
         return;
     };
+    let has_quorum = matches!(
+        &facts,
+        JournalFacts::RoleGrant {
+            quorum: Some(_),
+            ..
+        } | JournalFacts::RoleRevoke {
+            quorum: Some(_),
+            ..
+        }
+    );
+    if has_quorum
+        && let Some(digest) = quorum_digest(&entry.envelope.entry_type, &entry.envelope.facts)
+    {
+        state.quorum_digests.insert(entry.id, digest);
+    }
     match &facts {
         JournalFacts::MemberAdmit { invite } => {
             let info = admit_info(settings, author, invite);
@@ -272,6 +298,7 @@ fn check_entry(
     past: &BTreeSet<Id>,
     entry: &SignedEnvelope,
     facts: &JournalFacts,
+    identities: &Identities,
 ) -> Result<(), JournalError> {
     let author = entry.envelope.author.ok_or(JournalError::NotAdmin)?;
     let body_len = entry.envelope.body_len;
@@ -325,11 +352,32 @@ fn check_entry(
             check_prune(state, settings, past, &author, target)
         }
         JournalFacts::RoleGrant { target, role, .. } => {
-            check_role_grant(settings, &author, target, *role)
+            check_role_grant(settings, &author, target, *role)?;
+            check_any_quorum(state, settings, identities, past, entry, facts)
         }
         JournalFacts::RoleRevoke { target, role, .. } => {
-            check_role_revoke(settings, &author, target, *role)
+            check_role_revoke(settings, &author, target, *role)?;
+            check_any_quorum(state, settings, identities, past, entry, facts)
         }
+    }
+}
+
+/// Run the quorum check when the entry carries one (admin changes do).
+fn check_any_quorum(
+    state: &JournalState,
+    settings: &Settings,
+    identities: &Identities,
+    past: &BTreeSet<Id>,
+    entry: &SignedEnvelope,
+    facts: &JournalFacts,
+) -> Result<(), JournalError> {
+    let quorum = match facts {
+        JournalFacts::RoleGrant { quorum, .. } | JournalFacts::RoleRevoke { quorum, .. } => quorum,
+        _ => &None,
+    };
+    match quorum {
+        Some(quorum) => check_quorum(state, settings, identities, past, entry, quorum),
+        None => Ok(()),
     }
 }
 

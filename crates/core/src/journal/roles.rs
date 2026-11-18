@@ -8,6 +8,7 @@ use crate::journal::facts::JournalFacts;
 use crate::journal::role_facts::Role;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
+use crate::limits::MAX_ADMINS;
 
 impl JournalState {
     /// Holders of `role` as seen from `past`. For each person the latest grant
@@ -71,26 +72,29 @@ impl JournalState {
     }
 }
 
-/// Admins grant mods. Admin grants need a quorum (Step 3.5c).
+/// Admins grant roles, only to members. Admin grants also need a quorum,
+/// checked by the caller, and admins stay at most 16.
 pub fn check_role_grant(
     settings: &Settings,
     author: &Id,
     target: &Id,
     role: Role,
 ) -> Result<(), JournalError> {
-    if role == Role::Admin {
-        return Err(JournalError::AdminQuorumNotReady);
-    }
     if !settings.is_admin(author) {
         return Err(JournalError::NotAdmin);
     }
     if !settings.is_member(target) {
         return Err(JournalError::TargetNotMember);
     }
+    let new_admin = role == Role::Admin && !settings.is_admin(target);
+    if new_admin && settings.admins.len() >= MAX_ADMINS {
+        return Err(JournalError::TooManyAdmins);
+    }
     Ok(())
 }
 
-/// Anyone may step down. Admins remove mods. Removing an admin needs a quorum (Step 3.5c).
+/// Anyone may step down. Admins remove mods. Removing another admin also
+/// needs a quorum, checked by the caller.
 pub fn check_role_revoke(
     settings: &Settings,
     author: &Id,
@@ -107,9 +111,8 @@ pub fn check_role_revoke(
     if author == target {
         return Ok(());
     }
-    match role {
-        Role::Admin => Err(JournalError::AdminQuorumNotReady),
-        Role::Mod if settings.is_admin(author) => Ok(()),
-        Role::Mod => Err(JournalError::NotAdmin),
+    match settings.is_admin(author) {
+        true => Ok(()),
+        false => Err(JournalError::NotAdmin),
     }
 }

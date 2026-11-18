@@ -287,9 +287,11 @@ pub enum JournalError {
     QuorumNeeded,
     QuorumNotAllowed,
     NoSuchRole,
-    AdminQuorumNotReady,
     Device(IdentityError),
     FounderIdentityMissing,
+    NotEnoughApprovals,
+    ApproverIdentityMissing,
+    Replayed,
     BadIdList(u64),
     NoParents,
     NotAdmin,
@@ -366,10 +368,14 @@ impl fmt::Display for JournalError {
             JournalError::QuorumNeeded => "admin changes need a nonce and approvals",
             JournalError::QuorumNotAllowed => "only admin changes take a nonce and approvals",
             JournalError::NoSuchRole => "they do not hold that role",
-            JournalError::AdminQuorumNotReady => "admin changes are not checked yet (Step 3.5c)",
             JournalError::FounderIdentityMissing => {
                 "the founder's identity log has not arrived yet"
             }
+            JournalError::NotEnoughApprovals => "not enough admins agreed",
+            JournalError::ApproverIdentityMissing => {
+                "an approver's identity log has not arrived yet"
+            }
+            JournalError::Replayed => "this exact action was already done; it needs a new nonce",
             JournalError::WrongLog => "entry belongs to another journal",
             JournalError::NoParents => "entry must list at least one parent",
             JournalError::NotAdmin => "only an admin may do this",
