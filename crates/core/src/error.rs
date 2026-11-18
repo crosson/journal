@@ -246,6 +246,8 @@ pub enum JournalError {
     NeedsNewerProtocol,
     NoGenesis,
     WrongLog,
+    BadText(u64, TextError),
+    BadOrder,
     NoParents,
     NotAdmin,
     ProtocolNotNext,
@@ -257,6 +259,7 @@ impl fmt::Display for JournalError {
         let text = match self {
             JournalError::Entry(inner) => return write!(f, "{inner}"),
             JournalError::KnobOutOfRange(key) => return write!(f, "knob {key} is out of range"),
+            JournalError::BadText(key, problem) => return write!(f, "field {key}: {problem}"),
             JournalError::NotAJournalType => "not a journal entry type",
             JournalError::UnknownTypeVersion => "unknown journal entry version",
             JournalError::BodyRequired => "this entry needs a body",
@@ -276,6 +279,7 @@ impl fmt::Display for JournalError {
             JournalError::NothingChanged => "this entry changes nothing",
             JournalError::NeedsNewerProtocol => "this journal needs a newer version",
             JournalError::NoGenesis => "the journal's genesis is missing",
+            JournalError::BadOrder => "topic order must be a small number",
             JournalError::WrongLog => "entry belongs to another journal",
             JournalError::NoParents => "entry must list at least one parent",
             JournalError::NotAdmin => "only an admin may do this",
@@ -293,3 +297,26 @@ impl From<EntryError> for JournalError {
         JournalError::Entry(inner)
     }
 }
+
+/// Why some text breaks the text rules (SPEC §8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextError {
+    TooLong,
+    Blank,
+    ControlCharacter,
+    InvisibleCharacter,
+}
+
+impl fmt::Display for TextError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            TextError::TooLong => "text is too long",
+            TextError::Blank => "text is blank",
+            TextError::ControlCharacter => "text has a control character",
+            TextError::InvisibleCharacter => "text has an invisible or direction character",
+        };
+        f.write_str(text)
+    }
+}
+
+impl std::error::Error for TextError {}

@@ -125,6 +125,19 @@ pub mod topic_update_key {
     pub const ARCHIVED: u64 = 2;
 }
 
+// Word keys inside a body's `content` (SPEC §13.3).
+
+pub mod journal_words_key {
+    pub const NAME: u64 = 0;
+    pub const DESCRIPTION: u64 = 1;
+}
+
+pub mod topic_words_key {
+    pub const TITLE: u64 = 0;
+    pub const DESCRIPTION: u64 = 1;
+    pub const ORDER: u64 = 2;
+}
+
 pub mod body_key {
     pub const NONCE: u64 = 0;
     pub const CONTENT: u64 = 1;

@@ -24,3 +24,12 @@ pub const MAX_INVITE_QUOTA: u16 = 255;
 
 /// Largest `probation_posts` knob (SPEC §13.4).
 pub const MAX_PROBATION_POSTS: u16 = 50;
+
+/// Longest journal name, in code points (SPEC §13.8).
+pub const MAX_JOURNAL_NAME_CHARS: usize = 64;
+
+/// Longest journal or topic description, in code points (SPEC §13.8).
+pub const MAX_DESCRIPTION_CHARS: usize = 500;
+
+/// Longest topic title, in code points (SPEC §13.8).
+pub const MAX_TOPIC_TITLE_CHARS: usize = 100;
