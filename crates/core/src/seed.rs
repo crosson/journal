@@ -25,6 +25,10 @@ impl Seed {
         }
     }
 
+    pub(crate) fn as_bytes(&self) -> &[u8; SEED_LEN] {
+        &self.0
+    }
+
     /// Read the 24 words back. Case and extra spaces don't matter.
     pub fn from_words(text: &str) -> Result<Seed, SeedError> {
         let text = text.to_lowercase();

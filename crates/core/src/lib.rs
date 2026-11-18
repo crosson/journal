@@ -2,6 +2,7 @@
 
 pub mod body;
 pub mod cbor;
+pub mod derive;
 pub mod envelope;
 pub mod error;
 mod fields;
@@ -13,6 +14,7 @@ pub mod seed;
 pub mod signed;
 
 pub use body::{Body, check_body};
+pub use derive::{next_root_hash, root_key};
 pub use envelope::Envelope;
 pub use error::{CborError, EntryError, SeedError};
 pub use id::Id;

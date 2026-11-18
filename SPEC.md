@@ -78,6 +78,10 @@ Both clients wrap the same core library.
   - Stored encrypted at rest; unlocked only to issue/renew/revoke.
   - Derived from a **24-word seed phrase** (BIP39-style) for paper backup.
   - **The seed derives the whole root chain** (root 1, root 2, …): each root's pre-rotation commitment is the hash of the next. One paper backup covers both everyday recovery and compromise rotation.
+  - **Exact derivation (v1):**
+    - Seed phrase = BIP39 English, exactly 24 words, encoding a 32-byte seed (the BIP39 passphrase step is not used).
+    - Root key number `r` of identity number `i` (both count from 0; root 0 is the inception key) = Ed25519 secret key `BLAKE3-derive_key("jrnl root key v1", seed ‖ i as u32 big-endian ‖ r as u32 big-endian)`.
+    - `next_root_hash` = Id of `BLAKE3("jrnl next root v1" ‖ 0x00 ‖ next root public key)`, stored like any Id (tag + digest).
 - **Device subkeys** do all day-to-day signing (desktop app included).
 
 ### 4.2 Identity ID

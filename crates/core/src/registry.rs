@@ -13,6 +13,12 @@ pub const SIG_ED25519: u8 = 1;
 /// Label signed before every entry Id (SPEC §13.1 signing labels).
 pub const LABEL_ENTRY: &[u8] = b"jrnl entry v1";
 
+/// BLAKE3 derive_key context for root keys (SPEC §4.1). Never change it.
+pub const CONTEXT_ROOT_KEY: &str = "jrnl root key v1";
+
+/// Label hashed before a next root public key (SPEC §4.1).
+pub const LABEL_NEXT_ROOT: &[u8] = b"jrnl next root v1";
+
 /// The entry that starts a journal. Its hash is the journal ID.
 pub const JOURNAL_GENESIS: &str = "journal.genesis";
 
