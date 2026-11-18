@@ -683,7 +683,14 @@ Bodies are stored separately from envelopes (a body store keyed by `body_hash`).
 
 ### 13.8 Protocol limits (journals may only lower these via knobs)
 | Thing | Limit |
-|
+|---|---|
+| Whole entry | 64 KB |
+| `parents` | 16 |
+| Post title | 200 chars |
+| Display name | 64 chars |
+| Reason | 500 chars |
+| Mentions per entry | 10 |
+
 **Rough capacity** (~420 B envelope overhead per entry, before compression):
 
 | Entry | Approx. size |
@@ -699,14 +706,6 @@ Bodies are stored separately from envelopes (a body store keyed by `body_hash`).
 | Large community | 300 posts, 5,000 comments, 5,000 stars | ~8 MB | ~1 month | ~4 months |
 
 SQLite and signature verification handle GB-scale journals easily on desktop (Ed25519 ≈ 50k+ verifies/sec/core). The real constraints are phones and first-time download — addressed by snapshots and partial replication.
-
----|---|
-| Whole entry | 64 KB |
-| `parents` | 16 |
-| Post title | 200 chars |
-| Display name | 64 chars |
-| Reason | 500 chars |
-| Mentions per entry | 10 |
 
 ---
 

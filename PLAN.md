@@ -12,7 +12,7 @@ Make the Cargo workspace and folders from CLAUDE.md. Add CI.
 
 Done when:
 - `cargo build` works on an empty workspace.
-- CI runs fmt, clippy, test, and `cargo deny` (license allowlist: MIT, Apache-2.0, BSD, ISC, CC0, public domain).
+- CI runs fmt, clippy, test, and `cargo deny` (license allowlist: MIT, Apache-2.0, BSD, ISC, CC0, public domain, Unicode-3.0).
 - Every crate has `#![forbid(unsafe_code)]`.
 
 ## Step 1: Core basics (SPEC §13)
