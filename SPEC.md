@@ -93,16 +93,21 @@ Both clients wrap the same core library.
 A small per-user append-only log containing: inception, device certs, revocations, rotations, profile updates. Journals reference identity IDs; peers pull identity logs alongside posts to verify cert chains.
 
 ### 4.4 Device certificates
-Fields: subkey, label (`desktop`, `web`, …), allowed journals, allowed actions, expiry, cert ID.
+Fields: subkey, kind, label, allowed journals, allowed actions, expiry, cert ID.
 
-Actions include `post`, `comment`, `star`, `edit`, `delete`, `invite`, `moderate`, and **`sync`** (hold and serve data only — used for seeds, §14.8).
+Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `moderate`, and **`sync`** (hold and serve data only — used for seeds, §14.8). An unknown action name makes the cert invalid; new actions come with a new type version (`tv`).
 
-| Device | Default expiry |
-|---|---|
-| Desktop | 1 year, auto-renew |
-| Web | 30 days |
+**Kind** is a fact from a fixed list. It says what sort of key this is, and the rules check it:
 
-- **Moderation powers are never delegable to a web key.**
+| Kind | For | Limits | Default expiry |
+|---|---|---|---|
+| `app` | desktop or phone app holding its own key | none | 1 year, auto-renew |
+| `web` | key held in a browser (pairing flow below) | may not have `moderate` | 30 days |
+| `seed` | always-on box that holds and serves data | may only have `sync` | owner's choice |
+
+**Label** is free text the user picks ("my laptop", "work phone"), ≤64 chars, for display only. No rule depends on it. Default is generic ("device 1") for privacy (§4.9).
+
+- **Moderation powers are never delegable to a web key** (enforced by `kind`).
 - Clients show device labels ("posted from web").
 
 **Web pairing flow:**
@@ -625,7 +630,7 @@ Body {                   // stored alongside the envelope, not inside it
 | `id.inception` | `root_pub`, `next_root_hash` (pre-rotation) | — |
 | `id.rotate` | `new_root_pub`, `next_root_hash` — must reveal the pre-committed key | — |
 | `id.retire` | `cut: [Id]` — signed by root or pre-committed next key; identity permanently retired | — |
-| `id.device_cert` | `device_pub`, `label`, `journals: [Id] \| "*"`, `actions: [text]`, `expires` | — |
+| `id.device_cert` | `device_pub`, `kind: app \| web \| seed`, `label`, `journals: [Id] \| "*"`, `actions: [text]`, `expires` | — |
 | `id.device_revoke` | `cert`, `cut: [Id]` | — |
 | `id.profile` | — | `display_name` (≤64), `bio` (≤500) |
 
@@ -733,6 +738,7 @@ Bodies are stored separately from envelopes (a body store keyed by `body_hash`).
 | `parents` | 16 |
 | Post title | 200 chars |
 | Display name | 64 chars |
+| Device label | 64 chars |
 | Mod note | 500 chars |
 | Mentions per entry | 10 |
 
