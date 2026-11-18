@@ -31,6 +31,10 @@ pub fn get_u64(map: &Value, key: u64) -> Result<u64, EntryError> {
     }
 }
 
+pub fn get_u32(map: &Value, key: u64) -> Result<u32, EntryError> {
+    u32::try_from(get_u64(map, key)?).map_err(|_| EntryError::WrongType(key))
+}
+
 pub fn get_u16(map: &Value, key: u64) -> Result<u16, EntryError> {
     u16::try_from(get_u64(map, key)?).map_err(|_| EntryError::WrongType(key))
 }
@@ -51,10 +55,6 @@ pub fn get_bytes(map: &Value, key: u64) -> Result<&[u8], EntryError> {
         Value::Bytes(bytes) => Ok(bytes),
         _ => Err(EntryError::WrongType(key)),
     }
-}
-
-pub fn get_id(map: &Value, key: u64) -> Result<Id, EntryError> {
-    Id::from_bytes(get_bytes(map, key)?)
 }
 
 pub fn get_public_key(map: &Value, key: u64) -> Result<PublicKey, EntryError> {

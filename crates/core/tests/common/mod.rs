@@ -68,6 +68,8 @@ pub fn test_envelope(key: &SecretKey, body: &Body) -> Envelope {
         prev: None,
         parents: Vec::new(),
         ts: 1_700_000_000_000,
-        body_hash: body.hash().unwrap(),
+        facts: Value::Map(vec![(Value::Uint(0), Value::Text("fact".to_string()))]),
+        body_hash: Some(body.hash().unwrap()),
+        body_len: u32::try_from(body.encode().unwrap().len()).unwrap(),
     }
 }

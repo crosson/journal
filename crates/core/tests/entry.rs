@@ -49,7 +49,8 @@ fn changed_body_is_caught() {
     let key = test_key();
     let body = test_body("original");
     let envelope = test_envelope(&key, &body);
-    let other = test_body("changed").encode().unwrap();
+    // Same length, so only the hash check can catch it.
+    let other = test_body("changed!").encode().unwrap();
     assert_eq!(
         check_body(&envelope, &other),
         Err(EntryError::BodyHashMismatch)
@@ -201,9 +202,9 @@ fn non_canonical_envelope_is_refused_even_when_signed() {
     let key = test_key();
     let body = test_body("x");
     let good = test_envelope(&key, &body).encode().unwrap();
-    // Rewrite the map head 0xac (12 pairs) as the longer form 0xb8 0x0c.
-    assert_eq!(good[0], 0xac);
-    let mut bad = vec![0xb8, 0x0c];
+    // Rewrite the map head 0xae (14 pairs) as the longer form 0xb8 0x0e.
+    assert_eq!(good[0], 0xae);
+    let mut bad = vec![0xb8, 0x0e];
     bad.extend_from_slice(&good[1..]);
     let wire = sign_raw(&key, &bad);
     assert_eq!(

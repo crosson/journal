@@ -56,12 +56,18 @@ impl Body {
     }
 }
 
-/// Check that body bytes match the envelope's `body_hash`, then decode them.
+/// Check that body bytes match the envelope's `body_len` and `body_hash`, then decode them.
 pub fn check_body(envelope: &Envelope, bytes: &[u8]) -> Result<Body, EntryError> {
+    let Some(body_hash) = envelope.body_hash else {
+        return Err(EntryError::NoBodyExpected);
+    };
     if bytes.len() > MAX_ENTRY_BYTES {
         return Err(EntryError::TooLarge);
     }
-    if Id::hash_of(bytes) != envelope.body_hash {
+    if u32::try_from(bytes.len()) != Ok(envelope.body_len) {
+        return Err(EntryError::BodyLenMismatch);
+    }
+    if Id::hash_of(bytes) != body_hash {
         return Err(EntryError::BodyHashMismatch);
     }
     Body::decode(bytes)

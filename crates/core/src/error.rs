@@ -72,6 +72,10 @@ pub enum EntryError {
     DuplicateParent,
     SignerMismatch,
     BodyHashMismatch,
+    BodyLenMismatch,
+    BadBodyLen,
+    NoBodyExpected,
+    FactsNotAMap,
     ContentNotAMap,
 }
 
@@ -102,6 +106,10 @@ impl fmt::Display for EntryError {
             EntryError::DuplicateParent => f.write_str("a parent is listed twice"),
             EntryError::SignerMismatch => f.write_str("signer does not match the key"),
             EntryError::BodyHashMismatch => f.write_str("body does not match its hash"),
+            EntryError::BodyLenMismatch => f.write_str("body length does not match"),
+            EntryError::BadBodyLen => f.write_str("body length and body hash do not agree"),
+            EntryError::NoBodyExpected => f.write_str("this entry has no body"),
+            EntryError::FactsNotAMap => f.write_str("facts are not a map"),
             EntryError::ContentNotAMap => f.write_str("body content is not a map"),
         }
     }

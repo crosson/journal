@@ -32,8 +32,10 @@ pub mod envelope_key {
     pub const PARENTS: u64 = 9;
     pub const TS: u64 = 10;
     pub const BODY_HASH: u64 = 11;
-    pub const ALL: [u64; 12] = [
-        V, LOG, TYPE, TV, AUTHOR, SIGNER, ALG, SEQ, PREV, PARENTS, TS, BODY_HASH,
+    pub const FACTS: u64 = 12;
+    pub const BODY_LEN: u64 = 13;
+    pub const ALL: [u64; 14] = [
+        V, LOG, TYPE, TV, AUTHOR, SIGNER, ALG, SEQ, PREV, PARENTS, TS, BODY_HASH, FACTS, BODY_LEN,
     ];
 }
 

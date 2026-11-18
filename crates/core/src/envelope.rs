@@ -3,12 +3,12 @@
 use crate::cbor::{self, Value};
 use crate::error::EntryError;
 use crate::fields::{
-    check_known_keys, get_id, get_id_list, get_optional_id, get_public_key, get_text, get_u8,
-    get_u16, get_u64, id_value, optional_id_value,
+    check_known_keys, field, get_id_list, get_optional_id, get_public_key, get_text, get_u8,
+    get_u16, get_u32, get_u64, id_value, optional_id_value,
 };
 use crate::id::Id;
 use crate::keys::PublicKey;
-use crate::limits::{MAX_PARENTS, MAX_TYPE_LEN};
+use crate::limits::{MAX_ENTRY_BYTES, MAX_PARENTS, MAX_TYPE_LEN};
 use crate::registry::{
     ENVELOPE_V1, ID_INCEPTION, JOURNAL_GENESIS, SIG_ED25519, envelope_key as key,
 };
@@ -28,7 +28,12 @@ pub struct Envelope {
     pub prev: Option<Id>,
     pub parents: Vec<Id>,
     pub ts: u64,
-    pub body_hash: Id,
+    /// Everything validation needs for this type. Must be a map. Kept forever.
+    pub facts: Value,
+    /// Null when the type has no words (SPEC §13.1).
+    pub body_hash: Option<Id>,
+    /// Encoded body length, so size limits can be checked without the body. 0 when none.
+    pub body_len: u32,
 }
 
 impl Envelope {
@@ -52,7 +57,15 @@ impl Envelope {
             (Value::Uint(key::PREV), optional_id_value(&self.prev)),
             (Value::Uint(key::PARENTS), Value::Array(parents)),
             (Value::Uint(key::TS), Value::Uint(self.ts)),
-            (Value::Uint(key::BODY_HASH), id_value(&self.body_hash)),
+            (
+                Value::Uint(key::BODY_HASH),
+                optional_id_value(&self.body_hash),
+            ),
+            (Value::Uint(key::FACTS), self.facts.clone()),
+            (
+                Value::Uint(key::BODY_LEN),
+                Value::Uint(u64::from(self.body_len)),
+            ),
         ])
     }
 
@@ -75,7 +88,9 @@ impl Envelope {
             prev: get_optional_id(map, key::PREV)?,
             parents: get_id_list(map, key::PARENTS)?,
             ts: get_u64(map, key::TS)?,
-            body_hash: get_id(map, key::BODY_HASH)?,
+            facts: field(map, key::FACTS)?.clone(),
+            body_hash: get_optional_id(map, key::BODY_HASH)?,
+            body_len: get_u32(map, key::BODY_LEN)?,
         };
         envelope.check()?;
         Ok(envelope)
@@ -93,7 +108,9 @@ impl Envelope {
         check_log(&self.entry_type, self.log.is_some())?;
         check_author(&self.entry_type, self.author.is_some())?;
         check_sequence(self.seq, self.prev.is_some())?;
-        check_parents(&self.parents)
+        check_parents(&self.parents)?;
+        check_facts(&self.facts)?;
+        check_body_fields(self.body_hash.is_some(), self.body_len)
     }
 }
 
@@ -124,6 +141,26 @@ fn check_author(entry_type: &str, has_author: bool) -> Result<(), EntryError> {
         (false, false) => Err(EntryError::AuthorIsNull),
         _ => Ok(()),
     }
+}
+
+fn check_facts(facts: &Value) -> Result<(), EntryError> {
+    if !matches!(facts, Value::Map(_)) {
+        return Err(EntryError::FactsNotAMap);
+    }
+    Ok(())
+}
+
+/// No body means length 0. A body means a length from 1 up to the entry limit.
+fn check_body_fields(has_body: bool, body_len: u32) -> Result<(), EntryError> {
+    let len = usize::try_from(body_len).map_err(|_| EntryError::BadBodyLen)?;
+    let ok = match has_body {
+        false => len == 0,
+        true => len > 0 && len <= MAX_ENTRY_BYTES,
+    };
+    if !ok {
+        return Err(EntryError::BadBodyLen);
+    }
+    Ok(())
 }
 
 /// A signer's first entry in a log is seq 0 with no prev. Every later one has a prev.

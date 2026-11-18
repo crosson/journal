@@ -4,6 +4,7 @@
 mod common;
 
 use common::{from_hex, lookup, named_values, test_body, test_envelope, to_hex};
+use journal_core::cbor::Value;
 use journal_core::registry::{ID_INCEPTION, JOURNAL_GENESIS};
 use journal_core::{Body, Id, SecretKey, SignedEnvelope, check_body, open_envelope, sign_envelope};
 
@@ -114,6 +115,19 @@ fn first_entry_envelopes(key: &SecretKey) -> Vec<(&'static str, Body, SignedEnve
     ]
 }
 
+/// A star: an entry with facts but no body.
+fn star_envelope(key: &SecretKey, post: Id) -> SignedEnvelope {
+    let mut star = test_envelope(key, &test_body("unused"));
+    star.entry_type = "star.set".to_string();
+    star.facts = Value::Map(vec![
+        (Value::Uint(0), Value::Bytes(post.to_bytes().to_vec())),
+        (Value::Uint(1), Value::Bool(true)),
+    ]);
+    star.body_hash = None;
+    star.body_len = 0;
+    sign_envelope(star, key).unwrap()
+}
+
 #[test]
 fn first_entry_vectors_match() {
     let values = named_values(FIRST_ENTRIES);
@@ -139,6 +153,22 @@ fn first_entry_vectors_match() {
     }
 }
 
+#[test]
+fn star_vector_matches() {
+    let values = named_values(FIRST_ENTRIES);
+    let seed: [u8; 32] = from_hex(lookup(&values, "seed")).try_into().unwrap();
+    let key = SecretKey::from_seed(&seed);
+    let star = star_envelope(&key, Id::hash_of(b"a post"));
+    assert_eq!(
+        to_hex(star.envelope_bytes()),
+        lookup(&values, "star.envelope")
+    );
+    assert_eq!(to_hex(&star.id.to_bytes()), lookup(&values, "star.id"));
+    assert_eq!(to_hex(&star.to_bytes()), lookup(&values, "star.signed"));
+    let opened = open_envelope(&from_hex(lookup(&values, "star.signed"))).unwrap();
+    assert_eq!(opened, star);
+}
+
 /// Prints first_entries.txt. Only run this on purpose, when the format changes:
 /// cargo test -p journal-core --test vectors print_first_entry_vectors -- --ignored --nocapture
 #[test]
@@ -153,4 +183,8 @@ fn print_first_entry_vectors() {
         println!("{name}.id = {}", to_hex(&signed.id.to_bytes()));
         println!("{name}.signed = {}", to_hex(&signed.to_bytes()));
     }
+    let star = star_envelope(&key, Id::hash_of(b"a post"));
+    println!("star.envelope = {}", to_hex(star.envelope_bytes()));
+    println!("star.id = {}", to_hex(&star.id.to_bytes()));
+    println!("star.signed = {}", to_hex(&star.to_bytes()));
 }
