@@ -4,6 +4,7 @@ mod bodies;
 mod build;
 mod content_facts;
 mod content_rules;
+mod device;
 mod facts;
 mod facts_value;
 mod genesis;
@@ -24,6 +25,7 @@ mod words;
 
 pub use bodies::Bodies;
 pub use build::build_journal;
+pub use device::Identities;
 pub use facts::{JournalFacts, read_journal_facts};
 pub use genesis::{Parent, ParentKind, PostRights};
 pub use knobs::{Admission, KnobChanges, Knobs, Visibility};

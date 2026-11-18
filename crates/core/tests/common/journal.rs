@@ -1,29 +1,105 @@
 //! Helpers for building journals in tests.
 
 use journal_core::cbor::Value;
+use journal_core::identity::{
+    Action, DeviceCert, DeviceKind, IdentityFacts, JournalScope, build_identity,
+};
 use journal_core::journal::{
-    Admission, Bodies, InviteProof, JournalFacts, JournalState, KnobChanges, Knobs, PostRights,
-    ReasonCode, Role, Sweep, Visibility, build_journal,
+    Admission, Bodies, Identities, InviteProof, JournalFacts, JournalState, KnobChanges, Knobs,
+    PostRights, ReasonCode, Role, Sweep, Visibility, build_journal,
 };
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
-use journal_core::{Body, Envelope, Id, SecretKey, SignedEnvelope, invite_key, sign_envelope};
+use journal_core::{
+    Body, Envelope, Id, SecretKey, Seed, SignedEnvelope, invite_key, next_root_hash, root_key,
+    sign_envelope,
+};
 
-use super::identity::shuffled;
+use super::identity::{shuffled, sign as sign_identity};
 
 pub const TS: u64 = 1_700_000_000_000;
 
-/// A test person: an identity ID and one device key.
+/// A test person: a real identity (from their own seed) and one device key.
 #[derive(Clone, Copy)]
 pub struct Person(pub u8);
 
+/// Every action an app key may have, except `sync`.
+pub const ALL_ACTIONS: [Action; 7] = [
+    Action::Post,
+    Action::Comment,
+    Action::Star,
+    Action::Edit,
+    Action::Delete,
+    Action::Invite,
+    Action::Moderate,
+];
+
 impl Person {
+    /// The identity ID: the hash of their inception.
     pub fn id(&self) -> Id {
-        Id::hash_of(&[b'p', self.0])
+        self.inception().id
     }
 
+    /// Their everyday device key.
     pub fn key(&self) -> SecretKey {
         SecretKey::from_bytes(&[self.0; 32])
     }
+
+    fn root(&self) -> SecretKey {
+        root_key(&Seed::from_bytes([self.0; 32]), 0, 0)
+    }
+
+    fn inception(&self) -> SignedEnvelope {
+        let next = root_key(&Seed::from_bytes([self.0; 32]), 0, 1).public_key();
+        let facts = IdentityFacts::Inception {
+            root_pub: self.root().public_key(),
+            next_root_hash: next_root_hash(&next),
+        };
+        sign_identity(&self.root(), &facts, None, None, 0, TS)
+    }
+
+    /// An identity log with these device certs, in order.
+    pub fn log_with(&self, certs: &[DeviceCert]) -> Vec<SignedEnvelope> {
+        let mut log = vec![self.inception()];
+        for cert in certs {
+            let head = log.last().unwrap();
+            let (prev, seq) = (head.id, head.envelope.seq + 1);
+            let facts = IdentityFacts::DeviceCert(cert.clone());
+            log.push(sign_identity(
+                &self.root(),
+                &facts,
+                Some(self.id()),
+                Some(prev),
+                seq,
+                TS,
+            ));
+        }
+        log
+    }
+
+    /// The usual log: one app key allowed everything but `sync`, everywhere.
+    pub fn log(&self) -> Vec<SignedEnvelope> {
+        self.log_with(&[self.cert(DeviceKind::App, &ALL_ACTIONS)])
+    }
+
+    /// A cert for their device key.
+    pub fn cert(&self, kind: DeviceKind, actions: &[Action]) -> DeviceCert {
+        DeviceCert {
+            device_pub: self.key().public_key(),
+            kind,
+            label: "device".to_string(),
+            journals: JournalScope::All,
+            actions: actions.to_vec(),
+            expires: u64::MAX,
+        }
+    }
+}
+
+/// Everyone's usual identity state.
+pub fn everyone() -> Identities {
+    [ALICE, BOB, CAROL, DAVE, MALLORY, ERIN]
+        .iter()
+        .map(|p| (p.id(), build_identity(&p.id(), &p.log()).unwrap()))
+        .collect()
 }
 
 pub const ALICE: Person = Person(1);
@@ -49,6 +125,7 @@ pub fn knobs() -> Knobs {
 pub struct Journal {
     pub entries: Vec<SignedEnvelope>,
     pub bodies: Bodies,
+    pub identities: Identities,
 }
 
 impl Journal {
@@ -73,6 +150,7 @@ impl Journal {
         let mut journal = Journal {
             entries: Vec::new(),
             bodies: Bodies::new(),
+            identities: everyone(),
         };
         let content = words_for(&facts, "RC Hobbyist Forum");
         journal.push(ALICE, &facts, None, &[], content);
@@ -130,7 +208,32 @@ impl Journal {
         parents: &[Id],
         content: Value,
     ) -> Id {
-        let (entry, body) = self.make(who, facts, log, parents, content);
+        let key = who.key();
+        self.push_signed(who, &key, facts, log, parents, content)
+    }
+
+    /// Add an entry by `who`, signed by one of their other devices.
+    pub fn add_with_key(
+        &mut self,
+        who: Person,
+        key: &SecretKey,
+        facts: &JournalFacts,
+        parents: &[Id],
+    ) -> Id {
+        let content = words_for(facts, "words");
+        self.push_signed(who, key, facts, Some(self.id()), parents, content)
+    }
+
+    fn push_signed(
+        &mut self,
+        who: Person,
+        key: &SecretKey,
+        facts: &JournalFacts,
+        log: Option<Id>,
+        parents: &[Id],
+        content: Value,
+    ) -> Id {
+        let (entry, body) = self.make(who, key, facts, log, parents, content);
         let id = entry.id;
         self.entries.push(entry);
         if let Some(body) = body {
@@ -147,7 +250,7 @@ impl Journal {
     }
 
     pub fn build(&self) -> JournalState {
-        build_journal(&self.id(), &self.entries, &self.bodies).unwrap()
+        build_journal(&self.id(), &self.entries, &self.bodies, &self.identities).unwrap()
     }
 
     /// Each body gets its own nonce, like real clients' random ones, so two
@@ -163,12 +266,12 @@ impl Journal {
     fn make(
         &self,
         who: Person,
+        key: &SecretKey,
         facts: &JournalFacts,
         log: Option<Id>,
         parents: &[Id],
         content: Value,
     ) -> (SignedEnvelope, Option<Body>) {
-        let key = who.key();
         let mine: Vec<&SignedEnvelope> = self
             .entries
             .iter()
@@ -202,7 +305,7 @@ impl Journal {
                 0
             },
         };
-        let signed = sign_envelope(envelope, &key).unwrap();
+        let signed = sign_envelope(envelope, key).unwrap();
         (signed, has_body.then_some(body))
     }
 }
@@ -332,18 +435,31 @@ pub fn assert_same_in_any_order(journal: &Journal) -> JournalState {
     let mut reversed = journal.entries.clone();
     reversed.reverse();
     assert_eq!(
-        build_journal(&journal.id(), &reversed, &journal.bodies).unwrap(),
+        build_journal(
+            &journal.id(),
+            &reversed,
+            &journal.bodies,
+            &journal.identities
+        )
+        .unwrap(),
         want
     );
     for seed in 0..50 {
         let order = shuffled(&journal.entries, seed);
-        let state = build_journal(&journal.id(), &order, &journal.bodies).unwrap();
+        let state =
+            build_journal(&journal.id(), &order, &journal.bodies, &journal.identities).unwrap();
         assert_eq!(state, want, "seed {seed}");
     }
     let mut doubled = journal.entries.clone();
     doubled.extend(shuffled(&journal.entries, 99));
     assert_eq!(
-        build_journal(&journal.id(), &doubled, &journal.bodies).unwrap(),
+        build_journal(
+            &journal.id(),
+            &doubled,
+            &journal.bodies,
+            &journal.identities
+        )
+        .unwrap(),
         want
     );
     want

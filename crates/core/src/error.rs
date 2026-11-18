@@ -288,6 +288,8 @@ pub enum JournalError {
     QuorumNotAllowed,
     NoSuchRole,
     AdminQuorumNotReady,
+    Device(IdentityError),
+    FounderIdentityMissing,
     BadIdList(u64),
     NoParents,
     NotAdmin,
@@ -301,6 +303,7 @@ impl fmt::Display for JournalError {
             JournalError::Entry(inner) => return write!(f, "{inner}"),
             JournalError::KnobOutOfRange(key) => return write!(f, "knob {key} is out of range"),
             JournalError::BadText(key, problem) => return write!(f, "field {key}: {problem}"),
+            JournalError::Device(inner) => return write!(f, "signer not allowed: {inner}"),
             JournalError::BadIdList(key) => {
                 return write!(f, "field {key}: too many, or one is listed twice");
             }
@@ -364,6 +367,9 @@ impl fmt::Display for JournalError {
             JournalError::QuorumNotAllowed => "only admin changes take a nonce and approvals",
             JournalError::NoSuchRole => "they do not hold that role",
             JournalError::AdminQuorumNotReady => "admin changes are not checked yet (Step 3.5c)",
+            JournalError::FounderIdentityMissing => {
+                "the founder's identity log has not arrived yet"
+            }
             JournalError::WrongLog => "entry belongs to another journal",
             JournalError::NoParents => "entry must list at least one parent",
             JournalError::NotAdmin => "only an admin may do this",

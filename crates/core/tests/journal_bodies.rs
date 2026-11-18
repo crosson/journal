@@ -164,11 +164,24 @@ fn genesis_body_must_arrive_and_be_good() {
     let hash = journal.body_hash(genesis);
     let good = journal.bodies.remove(&hash).unwrap();
     assert_eq!(
-        build_journal(&genesis, &journal.entries, &journal.bodies),
+        build_journal(
+            &genesis,
+            &journal.entries,
+            &journal.bodies,
+            &journal.identities
+        ),
         Err(JournalError::GenesisBodyMissing)
     );
     journal.bodies.insert(hash, good);
-    assert!(build_journal(&genesis, &journal.entries, &journal.bodies).is_ok());
+    assert!(
+        build_journal(
+            &genesis,
+            &journal.entries,
+            &journal.bodies,
+            &journal.identities
+        )
+        .is_ok()
+    );
 }
 
 fn sorted(mut ids: Vec<Id>) -> Vec<Id> {

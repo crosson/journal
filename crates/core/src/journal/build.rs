@@ -10,6 +10,7 @@ use crate::journal::bodies::{
 use crate::journal::content_rules::{
     check_comment, check_delete, check_edit, check_post, check_star,
 };
+use crate::journal::device::{Identities, SignerVerdict, check_signer};
 use crate::journal::facts::{JournalFacts, read_journal_facts};
 use crate::journal::hide_prune::{check_hide, check_prune};
 use crate::journal::knobs::{Admission, KnobChanges, Visibility};
@@ -24,24 +25,26 @@ use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
 
 /// Read one journal. `entries` may be in any order and may include duplicates;
-/// `bodies` holds whatever bodies we have, by hash. The answer is always the same.
+/// `bodies` and `identities` hold whatever bodies and identity logs we have.
+/// The answer is always the same.
 pub fn build_journal(
     journal: &Id,
     entries: &[SignedEnvelope],
     bodies: &Bodies,
+    identities: &Identities,
 ) -> Result<JournalState, JournalError> {
     let mut list: Vec<&SignedEnvelope> = entries.iter().collect();
     list.sort_by_key(|entry| entry.id);
     list.dedup_by_key(|entry| entry.id);
     let by_id: BTreeMap<Id, &SignedEnvelope> = list.iter().map(|e| (e.id, *e)).collect();
-    check_genesis_body(journal, &list, bodies)?;
+    check_genesis(journal, &list, bodies, identities)?;
 
     // Judge envelopes, drop entries whose body fails and isn't covered, and
     // judge again: dropping one can uncover another. Stops when nothing changes.
     let mut failed: BTreeMap<Id, BodyFault> = BTreeMap::new();
     loop {
         let skip: BTreeSet<Id> = failed.keys().copied().collect();
-        let mut state = judge_envelopes(journal, &list, &skip)?;
+        let mut state = judge_envelopes(journal, &list, &skip, identities)?;
         let new = uncovered_failures(&state, &by_id, bodies);
         if new.is_empty() {
             record_failures(&mut state, &failed);
@@ -53,17 +56,24 @@ pub fn build_journal(
     }
 }
 
-/// Nothing in a journal can be judged until its genesis body checks out.
-fn check_genesis_body(
+/// Nothing in a journal can be judged until its genesis checks out: the
+/// founder's device may found it, and its body passes.
+fn check_genesis(
     journal: &Id,
     list: &[&SignedEnvelope],
     bodies: &Bodies,
+    identities: &Identities,
 ) -> Result<(), JournalError> {
     let state = start_from_genesis(journal, list)?;
     let Some(genesis) = list.iter().find(|entry| entry.id == *journal) else {
         return Err(JournalError::NoGenesis);
     };
     let facts = read_journal_facts(&genesis.envelope)?;
+    match check_signer(&state, identities, genesis, &facts) {
+        SignerVerdict::Allowed => {}
+        SignerVerdict::Wait => return Err(JournalError::FounderIdentityMissing),
+        SignerVerdict::Refused(error) => return Err(error),
+    }
     match body_verdict(&state, genesis, &facts, bodies) {
         Ok(()) => Ok(()),
         Err(BodyFault::Missing) => Err(JournalError::GenesisBodyMissing),
@@ -82,6 +92,7 @@ fn judge_envelopes(
     journal: &Id,
     list: &[&SignedEnvelope],
     skip: &BTreeSet<Id>,
+    identities: &Identities,
 ) -> Result<JournalState, JournalError> {
     let mut state = start_from_genesis(journal, list)?;
     let mut waiting = Vec::new();
@@ -98,7 +109,7 @@ fn judge_envelopes(
             Err(error) => state.rejected.push((entry.id, error)),
         }
     }
-    judge_in_causal_order(&mut state, waiting);
+    judge_in_causal_order(&mut state, waiting, identities);
     state.rejected.sort_by_key(|(id, _)| *id);
     state.not_placed.sort();
     Ok(state)
@@ -160,6 +171,7 @@ fn read_for_journal(journal: &Id, entry: &SignedEnvelope) -> Result<JournalFacts
 fn judge_in_causal_order(
     state: &mut JournalState,
     mut waiting: Vec<(&SignedEnvelope, JournalFacts)>,
+    identities: &Identities,
 ) {
     loop {
         let mut progress = false;
@@ -169,6 +181,18 @@ fn judge_in_causal_order(
                 still_waiting.push((entry, facts));
                 continue;
             };
+            match check_signer(state, identities, entry, &facts) {
+                SignerVerdict::Allowed => {}
+                SignerVerdict::Wait => {
+                    still_waiting.push((entry, facts));
+                    continue;
+                }
+                SignerVerdict::Refused(error) => {
+                    progress = true;
+                    state.rejected.push((entry.id, error));
+                    continue;
+                }
+            }
             progress = true;
             let settings = state.settings_at(&past);
             match check_entry(state, &settings, &past, entry, &facts) {
