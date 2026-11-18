@@ -213,6 +213,24 @@ pub mod topic_words_key {
     pub const ORDER: u64 = 2;
 }
 
+pub mod post_words_key {
+    pub const TITLE: u64 = 0;
+    pub const BODY: u64 = 1;
+    pub const MENTIONS: u64 = 2;
+}
+
+pub mod comment_words_key {
+    pub const BODY: u64 = 0;
+    pub const QUOTES: u64 = 1;
+    pub const MENTIONS: u64 = 2;
+}
+
+pub mod edit_words_key {
+    pub const TITLE: u64 = 0;
+    pub const BODY: u64 = 1;
+    pub const MENTIONS: u64 = 2;
+}
+
 pub mod mod_words_key {
     pub const NOTE: u64 = 0;
 }

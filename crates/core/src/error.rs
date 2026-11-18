@@ -273,6 +273,7 @@ pub enum JournalError {
     NotAuthor,
     NotOriginal,
     Deleted,
+    BadIdList(u64),
     NoParents,
     NotAdmin,
     ProtocolNotNext,
@@ -285,6 +286,9 @@ impl fmt::Display for JournalError {
             JournalError::Entry(inner) => return write!(f, "{inner}"),
             JournalError::KnobOutOfRange(key) => return write!(f, "knob {key} is out of range"),
             JournalError::BadText(key, problem) => return write!(f, "field {key}: {problem}"),
+            JournalError::BadIdList(key) => {
+                return write!(f, "field {key}: too many, or one is listed twice");
+            }
             JournalError::NotAJournalType => "not a journal entry type",
             JournalError::UnknownTypeVersion => "unknown journal entry version",
             JournalError::BodyRequired => "this entry needs a body",

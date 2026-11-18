@@ -23,4 +23,4 @@ pub use members::{AdmitInfo, Member};
 pub use reason::{ReasonCode, Sweep};
 pub use settings::{Settings, Topic, highest_protocol};
 pub use state::{Accepted, JournalState};
-pub use words::check_journal_words;
+pub use words::{check_journal_words, edit_has_title};

@@ -216,3 +216,156 @@ fn approve_note_words() {
         Err(JournalError::BadText(0, TextError::TooLong))
     );
 }
+
+fn ids(n: u8) -> Value {
+    Value::Array(
+        (0..n)
+            .map(|i| Value::Bytes(Id::hash_of(&[i]).to_bytes().to_vec()))
+            .collect(),
+    )
+}
+
+fn post() -> JournalFacts {
+    JournalFacts::PostCreate {
+        topic: Id::hash_of(b"topic"),
+    }
+}
+
+fn comment() -> JournalFacts {
+    JournalFacts::CommentCreate {
+        post: Id::hash_of(b"post"),
+    }
+}
+
+fn edit() -> JournalFacts {
+    JournalFacts::ContentEdit {
+        target: Id::hash_of(b"post"),
+    }
+}
+
+/// Post words: 0 = title, 1 = body, 2 = mentions.
+fn post_words(title: &str, body_text: &str) -> Vec<(u64, Value)> {
+    vec![(0, text(title)), (1, text(body_text))]
+}
+
+#[test]
+fn post_words_rules() {
+    let good = body(post_words(
+        "Which ESC firmware?",
+        "My quad **twitches**.\n\nHelp!",
+    ));
+    assert_eq!(check_journal_words(&post(), &good), Ok(()));
+
+    let no_title = body(vec![(1, text("body only"))]);
+    assert_eq!(
+        check_journal_words(&post(), &no_title),
+        Err(JournalError::Entry(EntryError::MissingField(0)))
+    );
+    let no_body = body(vec![(0, text("title only"))]);
+    assert_eq!(
+        check_journal_words(&post(), &no_body),
+        Err(JournalError::Entry(EntryError::MissingField(1)))
+    );
+
+    let cases = [
+        (post_words(&"t".repeat(201), "b"), 0, TextError::TooLong),
+        (
+            post_words("two\nlines", "b"),
+            0,
+            TextError::ControlCharacter,
+        ),
+        (
+            post_words("RC \u{202E}spoof", "b"),
+            0,
+            TextError::InvisibleCharacter,
+        ),
+        (post_words("   ", "b"), 0, TextError::Blank),
+        (
+            post_words("ok", "windows\r\nline"),
+            1,
+            TextError::ControlCharacter,
+        ),
+    ];
+    for (words, key, problem) in cases {
+        assert_eq!(
+            check_journal_words(&post(), &body(words)),
+            Err(JournalError::BadText(key, problem))
+        );
+    }
+    assert_eq!(
+        check_journal_words(&post(), &body(post_words(&"t".repeat(200), ""))),
+        Ok(()),
+        "200-character title and empty body are fine"
+    );
+}
+
+#[test]
+fn links_are_not_a_validity_rule() {
+    // Rendering turns non-http links into plain text (SPEC §8).
+    let words = post_words("Links", "[click](javascript:alert(1)) <script>x</script>");
+    assert_eq!(check_journal_words(&post(), &body(words)), Ok(()));
+}
+
+#[test]
+fn mention_and_quote_limits() {
+    let mut ten = post_words("t", "b");
+    ten.push((2, ids(10)));
+    assert_eq!(check_journal_words(&post(), &body(ten)), Ok(()));
+
+    let mut eleven = post_words("t", "b");
+    eleven.push((2, ids(11)));
+    assert_eq!(
+        check_journal_words(&post(), &body(eleven)),
+        Err(JournalError::BadIdList(2))
+    );
+
+    let same = Value::Bytes(Id::hash_of(b"dave").to_bytes().to_vec());
+    let repeat = body(vec![
+        (0, text("comment")),
+        (1, Value::Array(vec![same.clone(), same])),
+    ]);
+    assert_eq!(
+        check_journal_words(&comment(), &repeat),
+        Err(JournalError::BadIdList(1))
+    );
+
+    let too_many_quotes = body(vec![(0, text("comment")), (1, ids(11))]);
+    assert_eq!(
+        check_journal_words(&comment(), &too_many_quotes),
+        Err(JournalError::BadIdList(1))
+    );
+
+    let not_ids = body(vec![(0, text("comment")), (2, text("@dave"))]);
+    assert_eq!(
+        check_journal_words(&comment(), &not_ids),
+        Err(JournalError::Entry(EntryError::WrongType(2)))
+    );
+}
+
+#[test]
+fn comment_words_rules() {
+    let good = body(vec![(0, text("Same here.")), (1, ids(2)), (2, ids(1))]);
+    assert_eq!(check_journal_words(&comment(), &good), Ok(()));
+    assert_eq!(
+        check_journal_words(&comment(), &body(vec![])),
+        Err(JournalError::Entry(EntryError::MissingField(0)))
+    );
+}
+
+#[test]
+fn edit_words_rules() {
+    use journal_core::journal::edit_has_title;
+    let body_only = body(vec![(1, text("fixed a typo"))]);
+    assert_eq!(check_journal_words(&edit(), &body_only), Ok(()));
+    assert!(!edit_has_title(&body_only));
+
+    let with_title = body(vec![(0, text("Better title")), (1, text("same body"))]);
+    assert_eq!(check_journal_words(&edit(), &with_title), Ok(()));
+    assert!(edit_has_title(&with_title));
+
+    let title_only = body(vec![(0, text("Better title"))]);
+    assert_eq!(
+        check_journal_words(&edit(), &title_only),
+        Err(JournalError::Entry(EntryError::MissingField(1)))
+    );
+}

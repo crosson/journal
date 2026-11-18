@@ -1,14 +1,18 @@
-//! Checking the words in genesis, knob, and topic bodies (SPEC §8, §13.3).
+//! Checking the words in each body (SPEC §8, §13.3).
 
 use crate::body::Body;
 use crate::cbor::Value;
 use crate::error::{EntryError, JournalError};
-use crate::fields::{optional_text, optional_uint};
+use crate::fields::{get_id_list, optional_text, optional_uint};
 use crate::journal::facts::JournalFacts;
 use crate::limits::{
-    MAX_DESCRIPTION_CHARS, MAX_JOURNAL_NAME_CHARS, MAX_NOTE_CHARS, MAX_TOPIC_TITLE_CHARS,
+    MAX_DESCRIPTION_CHARS, MAX_ENTRY_BYTES, MAX_JOURNAL_NAME_CHARS, MAX_MENTIONS, MAX_NOTE_CHARS,
+    MAX_POST_TITLE_CHARS, MAX_QUOTES, MAX_TOPIC_TITLE_CHARS,
 };
-use crate::registry::{journal_words_key, mod_words_key, topic_words_key};
+use crate::registry::{
+    comment_words_key, edit_words_key, journal_words_key, mod_words_key, post_words_key,
+    topic_words_key,
+};
 use crate::text::{check_line, check_multiline};
 
 /// Must the field be there?
@@ -43,10 +47,9 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
         | JournalFacts::MemberLeave { .. }
         | JournalFacts::StarSet { .. }
         | JournalFacts::ContentDelete { .. } => Ok(false),
-        // Post, comment, and edit words are checked from Step 3.3b on.
-        JournalFacts::PostCreate { .. }
-        | JournalFacts::CommentCreate { .. }
-        | JournalFacts::ContentEdit { .. } => Ok(false),
+        JournalFacts::PostCreate { .. } => check_post_words(words),
+        JournalFacts::CommentCreate { .. } => check_comment_words(words),
+        JournalFacts::ContentEdit { .. } => check_edit_words(words),
         JournalFacts::ModApprove { .. }
         | JournalFacts::InviteRevoke { .. }
         | JournalFacts::MemberRevoke { .. } => {
@@ -54,6 +57,57 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
         }
     }
     .map(|_| ())
+}
+
+/// Does an edit change the title? Only edits of posts may (SPEC §13.3).
+pub fn edit_has_title(body: &Body) -> bool {
+    body.content.map_get(edit_words_key::TITLE).is_some()
+}
+
+fn check_post_words(words: &Value) -> Result<bool, JournalError> {
+    line(
+        words,
+        post_words_key::TITLE,
+        MAX_POST_TITLE_CHARS,
+        Need::Required,
+    )?;
+    multiline(words, post_words_key::BODY, MAX_ENTRY_BYTES, Need::Required)?;
+    id_list(words, post_words_key::MENTIONS, MAX_MENTIONS)
+}
+
+fn check_comment_words(words: &Value) -> Result<bool, JournalError> {
+    multiline(
+        words,
+        comment_words_key::BODY,
+        MAX_ENTRY_BYTES,
+        Need::Required,
+    )?;
+    id_list(words, comment_words_key::QUOTES, MAX_QUOTES)?;
+    id_list(words, comment_words_key::MENTIONS, MAX_MENTIONS)
+}
+
+fn check_edit_words(words: &Value) -> Result<bool, JournalError> {
+    line(
+        words,
+        edit_words_key::TITLE,
+        MAX_POST_TITLE_CHARS,
+        Need::Optional,
+    )?;
+    multiline(words, edit_words_key::BODY, MAX_ENTRY_BYTES, Need::Required)?;
+    id_list(words, edit_words_key::MENTIONS, MAX_MENTIONS)
+}
+
+/// An optional list of IDs: short, and no repeats.
+fn id_list(words: &Value, key: u64, max: usize) -> Result<bool, JournalError> {
+    if words.map_get(key).is_none() {
+        return Ok(false);
+    }
+    let ids = get_id_list(words, key)?;
+    let repeats = ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id));
+    if ids.len() > max || repeats {
+        return Err(JournalError::BadIdList(key));
+    }
+    Ok(true)
 }
 
 /// Journal name and description. Returns true if either was there.

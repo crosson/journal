@@ -36,3 +36,12 @@ pub const MAX_TOPIC_TITLE_CHARS: usize = 100;
 
 /// Longest mod note, in code points (SPEC §13.8).
 pub const MAX_NOTE_CHARS: usize = 500;
+
+/// Longest post title, in code points (SPEC §13.3).
+pub const MAX_POST_TITLE_CHARS: usize = 200;
+
+/// Most mentions in one entry (SPEC §13.8).
+pub const MAX_MENTIONS: usize = 10;
+
+/// Most quotes in one comment (SPEC §13.8).
+pub const MAX_QUOTES: usize = 10;
