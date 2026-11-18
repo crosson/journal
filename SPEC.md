@@ -92,6 +92,12 @@ Both clients wrap the same core library.
 ### 4.3 Identity log
 A small per-user append-only log containing: inception, device certs, revocations, rotations, profile updates. Journals reference identity IDs; peers pull identity logs alongside posts to verify cert chains.
 
+- **One line, not one chain per signer.** Only the owner writes this log, with a root key. So each entry's `seq` is one more than the entry before it, and `prev` points to that entry, whichever root key signed it. Every entry has exactly one place in the line.
+- **Slot conflicts** (two entries with the same `seq`):
+  - A valid `id.rotate` beats any entry signed by the old root at the same `seq`. The losing entry and everything after it on its branch are void. This defeats a thief who has the old root key but not the seed. An `id.retire` signed by the pre-committed next key wins the same way.
+  - Two valid rotations at the same `seq` → the identity is frozen and flagged as disputed (§4.6). Only someone holding the seed can make them.
+  - Two other entries signed by the same root at the same `seq` → proof that root key was copied; the identity is flagged. Neither entry, nor anything after them, takes effect. The owner recovers by rotating at that same `seq`, which beats both.
+
 ### 4.4 Device certificates
 Fields: subkey, kind, label, allowed journals, allowed actions, expiry, cert ID.
 
@@ -590,8 +596,8 @@ Entry {
   author:   Id | null    // identity ID (null only in id.inception, see below)
   signer:   PubKey       // device key (journal logs) or root key (identity log)
   alg:      u8           // signature algorithm (1 = Ed25519) — inside signed content to prevent downgrade
-  seq:      u64          // per-signer sequence number within this log
-  prev:     Id | null    // this signer's previous entry in this log
+  seq:      u64          // per-signer sequence number within this log (identity logs: whole log, §4.3)
+  prev:     Id | null    // this signer's previous entry in this log (identity logs: the previous entry, §4.3)
   parents:  [Id]         // causal heads seen, max 16
   ts:       u64          // claimed time, ms since epoch (display only; see §11)
   facts:    map          // type-specific facts: everything validation needs (below)
@@ -628,7 +634,7 @@ Body {                   // stored alongside the envelope, not inside it
 | Type | Facts | Words |
 |---|---|---|
 | `id.inception` | `root_pub`, `next_root_hash` (pre-rotation) | — |
-| `id.rotate` | `new_root_pub`, `next_root_hash` — must reveal the pre-committed key | — |
+| `id.rotate` | `new_root_pub`, `next_root_hash` — **signed by the new root key** (`new_root_pub` = signer); the hash of `new_root_pub` (§4.1) must equal the current `next_root_hash` | — |
 | `id.retire` | `cut: [Id]` — signed by root or pre-committed next key; identity permanently retired | — |
 | `id.device_cert` | `device_pub`, `kind: app \| web \| seed`, `label`, `journals: [Id] \| "*"`, `actions: [text]`, `expires` | — |
 | `id.device_revoke` | `cert`, `cut: [Id]` | — |
