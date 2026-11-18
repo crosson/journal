@@ -276,8 +276,8 @@ Display rules:
 ### 6.1 Roles
 | Role | Can |
 |---|---|
-| Founder / Admin | Appoint/remove mods, edit topics, change knobs and rules posts. **With admin quorum (§6.9):** add/remove admins, archive the journal |
-| Moderator | Pin, lock, move, hide, approve probation posts, revoke members |
+| Founder / Admin | Everything a mod can, plus: appoint/remove mods, edit topics, change knobs and rules posts, **prune**. **With admin quorum (§6.9):** add/remove admins, archive the journal |
+| Moderator | Pin, lock, move, hide, approve, revoke members (sweep may only hide). **Cannot prune** |
 | Member | Post, comment, star, edit own content, invite (if allowed) |
 | Probation | Post and comment under probation rules; stars don't count |
 
@@ -287,15 +287,17 @@ All are signed entries and **require a reason code** (except approve, which need
 - **Lock** (no new comments) — e.g., the Rules post is pinned + locked
 - **Move** post to another topic
 - **Hide** post/comment — shown collapsed as *"Hidden by ~name: reason"* with a reveal toggle (default)
-- **Prune** post/comment — body dropped for good (§9.5)
+- **Prune** post/comment — body dropped for good (§9.5). **Admins only.**
 - **Approve** a join request, a probation post or comment, or a **member** (graduates them at once — for people the mods already know)
 - **Revoke** member — optionally with a **sweep** and a **branch** (below)
 
 **Reasons:** every mod action carries a `reason_code` from a fixed list: `spam`, `off_topic`, `rules`, `other`. Clients show friendly text for each code. A mod may add an optional free-text `note` (≤500 chars). The code is a fact, kept forever in the public mod log. The note is words, stored in the mod action's body, and can be pruned like any other words (so a rogue mod can't leave abusive text that can never be removed). Clients show the note where the hidden or pruned content was.
 
+**Mods hide, admins prune.** Mods can only hide: hidden content stays one click away for everyone, an admin can undo it, and users always see what was hidden and why. Removing words for good is an admin's call — a mod hides, and an admin decides whether it is pruned (the community status page lists hidden items for admins to review). One admin may prune alone; no quorum, so spam cleanup stays quick. A stolen admin key could prune a lot, but authors keep their pruned text and can bring it back in a fork (§9.5).
+
 **The protocol does not judge legality.** There is no "illegal" code. Prune is a neutral tool; what a community prunes, and why, is the community's business and is always public.
 
-**Revoke with sweep:** `member.revoke` has `sweep: none | hide | prune`. One entry hides or prunes everything the revoked member wrote in this journal. This is how a community cleans up a spam bot in one step.
+**Revoke with sweep:** `member.revoke` has `sweep: none | hide | prune`. One entry hides or prunes everything the revoked member wrote in this journal. This is how a community cleans up a spam bot in one step. A mod's sweep may only `hide`; `sweep: prune` needs an admin.
 
 **Roles first:** `member.revoke` can't target anyone holding a role. To remove a mod or admin, first take the role away (`role.revoke`: an admin for mods, a quorum for admins), then revoke the membership. Otherwise one stolen key could knock out every other admin without a quorum.
 
@@ -407,7 +409,7 @@ Effect: a thief with one admin key can't remove the real admins, can't add sock-
 - The client's **community status** page (kept apart from the main view) shows when each admin was last active, and warns before the active admins lose their majority: *"2 of 5 admins have been quiet for months. Replace them while you still have a majority."* Time is fine here — it is a warning, never validity.
 - If the majority is already gone, the active admins **fork** with a fresh admin list (§7.1). Members, invite tree, topics, and history carry over.
 
-**Last resort:** if a takeover succeeds, the community forks from a point before the attack (forks carry history up to the split). Content a hijacked mod *pruned* can come back in the fork: authors keep their own pruned bodies (§9.5) and can supply them again.
+**Last resort:** if a takeover succeeds, the community forks from a point before the attack (forks carry history up to the split). Content a hijacked admin *pruned* can come back in the fork: authors keep their own pruned bodies (§9.5) and can supply them again.
 
 ---
 
@@ -515,7 +517,9 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 | Snapshot | Fork/successor creator | Immediately after its genesis |
 | Topic create / edit / archive | Admin | |
 | Add/remove moderator | Admin | |
-| Pin, lock, move, hide, prune, approve | Moderator+ | Reason code required |
+| Pin, lock, move, hide | Moderator+ | Reason code required |
+| Approve | Moderator+ | No reason code |
+| Prune | Admin | Reason code required |
 | Revoke member (with optional sweep / branch) | Moderator+ | Reason code required |
 | Admit member | Member with invite quota, or mod (approval mode) | Per admission knob |
 | Post | Member, Probation | Topic allows it |
@@ -534,12 +538,12 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 | | Who | Body kept? | Reversible? | Shown as |
 |---|---|---|---|---|
 | **Hide** | Mod | Yes | Yes | "Hidden by ~name: reason" with reveal toggle |
-| **Prune** | Mod | No (author keeps a copy) | No | "Removed by ~name: reason" |
+| **Prune** | Admin | No (author keeps a copy) | No | "Removed by ~name: reason" |
 | **Delete** | Author | No | No | "[deleted by author]" |
 
 - **Hide** is the default, gentle tool: content stays one click away. Communities that never want to remove anything can use only hide.
-- **Prune** drops the body for good (e.g., spam, or content the community won't carry). Envelope kept, body dropped. Prune is a mod power checked by transparency and forks, not by the protocol judging content.
-- **Authors keep proof.** When your content is pruned, your own client keeps your copy, marked "removed by moderators", and does not serve it to peers. The kept envelope (signed by you, holding `body_hash`) plus the signed prune entry let anyone check: *this exact text was in the journal, and this mod removed it, on this date, with this reason.* Neither side can fake it. The client can export this proof.
+- **Prune** drops the body for good (e.g., spam, or content the community won't carry). Envelope kept, body dropped. Prune is an admin power checked by transparency and forks, not by the protocol judging content.
+- **Authors keep proof.** When your content is pruned, your own client keeps your copy, marked "removed by an admin", and does not serve it to peers. The kept envelope (signed by you, holding `body_hash`) plus the signed prune entry let anyone check: *this exact text was in the journal, and this admin removed it, on this date, with this reason.* Neither side can fake it. The client can export this proof.
 - **Pruned content can return in a fork** whose history doesn't include the prune: the author supplies the body, and it's accepted because it matches `body_hash`.
 - **Local disk setting — "Don't keep bodies of hidden posts":** a user may drop bodies of hidden content from their own machine. This is a local storage choice, gives no one power over anyone else, and is **off by default** (desktop, seeds, gateways), so the network keeps the evidence needed to check for mod abuse.
 - **Personal hide / mute** (client-side only, no entry): any user can hide a post or mute an identity for themselves.
@@ -713,7 +717,7 @@ One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), 
 | `invite.create` | `invite_pub`, `uses` (1–65,535) — signed by inviter | — |
 | `invite.revoke` | `invite` — by the inviter or a mod (mods include `reason_code`). No `cut`: its own causal past is the cut (§9.4) | `note?` |
 | `member.admit` | `invite?`, `invite_sig?` (both or neither) — **signed by the joining identity**. With an invite: admitted per §6.6, in any admission mode. Without: a join request, pending until `mod.approve` (approval mode) or immediate (open mode) | — |
-| `member.revoke` | `target` (must hold no role), `reason_code`, `sweep: none \| hide \| prune` (default none), `branch: bool` (default false) — §6.2. No `cut`: the revocation's own causal past is the cut (§9.4) | `note?` |
+| `member.revoke` | `target` (must hold no role), `reason_code`, `sweep: none \| hide \| prune` (default none; `prune` needs an admin), `branch: bool` (default false) — §6.2. No `cut`: the revocation's own causal past is the cut (§9.4) | `note?` |
 | `member.leave` | `delete_content: bool`, `cut: [{signer, seq}]` (each of the member's devices and its last counted `seq`) — signed by the leaving member | — |
 
 **Content**
@@ -733,7 +737,7 @@ One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), 
 | `mod.move` | `post`, `to_topic` | `note?` |
 | `mod.hide` | `target`, `hidden: bool` | `note?` |
 | `mod.approve` | `target`: a join request, a probation post/comment, or a member's identity ID (graduates them now) — no `reason_code` | `note?` |
-| `mod.prune` | `target` — peers drop body, keep envelope (§9.5) | `note?` |
+| `mod.prune` | `target` — **admins only**; peers drop body, keep envelope (§9.5) | `note?` |
 
 
 ### 13.4 Knobs
@@ -933,7 +937,7 @@ Primary defense against an attacker "leaving something behind":
 **Storage:** parameterized SQL only; SQLite defensive mode, extension loading disabled, untrusted schema. **Never open a database file received from anyone** — sneakernet imports are journal files through the same pipeline.
 
 ### 15.4 Limiting rogue members
-- Roles cap the damage: hostile members can spam (moderation handles it); hostile mods' actions are public and reversible (except prune); admins remove them.
+- Roles cap the damage: hostile members can spam (moderation handles it); hostile mods' actions are public and reversible (mods can only hide); admins remove them.
 - Scoped certs: sync-only seed keys, no mod powers on web keys, short-lived web certs.
 - Equivocation (conflicting sequence numbers) and bad bodies are provable and auto-flagged (§9.2, §9.7).
 - Peer scoring and local node-key blocklists.
