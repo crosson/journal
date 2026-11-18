@@ -1,10 +1,14 @@
-//! Reading and checking the facts of genesis, knob, and topic entries (SPEC §13.3).
+//! Reading and checking the facts of every journal entry type (SPEC §13.3).
 
 use crate::cbor::Value;
 use crate::envelope::Envelope;
 use crate::error::JournalError;
 use crate::fields::{field, get_id, get_id_list, get_text, id_value, optional_bool, optional_text};
 use crate::id::Id;
+use crate::journal::content_facts::{
+    one_id_value, read_comment_post, read_delete_target, read_edit_target, read_post_topic,
+    read_star, star_value,
+};
 use crate::journal::genesis::{
     Parent, PostRights, check_genesis, id_list, parent_value, read_parent,
 };
@@ -18,9 +22,10 @@ use crate::journal::member_facts::{
 use crate::journal::reason::{ReasonCode, Sweep};
 use crate::keys::PublicKey;
 use crate::registry::{
-    INVITE_CREATE, INVITE_REVOKE, JOURNAL_GENESIS, JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE,
-    MEMBER_REVOKE, MOD_APPROVE, TOPIC_CREATE, TOPIC_UPDATE, genesis_key, journal_knobs_key,
-    topic_create_key, topic_update_key,
+    COMMENT_CREATE, CONTENT_DELETE, CONTENT_EDIT, INVITE_CREATE, INVITE_REVOKE, JOURNAL_GENESIS,
+    JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE, POST_CREATE, STAR_SET,
+    TOPIC_CREATE, TOPIC_UPDATE, comment_create_key, content_delete_key, content_edit_key,
+    genesis_key, journal_knobs_key, post_create_key, topic_create_key, topic_update_key,
 };
 
 /// The facts of one journal entry. More types come in later steps.
@@ -67,6 +72,23 @@ pub enum JournalFacts {
         delete_content: bool,
         cut: Vec<LeaveCut>,
     },
+    PostCreate {
+        topic: Id,
+    },
+    CommentCreate {
+        post: Id,
+    },
+    /// Always targets the original post or comment.
+    ContentEdit {
+        target: Id,
+    },
+    StarSet {
+        post: Id,
+        on: bool,
+    },
+    ContentDelete {
+        target: Id,
+    },
 }
 
 impl JournalFacts {
@@ -82,6 +104,11 @@ impl JournalFacts {
             JournalFacts::InviteRevoke { .. } => INVITE_REVOKE,
             JournalFacts::MemberRevoke { .. } => MEMBER_REVOKE,
             JournalFacts::MemberLeave { .. } => MEMBER_LEAVE,
+            JournalFacts::PostCreate { .. } => POST_CREATE,
+            JournalFacts::CommentCreate { .. } => COMMENT_CREATE,
+            JournalFacts::ContentEdit { .. } => CONTENT_EDIT,
+            JournalFacts::StarSet { .. } => STAR_SET,
+            JournalFacts::ContentDelete { .. } => CONTENT_DELETE,
         }
     }
 
@@ -145,6 +172,13 @@ impl JournalFacts {
                 delete_content,
                 cut,
             } => member_leave_value(*delete_content, cut),
+            JournalFacts::PostCreate { topic } => one_id_value(post_create_key::TOPIC, topic),
+            JournalFacts::CommentCreate { post } => one_id_value(comment_create_key::POST, post),
+            JournalFacts::ContentEdit { target } => one_id_value(content_edit_key::TARGET, target),
+            JournalFacts::StarSet { post, on } => star_value(post, *on),
+            JournalFacts::ContentDelete { target } => {
+                one_id_value(content_delete_key::TARGET, target)
+            }
         }
     }
 }
@@ -203,6 +237,22 @@ pub fn read_journal_facts(envelope: &Envelope) -> Result<JournalFacts, JournalEr
                 cut,
             }
         }
+        POST_CREATE => JournalFacts::PostCreate {
+            topic: read_post_topic(facts)?,
+        },
+        COMMENT_CREATE => JournalFacts::CommentCreate {
+            post: read_comment_post(facts)?,
+        },
+        CONTENT_EDIT => JournalFacts::ContentEdit {
+            target: read_edit_target(facts)?,
+        },
+        STAR_SET => {
+            let (post, on) = read_star(facts)?;
+            JournalFacts::StarSet { post, on }
+        }
+        CONTENT_DELETE => JournalFacts::ContentDelete {
+            target: read_delete_target(facts)?,
+        },
         _ => return Err(JournalError::NotAJournalType),
     };
     check_body_presence(&read, envelope.body_hash.is_some())?;
@@ -226,11 +276,15 @@ fn read_genesis(facts: &Value) -> Result<JournalFacts, JournalError> {
     })
 }
 
-/// Genesis and topic.create always have words. Knob and topic updates may
-/// change only words, only facts, or both, but must change something.
+/// Genesis, topics, posts, comments, and edits always have words. Knob and
+/// topic updates may change only words, only facts, or both, but must change something.
 fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), JournalError> {
     let changes_facts = match read {
-        JournalFacts::Genesis { .. } | JournalFacts::TopicCreate { .. } => {
+        JournalFacts::Genesis { .. }
+        | JournalFacts::TopicCreate { .. }
+        | JournalFacts::PostCreate { .. }
+        | JournalFacts::CommentCreate { .. }
+        | JournalFacts::ContentEdit { .. } => {
             return match has_body {
                 true => Ok(()),
                 false => Err(JournalError::BodyRequired),
@@ -238,7 +292,9 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
         }
         JournalFacts::InviteCreate { .. }
         | JournalFacts::MemberAdmit { .. }
-        | JournalFacts::MemberLeave { .. } => {
+        | JournalFacts::MemberLeave { .. }
+        | JournalFacts::StarSet { .. }
+        | JournalFacts::ContentDelete { .. } => {
             return match has_body {
                 true => Err(JournalError::BodyNotAllowed),
                 false => Ok(()),

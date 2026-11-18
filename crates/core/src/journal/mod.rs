@@ -1,6 +1,8 @@
 //! Journal entries: genesis, knobs, topics, and more in later steps (SPEC §5, §6, §13.3).
 
 mod build;
+mod content_facts;
+mod content_rules;
 mod facts;
 mod genesis;
 mod knobs;

@@ -36,6 +36,11 @@ pub const MOD_APPROVE: &str = "mod.approve";
 pub const INVITE_REVOKE: &str = "invite.revoke";
 pub const MEMBER_REVOKE: &str = "member.revoke";
 pub const MEMBER_LEAVE: &str = "member.leave";
+pub const POST_CREATE: &str = "post.create";
+pub const COMMENT_CREATE: &str = "comment.create";
+pub const CONTENT_EDIT: &str = "content.edit";
+pub const STAR_SET: &str = "star.set";
+pub const CONTENT_DELETE: &str = "content.delete";
 
 /// Highest journal feature level this code knows (SPEC §13.4, §13.5).
 pub const PROTOCOL_LEVEL: u16 = 1;
@@ -168,6 +173,27 @@ pub mod member_leave_key {
 pub mod leave_cut_key {
     pub const SIGNER: u64 = 0;
     pub const SEQ: u64 = 1;
+}
+
+pub mod post_create_key {
+    pub const TOPIC: u64 = 0;
+}
+
+pub mod comment_create_key {
+    pub const POST: u64 = 0;
+}
+
+pub mod content_edit_key {
+    pub const TARGET: u64 = 0;
+}
+
+pub mod star_set_key {
+    pub const POST: u64 = 0;
+    pub const ON: u64 = 1;
+}
+
+pub mod content_delete_key {
+    pub const TARGET: u64 = 0;
 }
 
 pub mod mod_approve_key {

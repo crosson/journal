@@ -65,7 +65,7 @@ impl Journal {
         let mut journal = Journal {
             entries: Vec::new(),
         };
-        let genesis = journal.make(ALICE, &facts, None, &[]);
+        let genesis = journal.make(ALICE, &facts, None, &[], "words");
         journal.entries.push(genesis);
         journal
     }
@@ -76,7 +76,18 @@ impl Journal {
 
     /// Add an entry with these parents. Returns its ID.
     pub fn add(&mut self, who: Person, facts: &JournalFacts, parents: &[Id]) -> Id {
-        let entry = self.make(who, facts, Some(self.id()), parents);
+        self.add_with_words(who, facts, parents, "words")
+    }
+
+    /// Like `add`, with this text as the body's words (if the type has a body).
+    pub fn add_with_words(
+        &mut self,
+        who: Person,
+        facts: &JournalFacts,
+        parents: &[Id],
+        words: &str,
+    ) -> Id {
+        let entry = self.make(who, facts, Some(self.id()), parents, words);
         let id = entry.id;
         self.entries.push(entry);
         id
@@ -98,6 +109,7 @@ impl Journal {
         facts: &JournalFacts,
         log: Option<Id>,
         parents: &[Id],
+        words: &str,
     ) -> SignedEnvelope {
         let key = who.key();
         let mine: Vec<&SignedEnvelope> = self
@@ -108,7 +120,7 @@ impl Journal {
         let prev = mine.last().map(|e| e.id);
         let body = Body {
             nonce: [9; 16],
-            content: Value::Map(vec![(Value::Uint(0), Value::Text("words".to_string()))]),
+            content: Value::Map(vec![(Value::Uint(0), Value::Text(words.to_string()))]),
         };
         let has_body = needs_body(facts);
         let envelope = Envelope {
@@ -137,7 +149,11 @@ impl Journal {
 
 fn needs_body(facts: &JournalFacts) -> bool {
     match facts {
-        JournalFacts::Genesis { .. } | JournalFacts::TopicCreate { .. } => true,
+        JournalFacts::Genesis { .. }
+        | JournalFacts::TopicCreate { .. }
+        | JournalFacts::PostCreate { .. }
+        | JournalFacts::CommentCreate { .. }
+        | JournalFacts::ContentEdit { .. } => true,
         JournalFacts::Knobs(changes) => changes.is_empty(),
         JournalFacts::TopicUpdate {
             post_rights,
@@ -149,7 +165,9 @@ fn needs_body(facts: &JournalFacts) -> bool {
         | JournalFacts::ModApprove { .. }
         | JournalFacts::InviteRevoke { .. }
         | JournalFacts::MemberRevoke { .. }
-        | JournalFacts::MemberLeave { .. } => false,
+        | JournalFacts::MemberLeave { .. }
+        | JournalFacts::StarSet { .. }
+        | JournalFacts::ContentDelete { .. } => false,
     }
 }
 
@@ -260,4 +278,31 @@ pub fn leave() -> JournalFacts {
 
 pub fn revoke_invite(invite: Id, reason: Option<ReasonCode>) -> JournalFacts {
     JournalFacts::InviteRevoke { invite, reason }
+}
+
+pub fn new_post(topic: Id) -> JournalFacts {
+    JournalFacts::PostCreate { topic }
+}
+
+pub fn comment(post: Id) -> JournalFacts {
+    JournalFacts::CommentCreate { post }
+}
+
+pub fn edit(target: Id) -> JournalFacts {
+    JournalFacts::ContentEdit { target }
+}
+
+pub fn star(post: Id, on: bool) -> JournalFacts {
+    JournalFacts::StarSet { post, on }
+}
+
+pub fn delete(target: Id) -> JournalFacts {
+    JournalFacts::ContentDelete { target }
+}
+
+pub fn leave_and_delete() -> JournalFacts {
+    JournalFacts::MemberLeave {
+        delete_content: true,
+        cut: Vec::new(),
+    }
 }

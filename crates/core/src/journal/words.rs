@@ -40,7 +40,13 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
         // These have no body; `read_journal_facts` refuses one.
         JournalFacts::InviteCreate { .. }
         | JournalFacts::MemberAdmit { .. }
-        | JournalFacts::MemberLeave { .. } => Ok(false),
+        | JournalFacts::MemberLeave { .. }
+        | JournalFacts::StarSet { .. }
+        | JournalFacts::ContentDelete { .. } => Ok(false),
+        // Post, comment, and edit words are checked from Step 3.3b on.
+        JournalFacts::PostCreate { .. }
+        | JournalFacts::CommentCreate { .. }
+        | JournalFacts::ContentEdit { .. } => Ok(false),
         JournalFacts::ModApprove { .. }
         | JournalFacts::InviteRevoke { .. }
         | JournalFacts::MemberRevoke { .. } => {

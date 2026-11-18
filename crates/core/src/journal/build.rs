@@ -4,6 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::JournalError;
 use crate::id::Id;
+use crate::journal::content_rules::{
+    check_comment, check_delete, check_edit, check_post, check_star,
+};
 use crate::journal::facts::{JournalFacts, read_journal_facts};
 use crate::journal::knobs::{Admission, KnobChanges, Visibility};
 use crate::journal::member_rules::{
@@ -167,6 +170,7 @@ fn check_entry(
     facts: &JournalFacts,
 ) -> Result<(), JournalError> {
     let author = entry.envelope.author.ok_or(JournalError::NotAdmin)?;
+    let body_len = entry.envelope.body_len;
     match facts {
         JournalFacts::Genesis { .. } => Err(JournalError::GenesisNotFirst),
         JournalFacts::Knobs(changes) => {
@@ -193,6 +197,17 @@ fn check_entry(
         }
         JournalFacts::MemberRevoke { target, .. } => check_member_revoke(settings, &author, target),
         JournalFacts::MemberLeave { .. } => check_leave(settings, &author),
+        JournalFacts::PostCreate { topic } => check_post(settings, &author, topic, body_len),
+        JournalFacts::CommentCreate { post } => {
+            check_comment(state, settings, past, &author, post, body_len)
+        }
+        JournalFacts::ContentEdit { target } => {
+            check_edit(state, settings, past, &author, target, body_len)
+        }
+        JournalFacts::StarSet { post, .. } => check_star(state, settings, past, &author, post),
+        JournalFacts::ContentDelete { target } => {
+            check_delete(state, settings, past, &author, target)
+        }
     }
 }
 

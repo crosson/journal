@@ -592,3 +592,54 @@ fn member_leave_rules() {
         Err(JournalError::BodyNotAllowed)
     );
 }
+
+#[test]
+fn content_facts_round_trip() {
+    let id = Id::hash_of(b"something");
+    let with_words = [
+        ("post.create", JournalFacts::PostCreate { topic: id }),
+        ("comment.create", JournalFacts::CommentCreate { post: id }),
+        ("content.edit", JournalFacts::ContentEdit { target: id }),
+    ];
+    for (name, facts) in with_words {
+        assert_round_trip(later_envelope(name, facts.to_value(), true), &facts);
+        assert_eq!(
+            read(&later_envelope(name, facts.to_value(), false)),
+            Err(JournalError::BodyRequired),
+            "{name}"
+        );
+    }
+    let no_words = [
+        ("star.set", JournalFacts::StarSet { post: id, on: true }),
+        (
+            "star.set",
+            JournalFacts::StarSet {
+                post: id,
+                on: false,
+            },
+        ),
+        ("content.delete", JournalFacts::ContentDelete { target: id }),
+    ];
+    for (name, facts) in no_words {
+        assert_round_trip(later_envelope(name, facts.to_value(), false), &facts);
+        assert_eq!(
+            read(&later_envelope(name, facts.to_value(), true)),
+            Err(JournalError::BodyNotAllowed),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn star_needs_on() {
+    let facts = JournalFacts::StarSet {
+        post: Id::hash_of(b"post"),
+        on: true,
+    }
+    .to_value();
+    let without_on = with_key(&facts, 1, None);
+    assert_eq!(
+        read(&later_envelope("star.set", without_on, false)),
+        Err(JournalError::Entry(EntryError::MissingField(1)))
+    );
+}
