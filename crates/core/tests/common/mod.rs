@@ -44,7 +44,7 @@ pub fn lookup<'a>(values: &'a [(String, String)], name: &str) -> &'a str {
 }
 
 pub fn test_key() -> SecretKey {
-    SecretKey::from_seed(&[7u8; 32])
+    SecretKey::from_bytes(&[7u8; 32])
 }
 
 pub fn test_body(text: &str) -> Body {

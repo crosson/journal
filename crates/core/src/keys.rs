@@ -20,8 +20,8 @@ pub struct SecretKey(SigningKey);
 
 impl SecretKey {
     /// Make a key from 32 secret bytes. The caller supplies the randomness.
-    pub fn from_seed(seed: &[u8; 32]) -> SecretKey {
-        SecretKey(SigningKey::from_bytes(seed))
+    pub fn from_bytes(bytes: &[u8; 32]) -> SecretKey {
+        SecretKey(SigningKey::from_bytes(bytes))
     }
 
     pub fn public_key(&self) -> PublicKey {
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn rfc8032_test_1() {
         let seed: [u8; 32] = crypto_vector("ed25519_secret").try_into().unwrap();
-        let key = SecretKey::from_seed(&seed);
+        let key = SecretKey::from_bytes(&seed);
         let sig = key.0.sign(b"").to_bytes();
         assert_eq!(sig.to_vec(), crypto_vector("ed25519_sig"));
         let public = key.public_key();
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn sign_and_verify_entry_id() {
-        let key = SecretKey::from_seed(&[1u8; 32]);
+        let key = SecretKey::from_bytes(&[1u8; 32]);
         let id = Id::hash_of(b"entry");
         let sig = key.sign_entry_id(&id);
         assert_eq!(key.public_key().verify_entry_id(&id, &sig), Ok(()));
@@ -133,7 +133,7 @@ mod tests {
     /// A signature over the bare Id, with no label, must not pass.
     #[test]
     fn unlabeled_signature_is_refused() {
-        let key = SecretKey::from_seed(&[1u8; 32]);
+        let key = SecretKey::from_bytes(&[1u8; 32]);
         let id = Id::hash_of(b"entry");
         let bare = Signature(key.0.sign(&id.to_bytes()).to_bytes());
         assert_eq!(
@@ -145,7 +145,7 @@ mod tests {
     /// A signature made under some other label must not pass as an entry signature.
     #[test]
     fn other_label_signature_is_refused() {
-        let key = SecretKey::from_seed(&[1u8; 32]);
+        let key = SecretKey::from_bytes(&[1u8; 32]);
         let id = Id::hash_of(b"entry");
         for label in [
             &b"jrnl challenge v1"[..],

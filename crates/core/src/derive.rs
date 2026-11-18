@@ -13,7 +13,7 @@ pub fn root_key(seed: &Seed, identity: u32, root: u32) -> SecretKey {
     input.extend_from_slice(seed.as_bytes());
     input.extend_from_slice(&identity.to_be_bytes());
     input.extend_from_slice(&root.to_be_bytes());
-    SecretKey::from_seed(&blake3::derive_key(CONTEXT_ROOT_KEY, &input))
+    SecretKey::from_bytes(&blake3::derive_key(CONTEXT_ROOT_KEY, &input))
 }
 
 /// The pre-rotation commitment to a future root key. A rotation reveals the key,

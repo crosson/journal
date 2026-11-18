@@ -62,7 +62,7 @@ fn signature_from_another_key_is_caught() {
     let key = test_key();
     let body = test_body("x");
     let signed = sign_envelope(test_envelope(&key, &body), &key).unwrap();
-    let other = SecretKey::from_seed(&[9u8; 32]);
+    let other = SecretKey::from_bytes(&[9u8; 32]);
     let mut wire = signed.envelope_bytes().to_vec();
     wire.extend_from_slice(other.sign_entry_id(&signed.id).as_bytes());
     assert_eq!(open_envelope(&wire), Err(EntryError::BadSignature));
@@ -73,7 +73,7 @@ fn signing_with_wrong_key_is_refused() {
     let key = test_key();
     let body = test_body("x");
     let envelope = test_envelope(&key, &body);
-    let other = SecretKey::from_seed(&[9u8; 32]);
+    let other = SecretKey::from_bytes(&[9u8; 32]);
     assert_eq!(
         sign_envelope(envelope, &other),
         Err(EntryError::SignerMismatch)

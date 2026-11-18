@@ -21,12 +21,12 @@ fn blake3_known_answers() {
 }
 
 #[test]
-fn ed25519_public_key_from_seed() {
+fn ed25519_public_key_from_secret() {
     let values = named_values(CRYPTO);
     let seed: [u8; 32] = from_hex(lookup(&values, "ed25519_secret"))
         .try_into()
         .unwrap();
-    let public = SecretKey::from_seed(&seed).public_key();
+    let public = SecretKey::from_bytes(&seed).public_key();
     assert_eq!(to_hex(public.as_bytes()), lookup(&values, "ed25519_public"));
 }
 
@@ -35,7 +35,7 @@ fn ed25519_public_key_from_seed() {
 fn entry_vectors_match() {
     let values = named_values(ENTRIES);
     let seed: [u8; 32] = from_hex(lookup(&values, "seed")).try_into().unwrap();
-    let key = SecretKey::from_seed(&seed);
+    let key = SecretKey::from_bytes(&seed);
     let mut prev = None;
     for n in 1..=2 {
         let name = |field: &str| format!("entry{n}.{field}");
@@ -70,7 +70,7 @@ fn entry_vectors_match() {
 #[ignore]
 fn print_entry_vectors() {
     let seed = [7u8; 32];
-    let key = SecretKey::from_seed(&seed);
+    let key = SecretKey::from_bytes(&seed);
     println!("seed = {}", to_hex(&seed));
     let mut prev = None;
     for (n, text) in [(1, "Hello, journal!"), (2, "Second entry.")] {
@@ -132,7 +132,7 @@ fn star_envelope(key: &SecretKey, post: Id) -> SignedEnvelope {
 fn first_entry_vectors_match() {
     let values = named_values(FIRST_ENTRIES);
     let seed: [u8; 32] = from_hex(lookup(&values, "seed")).try_into().unwrap();
-    let key = SecretKey::from_seed(&seed);
+    let key = SecretKey::from_bytes(&seed);
     for (name, body, signed) in first_entry_envelopes(&key) {
         let field = |f: &str| format!("{name}.{f}");
         let body_bytes = body.encode().unwrap();
@@ -157,7 +157,7 @@ fn first_entry_vectors_match() {
 fn star_vector_matches() {
     let values = named_values(FIRST_ENTRIES);
     let seed: [u8; 32] = from_hex(lookup(&values, "seed")).try_into().unwrap();
-    let key = SecretKey::from_seed(&seed);
+    let key = SecretKey::from_bytes(&seed);
     let star = star_envelope(&key, Id::hash_of(b"a post"));
     assert_eq!(
         to_hex(star.envelope_bytes()),
@@ -175,7 +175,7 @@ fn star_vector_matches() {
 #[ignore]
 fn print_first_entry_vectors() {
     let seed = [7u8; 32];
-    let key = SecretKey::from_seed(&seed);
+    let key = SecretKey::from_bytes(&seed);
     println!("seed = {}", to_hex(&seed));
     for (name, body, signed) in first_entry_envelopes(&key) {
         println!("{name}.body = {}", to_hex(&body.encode().unwrap()));
