@@ -12,3 +12,15 @@ pub const MAX_CBOR_DEPTH: usize = 16;
 
 /// Longest entry type name, like "post.create".
 pub const MAX_TYPE_LEN: usize = 64;
+
+/// Most admins one journal may have (SPEC §13.8).
+pub const MAX_ADMINS: usize = 16;
+
+/// Largest `post_max_bytes` knob (SPEC §13.4).
+pub const MAX_POST_BYTES: u32 = 64 * 1024;
+
+/// Largest `invite_quota` knob (SPEC §13.4).
+pub const MAX_INVITE_QUOTA: u16 = 255;
+
+/// Largest `probation_posts` knob (SPEC §13.4).
+pub const MAX_PROBATION_POSTS: u16 = 50;

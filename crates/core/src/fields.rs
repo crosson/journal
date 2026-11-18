@@ -98,3 +98,28 @@ pub fn optional_id_value(id: &Option<Id>) -> Value {
         None => Value::Null,
     }
 }
+
+/// A field that may be left out.
+pub fn optional_uint(map: &Value, key: u64) -> Result<Option<u64>, EntryError> {
+    match map.map_get(key) {
+        None => Ok(None),
+        Some(Value::Uint(n)) => Ok(Some(*n)),
+        Some(_) => Err(EntryError::WrongType(key)),
+    }
+}
+
+pub fn optional_text(map: &Value, key: u64) -> Result<Option<&str>, EntryError> {
+    match map.map_get(key) {
+        None => Ok(None),
+        Some(Value::Text(text)) => Ok(Some(text)),
+        Some(_) => Err(EntryError::WrongType(key)),
+    }
+}
+
+pub fn optional_bool(map: &Value, key: u64) -> Result<Option<bool>, EntryError> {
+    match map.map_get(key) {
+        None => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(EntryError::WrongType(key)),
+    }
+}

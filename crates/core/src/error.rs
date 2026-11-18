@@ -220,3 +220,64 @@ impl From<CborError> for EntryError {
         EntryError::Cbor(inner)
     }
 }
+
+/// Why a journal entry is not valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JournalError {
+    Entry(EntryError),
+    NotAJournalType,
+    UnknownTypeVersion,
+    BodyRequired,
+    BodyNotAllowed,
+    GenesisNotFirst,
+    NoAdmins,
+    TooManyAdmins,
+    RepeatedAdmin,
+    FounderNotAdmin,
+    BadSplit,
+    UnknownParentKind,
+    UnknownVisibility,
+    UnknownAdmission,
+    UnknownPostRights,
+    KnobOutOfRange(u64),
+    OpenWhilePrivate,
+    VisibilityIsFixed,
+    NothingChanged,
+    NeedsNewerProtocol,
+}
+
+impl fmt::Display for JournalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            JournalError::Entry(inner) => return write!(f, "{inner}"),
+            JournalError::KnobOutOfRange(key) => return write!(f, "knob {key} is out of range"),
+            JournalError::NotAJournalType => "not a journal entry type",
+            JournalError::UnknownTypeVersion => "unknown journal entry version",
+            JournalError::BodyRequired => "this entry needs a body",
+            JournalError::BodyNotAllowed => "this entry must not have a body",
+            JournalError::GenesisNotFirst => "genesis must be the first entry",
+            JournalError::NoAdmins => "a journal needs at least one admin",
+            JournalError::TooManyAdmins => "too many admins",
+            JournalError::RepeatedAdmin => "an admin is listed twice",
+            JournalError::FounderNotAdmin => "the founder must be an admin",
+            JournalError::BadSplit => "split must be a list with no repeats",
+            JournalError::UnknownParentKind => "parent kind must be fork or successor",
+            JournalError::UnknownVisibility => "unknown visibility",
+            JournalError::UnknownAdmission => "unknown admission mode",
+            JournalError::UnknownPostRights => "unknown post rights",
+            JournalError::OpenWhilePrivate => "a private journal can't be open",
+            JournalError::VisibilityIsFixed => "visibility can only be set in genesis",
+            JournalError::NothingChanged => "this entry changes nothing",
+            JournalError::NeedsNewerProtocol => "this journal needs a newer version",
+        };
+        f.write_str(text)
+    }
+}
+
+impl std::error::Error for JournalError {}
+
+impl From<EntryError> for JournalError {
+    fn from(inner: EntryError) -> Self {
+        JournalError::Entry(inner)
+    }
+}

@@ -21,6 +21,12 @@ pub const LABEL_NEXT_ROOT: &[u8] = b"jrnl next root v1";
 
 /// The entry that starts a journal. Its hash is the journal ID.
 pub const JOURNAL_GENESIS: &str = "journal.genesis";
+pub const JOURNAL_KNOBS: &str = "journal.knobs";
+pub const TOPIC_CREATE: &str = "topic.create";
+pub const TOPIC_UPDATE: &str = "topic.update";
+
+/// Highest journal feature level this code knows (SPEC §13.4, §13.5).
+pub const PROTOCOL_LEVEL: u16 = 1;
 
 /// The entry that starts an identity. Its hash is the identity ID.
 pub const ID_INCEPTION: &str = "id.inception";
@@ -78,6 +84,45 @@ pub mod device_cert_key {
 pub mod device_revoke_key {
     pub const CERT: u64 = 0;
     pub const CUT: u64 = 1;
+}
+
+// Fact keys for journal entry types (SPEC §13.3, §13.4).
+
+pub mod genesis_key {
+    pub const ADMINS: u64 = 0;
+    pub const KNOBS: u64 = 1;
+    pub const PARENT: u64 = 2;
+}
+
+pub mod parent_key {
+    pub const JOURNAL: u64 = 0;
+    pub const SPLIT: u64 = 1;
+    pub const KIND: u64 = 2;
+}
+
+pub mod knob_key {
+    pub const PROTOCOL: u64 = 0;
+    pub const VISIBILITY: u64 = 1;
+    pub const ADMISSION: u64 = 2;
+    pub const INVITE_QUOTA: u64 = 3;
+    pub const PROBATION_POSTS: u64 = 4;
+    pub const PROBATION_APPROVAL: u64 = 5;
+    pub const POST_MAX_BYTES: u64 = 6;
+    pub const ARCHIVE_WARN_BYTES: u64 = 7;
+}
+
+pub mod journal_knobs_key {
+    pub const KNOBS: u64 = 0;
+}
+
+pub mod topic_create_key {
+    pub const POST_RIGHTS: u64 = 0;
+}
+
+pub mod topic_update_key {
+    pub const TOPIC: u64 = 0;
+    pub const POST_RIGHTS: u64 = 1;
+    pub const ARCHIVED: u64 = 2;
 }
 
 pub mod body_key {

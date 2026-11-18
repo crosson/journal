@@ -1,0 +1,406 @@
+// Test helpers may panic; that is how a test fails.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::{test_body, test_envelope, test_key};
+use journal_core::cbor::Value;
+use journal_core::journal::{
+    Admission, JournalFacts, KnobChanges, Knobs, Parent, ParentKind, PostRights, Visibility,
+    read_journal_facts,
+};
+use journal_core::registry::{genesis_key, journal_knobs_key, knob_key, parent_key};
+use journal_core::{EntryError, Envelope, Id, JournalError, open_envelope, sign_envelope};
+
+fn founder() -> Id {
+    Id::hash_of(b"founder")
+}
+
+fn knobs() -> Knobs {
+    Knobs {
+        protocol: 1,
+        visibility: Visibility::Public,
+        admission: Admission::Invite,
+        invite_quota: 5,
+        probation_posts: 3,
+        probation_approval: true,
+        post_max_bytes: 32 * 1024,
+        archive_warn_bytes: 256 * 1024 * 1024,
+    }
+}
+
+fn genesis(admins: Vec<Id>, knobs: Knobs) -> JournalFacts {
+    JournalFacts::Genesis {
+        admins,
+        knobs,
+        parent: None,
+    }
+}
+
+/// A first entry with these facts and a body.
+fn genesis_envelope(facts: Value) -> Envelope {
+    let mut envelope = test_envelope(&test_key(), &test_body("name and description"));
+    envelope.entry_type = "journal.genesis".to_string();
+    envelope.log = None;
+    envelope.author = Some(founder());
+    envelope.facts = facts;
+    envelope
+}
+
+/// A later entry in a journal, with or without a body.
+fn later_envelope(entry_type: &str, facts: Value, has_body: bool) -> Envelope {
+    let mut envelope = test_envelope(&test_key(), &test_body("words"));
+    envelope.entry_type = entry_type.to_string();
+    envelope.author = Some(founder());
+    envelope.seq = 1;
+    envelope.prev = Some(Id::hash_of(b"previous"));
+    envelope.parents = vec![Id::hash_of(b"previous")];
+    envelope.facts = facts;
+    if !has_body {
+        envelope.body_hash = None;
+        envelope.body_len = 0;
+    }
+    envelope
+}
+
+fn read(envelope: &Envelope) -> Result<JournalFacts, JournalError> {
+    read_journal_facts(envelope)
+}
+
+/// Facts survive signing, the wire, and reading back.
+fn assert_round_trip(envelope: Envelope, facts: &JournalFacts) {
+    let signed = sign_envelope(envelope, &test_key()).unwrap();
+    let opened = open_envelope(&signed.to_bytes()).unwrap();
+    assert_eq!(read(&opened.envelope).unwrap(), *facts);
+}
+
+/// Change one key inside a map, adding it if missing. `None` removes it.
+fn with_key(map: &Value, key: u64, value: Option<Value>) -> Value {
+    let Value::Map(pairs) = map else {
+        panic!("not a map")
+    };
+    let mut pairs: Vec<_> = pairs
+        .iter()
+        .filter(|(k, _)| *k != Value::Uint(key))
+        .cloned()
+        .collect();
+    if let Some(value) = value {
+        pairs.push((Value::Uint(key), value));
+    }
+    Value::Map(pairs)
+}
+
+/// Genesis facts with one knob changed.
+fn genesis_with_knob(knob: u64, value: Option<Value>) -> Envelope {
+    let facts = genesis(vec![founder()], knobs()).to_value();
+    let knobs = with_key(facts.map_get(genesis_key::KNOBS).unwrap(), knob, value);
+    genesis_envelope(with_key(&facts, genesis_key::KNOBS, Some(knobs)))
+}
+
+fn knob_update(changes: Value, has_body: bool) -> Envelope {
+    let facts = Value::Map(vec![(Value::Uint(journal_knobs_key::KNOBS), changes)]);
+    later_envelope("journal.knobs", facts, has_body)
+}
+
+#[test]
+fn genesis_round_trips() {
+    let facts = genesis(vec![Id::hash_of(b"co-admin"), founder()], knobs());
+    assert_round_trip(genesis_envelope(facts.to_value()), &facts);
+}
+
+#[test]
+fn fork_genesis_round_trips() {
+    let facts = JournalFacts::Genesis {
+        admins: vec![founder()],
+        knobs: knobs(),
+        parent: Some(Parent {
+            journal: Id::hash_of(b"parent journal"),
+            split: vec![Id::hash_of(b"head 1"), Id::hash_of(b"head 2")],
+            kind: ParentKind::Fork,
+        }),
+    };
+    assert_round_trip(genesis_envelope(facts.to_value()), &facts);
+}
+
+#[test]
+fn genesis_must_list_every_knob() {
+    let all = [
+        knob_key::PROTOCOL,
+        knob_key::VISIBILITY,
+        knob_key::ADMISSION,
+        knob_key::INVITE_QUOTA,
+        knob_key::PROBATION_POSTS,
+        knob_key::PROBATION_APPROVAL,
+        knob_key::POST_MAX_BYTES,
+        knob_key::ARCHIVE_WARN_BYTES,
+    ];
+    for knob in all {
+        let envelope = genesis_with_knob(knob, None);
+        assert_eq!(
+            read(&envelope),
+            Err(JournalError::Entry(EntryError::MissingField(knob))),
+            "knob {knob}"
+        );
+    }
+}
+
+#[test]
+fn genesis_must_be_first() {
+    let mut envelope = genesis_envelope(genesis(vec![founder()], knobs()).to_value());
+    envelope.parents = vec![Id::hash_of(b"something earlier")];
+    assert_eq!(read(&envelope), Err(JournalError::GenesisNotFirst));
+
+    let mut envelope = genesis_envelope(genesis(vec![founder()], knobs()).to_value());
+    envelope.seq = 1;
+    envelope.prev = Some(Id::hash_of(b"something earlier"));
+    assert_eq!(read(&envelope), Err(JournalError::GenesisNotFirst));
+}
+
+#[test]
+fn genesis_admin_list_rules() {
+    let other = Id::hash_of(b"someone else");
+    let cases = [
+        (vec![], JournalError::NoAdmins),
+        (vec![other], JournalError::FounderNotAdmin),
+        (vec![founder(), founder()], JournalError::RepeatedAdmin),
+    ];
+    for (admins, error) in cases {
+        let envelope = genesis_envelope(genesis(admins, knobs()).to_value());
+        assert_eq!(read(&envelope), Err(error));
+    }
+}
+
+#[test]
+fn genesis_allows_sixteen_admins_not_seventeen() {
+    let mut admins: Vec<Id> = (0u8..15).map(|n| Id::hash_of(&[n])).collect();
+    admins.push(founder());
+    let envelope = genesis_envelope(genesis(admins.clone(), knobs()).to_value());
+    assert!(read(&envelope).is_ok());
+
+    admins.push(Id::hash_of(b"one too many"));
+    let envelope = genesis_envelope(genesis(admins, knobs()).to_value());
+    assert_eq!(read(&envelope), Err(JournalError::TooManyAdmins));
+}
+
+#[test]
+fn genesis_needs_a_body() {
+    let mut envelope = genesis_envelope(genesis(vec![founder()], knobs()).to_value());
+    envelope.body_hash = None;
+    envelope.body_len = 0;
+    assert_eq!(read(&envelope), Err(JournalError::BodyRequired));
+}
+
+#[test]
+fn private_journal_cannot_be_open() {
+    let mut private_open = knobs();
+    private_open.visibility = Visibility::Private;
+    private_open.admission = Admission::Open;
+    let envelope = genesis_envelope(genesis(vec![founder()], private_open).to_value());
+    assert_eq!(read(&envelope), Err(JournalError::OpenWhilePrivate));
+
+    let mut private_invite = private_open;
+    private_invite.admission = Admission::Invite;
+    let envelope = genesis_envelope(genesis(vec![founder()], private_invite).to_value());
+    assert!(read(&envelope).is_ok());
+}
+
+#[test]
+fn knob_ranges() {
+    let cases = [
+        (knob_key::INVITE_QUOTA, 255),
+        (knob_key::PROBATION_POSTS, 50),
+        (knob_key::POST_MAX_BYTES, 64 * 1024),
+    ];
+    for (knob, max) in cases {
+        let ok = genesis_with_knob(knob, Some(Value::Uint(max)));
+        assert!(read(&ok).is_ok(), "knob {knob} at its max");
+        let too_big = genesis_with_knob(knob, Some(Value::Uint(max + 1)));
+        assert_eq!(
+            read(&too_big),
+            Err(JournalError::KnobOutOfRange(knob)),
+            "knob {knob} over its max"
+        );
+    }
+    let huge = genesis_with_knob(knob_key::ARCHIVE_WARN_BYTES, Some(Value::Uint(u64::MAX)));
+    assert!(read(&huge).is_ok(), "archive warning has no limit");
+}
+
+#[test]
+fn protocol_level_rules() {
+    let zero = genesis_with_knob(knob_key::PROTOCOL, Some(Value::Uint(0)));
+    assert_eq!(
+        read(&zero),
+        Err(JournalError::KnobOutOfRange(knob_key::PROTOCOL))
+    );
+    let too_new = genesis_with_knob(knob_key::PROTOCOL, Some(Value::Uint(2)));
+    assert_eq!(read(&too_new), Err(JournalError::NeedsNewerProtocol));
+}
+
+#[test]
+fn knob_values_must_have_the_right_kind() {
+    let cases = [
+        (knob_key::ADMISSION, Value::Uint(1), knob_key::ADMISSION),
+        (
+            knob_key::PROBATION_APPROVAL,
+            Value::Uint(1),
+            knob_key::PROBATION_APPROVAL,
+        ),
+        (
+            knob_key::INVITE_QUOTA,
+            Value::Text("5".to_string()),
+            knob_key::INVITE_QUOTA,
+        ),
+    ];
+    for (knob, value, key) in cases {
+        let envelope = genesis_with_knob(knob, Some(value));
+        assert_eq!(
+            read(&envelope),
+            Err(JournalError::Entry(EntryError::WrongType(key)))
+        );
+    }
+    let unknown = genesis_with_knob(knob_key::ADMISSION, Some(Value::Text("closed".into())));
+    assert_eq!(read(&unknown), Err(JournalError::UnknownAdmission));
+    let unknown = genesis_with_knob(knob_key::VISIBILITY, Some(Value::Text("secret".into())));
+    assert_eq!(read(&unknown), Err(JournalError::UnknownVisibility));
+}
+
+#[test]
+fn parent_rules() {
+    let good = JournalFacts::Genesis {
+        admins: vec![founder()],
+        knobs: knobs(),
+        parent: Some(Parent {
+            journal: Id::hash_of(b"parent"),
+            split: vec![Id::hash_of(b"head")],
+            kind: ParentKind::Successor,
+        }),
+    }
+    .to_value();
+    let parent = good.map_get(genesis_key::PARENT).unwrap();
+    let head = Value::Bytes(Id::hash_of(b"head").to_bytes().to_vec());
+    let cases = [
+        (
+            with_key(parent, parent_key::SPLIT, Some(Value::Array(vec![]))),
+            JournalError::BadSplit,
+        ),
+        (
+            with_key(
+                parent,
+                parent_key::SPLIT,
+                Some(Value::Array(vec![head.clone(), head])),
+            ),
+            JournalError::BadSplit,
+        ),
+        (
+            with_key(parent, parent_key::KIND, Some(Value::Text("copy".into()))),
+            JournalError::UnknownParentKind,
+        ),
+    ];
+    for (parent, error) in cases {
+        let facts = with_key(&good, genesis_key::PARENT, Some(parent));
+        assert_eq!(read(&genesis_envelope(facts)), Err(error));
+    }
+}
+
+#[test]
+fn knob_update_round_trips() {
+    let changes = KnobChanges {
+        invite_quota: Some(10),
+        admission: Some(Admission::Approval),
+        ..KnobChanges::default()
+    };
+    let facts = JournalFacts::Knobs(changes);
+    let envelope = later_envelope("journal.knobs", facts.to_value(), false);
+    assert_round_trip(envelope, &facts);
+}
+
+#[test]
+fn knob_update_cannot_touch_visibility() {
+    let changes = Value::Map(vec![(
+        Value::Uint(knob_key::VISIBILITY),
+        Value::Text("private".into()),
+    )]);
+    assert_eq!(
+        read(&knob_update(changes, false)),
+        Err(JournalError::VisibilityIsFixed)
+    );
+}
+
+#[test]
+fn knob_update_must_change_something() {
+    let empty = Value::Map(vec![]);
+    assert_eq!(
+        read(&knob_update(empty.clone(), false)),
+        Err(JournalError::NothingChanged)
+    );
+    let rename_only = knob_update(empty, true);
+    assert_eq!(
+        read(&rename_only),
+        Ok(JournalFacts::Knobs(KnobChanges::default()))
+    );
+}
+
+#[test]
+fn knob_update_checks_ranges() {
+    let changes = Value::Map(vec![(
+        Value::Uint(knob_key::PROBATION_POSTS),
+        Value::Uint(51),
+    )]);
+    assert_eq!(
+        read(&knob_update(changes, false)),
+        Err(JournalError::KnobOutOfRange(knob_key::PROBATION_POSTS))
+    );
+}
+
+#[test]
+fn topic_create_rules() {
+    let facts = JournalFacts::TopicCreate {
+        post_rights: PostRights::Mods,
+    };
+    assert_round_trip(
+        later_envelope("topic.create", facts.to_value(), true),
+        &facts,
+    );
+
+    let no_body = later_envelope("topic.create", facts.to_value(), false);
+    assert_eq!(read(&no_body), Err(JournalError::BodyRequired));
+
+    let bad = Value::Map(vec![(Value::Uint(0), Value::Text("everyone".into()))]);
+    let envelope = later_envelope("topic.create", bad, true);
+    assert_eq!(read(&envelope), Err(JournalError::UnknownPostRights));
+}
+
+#[test]
+fn topic_update_rules() {
+    let topic = Id::hash_of(b"topic");
+    let facts = JournalFacts::TopicUpdate {
+        topic,
+        post_rights: None,
+        archived: Some(true),
+    };
+    assert_round_trip(
+        later_envelope("topic.update", facts.to_value(), false),
+        &facts,
+    );
+
+    let nothing = JournalFacts::TopicUpdate {
+        topic,
+        post_rights: None,
+        archived: None,
+    };
+    let envelope = later_envelope("topic.update", nothing.to_value(), false);
+    assert_eq!(read(&envelope), Err(JournalError::NothingChanged));
+    let words_only = later_envelope("topic.update", nothing.to_value(), true);
+    assert_eq!(read(&words_only), Ok(nothing));
+}
+
+#[test]
+fn unknown_type_and_version() {
+    let facts = genesis(vec![founder()], knobs()).to_value();
+    let mut envelope = genesis_envelope(facts);
+    envelope.type_version = 2;
+    assert_eq!(read(&envelope), Err(JournalError::UnknownTypeVersion));
+
+    let envelope = later_envelope("journal.rename", Value::Map(vec![]), true);
+    assert_eq!(read(&envelope), Err(JournalError::NotAJournalType));
+}
