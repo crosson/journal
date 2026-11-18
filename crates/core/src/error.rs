@@ -143,6 +143,10 @@ pub enum IdentityError {
     UnknownCert,
     CertAlreadyRevoked,
     LostToRotation,
+    NoCertForDevice,
+    ActionNotGranted,
+    JournalNotCovered,
+    CertExpired,
 }
 
 impl fmt::Display for IdentityError {
@@ -171,6 +175,10 @@ impl fmt::Display for IdentityError {
             IdentityError::UnknownCert => "revoked cert is not in this log",
             IdentityError::CertAlreadyRevoked => "cert is already revoked",
             IdentityError::LostToRotation => "a rotation took this slot",
+            IdentityError::NoCertForDevice => "this device has no cert from this identity",
+            IdentityError::ActionNotGranted => "this device may not do that",
+            IdentityError::JournalNotCovered => "this device may not act in this journal",
+            IdentityError::CertExpired => "this device's cert has expired",
         };
         f.write_str(text)
     }
