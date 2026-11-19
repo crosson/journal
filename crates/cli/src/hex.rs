@@ -1,0 +1,28 @@
+//! IDs and keys as hex text, for files and for typing.
+
+use journal_core::Id;
+
+pub fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Hex text back to bytes. None if it isn't clean hex.
+pub fn from_hex(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim();
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    for i in (0..text.len()).step_by(2) {
+        bytes.push(u8::from_str_radix(text.get(i..i + 2)?, 16).ok()?);
+    }
+    Some(bytes)
+}
+
+pub fn id_to_hex(id: &Id) -> String {
+    to_hex(&id.to_bytes())
+}
+
+pub fn id_from_hex(text: &str) -> Option<Id> {
+    Id::from_bytes(&from_hex(text)?).ok()
+}

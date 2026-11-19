@@ -1,7 +1,7 @@
 use std::fmt;
 use std::io;
 
-use journal_core::SeedError;
+use journal_core::{EntryError, SeedError};
 use journal_store::StoreError;
 
 /// Why a command failed. Each one prints as a short, plain message.
@@ -14,6 +14,9 @@ pub enum CliError {
     NotSetUp,
     NoRandomness,
     BadSeedFile(SeedError),
+    /// A file under `me/<branch>/` is damaged.
+    BadMeFile(u32),
+    Entry(EntryError),
     Io(io::ErrorKind),
     Store(StoreError),
 }
@@ -27,6 +30,8 @@ impl fmt::Display for CliError {
             CliError::NotSetUp => f.write_str("this home is not set up yet; run: journal init"),
             CliError::NoRandomness => f.write_str("the system could not give us random bytes"),
             CliError::BadSeedFile(error) => write!(f, "the seed file is damaged: {error}"),
+            CliError::BadMeFile(branch) => write!(f, "the files for identity {branch} are damaged"),
+            CliError::Entry(error) => write!(f, "could not make the entry: {error}"),
             CliError::Io(kind) => write!(f, "file error: {kind}"),
             CliError::Store(error) => write!(f, "{error}"),
         }
