@@ -70,13 +70,24 @@ pub(super) fn mod_log(seen: &Seen) -> Vec<ModAction> {
         log.push(ModAction {
             id: *id,
             who: accepted.author,
-            action: accepted.facts.entry_type(),
+            action: action_name(&accepted.facts),
             target: Some(target),
             reason,
             time: seen.time(id),
         });
     }
     log
+}
+
+/// The entry type, except undo entries say what they undo, so the log
+/// never shows an unhide as a second hide.
+fn action_name(facts: &JournalFacts) -> &'static str {
+    match facts {
+        JournalFacts::ModHide { hidden: false, .. } => "mod.unhide",
+        JournalFacts::ModPin { position: None, .. } => "mod.unpin",
+        JournalFacts::ModLock { locked: false, .. } => "mod.unlock",
+        other => other.entry_type(),
+    }
 }
 
 /// What a mod or admin action points at, and why. None if it isn't one.

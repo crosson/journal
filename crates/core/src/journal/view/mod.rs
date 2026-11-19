@@ -92,7 +92,7 @@ pub struct MemberView {
 pub struct ModAction {
     pub id: Id,
     pub who: Id,
-    /// The entry type, like "mod.hide".
+    /// The entry type, like "mod.hide"; undoing says so, like "mod.unhide".
     pub action: &'static str,
     pub target: Option<Id>,
     pub reason: Option<ReasonCode>,

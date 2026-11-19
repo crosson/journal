@@ -196,3 +196,29 @@ fn mod_actions_are_logged_with_reasons() {
             .all(|a| a.who == ALICE.id() && a.target == Some(p))
     );
 }
+
+#[test]
+fn the_mod_log_names_undo_actions() {
+    let (mut journal, topic, carol) = forum(Journal::without_probation());
+    let p = journal.add(CAROL, &new_post(topic), &[carol]);
+    let hidden = journal.add(ALICE, &hide(p, true), &[p]);
+    let shown = journal.add(ALICE, &hide(p, false), &[hidden]);
+    let pinned = journal.add(ALICE, &pin(p, Some(1)), &[shown]);
+    let unpinned = journal.add(ALICE, &pin(p, None), &[pinned]);
+    let locked = journal.add(ALICE, &lock(p, true), &[unpinned]);
+    journal.add(ALICE, &lock(p, false), &[locked]);
+    let view = view(&journal);
+    let mut actions: Vec<&str> = view.mod_log.iter().map(|a| a.action).collect();
+    actions.sort();
+    assert_eq!(
+        actions,
+        vec![
+            "mod.hide",
+            "mod.lock",
+            "mod.pin",
+            "mod.unhide",
+            "mod.unlock",
+            "mod.unpin"
+        ]
+    );
+}
