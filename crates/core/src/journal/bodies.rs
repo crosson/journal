@@ -104,12 +104,16 @@ pub fn uncovered_failures(
 pub fn record_failures(state: &mut JournalState, failed: &BTreeMap<Id, BodyFault>) {
     for (id, fault) in failed {
         match fault {
-            BodyFault::Missing => state.not_placed.push(*id),
+            BodyFault::Missing => {
+                state.not_placed.push(*id);
+                state.missing_bodies.push(*id);
+            }
             BodyFault::Bad(_) => state.rejected.push((*id, JournalError::BadBody)),
         }
     }
     state.rejected.sort_by_key(|(id, _)| *id);
     state.not_placed.sort();
+    state.missing_bodies.sort();
 }
 
 /// Every body we hold that matches its hash but breaks a rule, covered or not.

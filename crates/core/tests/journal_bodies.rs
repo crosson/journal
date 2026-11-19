@@ -41,6 +41,11 @@ fn a_missing_body_means_no_verdict_yet() {
         sorted(vec![post, reply]),
         "the reply waits too"
     );
+    assert_eq!(
+        state.missing_bodies,
+        vec![post],
+        "only the post waits for a body; the reply waits for its parent"
+    );
     assert!(state.rejected.is_empty());
 }
 

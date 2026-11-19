@@ -43,6 +43,9 @@ pub struct JournalState {
     pub rejected: Vec<(Id, JournalError)>,
     /// Entries with no verdict yet, e.g. waiting for a missing parent. Sorted.
     pub not_placed: Vec<Id>,
+    /// The part of `not_placed` waiting only for a body: their envelopes
+    /// passed every check. Sorted.
+    pub missing_bodies: Vec<Id>,
     /// Void entries: links in the history with no effect (SPEC §9.4). Each
     /// maps to its causal past, so later entries can still find theirs.
     pub links: BTreeMap<Id, BTreeSet<Id>>,

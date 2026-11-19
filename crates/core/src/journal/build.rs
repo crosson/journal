@@ -184,6 +184,7 @@ fn start_from_genesis(
         held_when_made: BTreeSet::new(),
         rejected: Vec::new(),
         not_placed: Vec::new(),
+        missing_bodies: Vec::new(),
         bad_bodies: Vec::new(),
         links: BTreeMap::new(),
         signed: BTreeMap::from([(*journal, (genesis.envelope.signer, genesis.envelope.seq))]),

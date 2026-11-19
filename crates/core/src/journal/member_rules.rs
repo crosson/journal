@@ -284,6 +284,7 @@ mod tests {
             held_when_made: BTreeSet::new(),
             rejected: Vec::new(),
             not_placed: Vec::new(),
+            missing_bodies: Vec::new(),
             bad_bodies: Vec::new(),
             links: BTreeMap::new(),
             signed: BTreeMap::new(),
