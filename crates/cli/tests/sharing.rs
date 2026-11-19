@@ -5,74 +5,18 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use common::{journal, person};
+use common::{alice_and_bob, id_in, journal, link_in, person, usb};
 use journal_cli::CliError;
 use journal_cli::home::Home;
 use journal_cli::journals;
 use journal_core::Id;
 use journal_store::{BodyStore, IdentityStore};
 
-/// The ID a command printed, like "Posted 09355dccb73d".
-fn id_in(printed: &str) -> String {
-    printed.split_whitespace().nth(1).unwrap().to_string()
-}
-
-/// The link `invite` printed: its last line.
-fn link_in(printed: &str) -> String {
-    printed.lines().last().unwrap().to_string()
-}
-
-struct Two {
-    alice: PathBuf,
-    alice_home: Home,
-    bob: PathBuf,
-    bob_home: Home,
-    usb: PathBuf,
-    post: String,
-}
-
-/// Alice founds RC and posts; Bob joins from her export. Bob has not
-/// exported back yet.
-fn alice_and_bob(dir: &tempfile::TempDir) -> Two {
-    let (alice, alice_home) = person(dir, "alice");
-    let (bob, bob_home) = person(dir, "bob");
-    let usb = dir.path().join("usb");
-    journal(&alice, &["journal", "create", "RC"]).unwrap();
-    let printed = journal(
-        &alice,
-        &[
-            "post",
-            "RC",
-            "General",
-            "Quad build",
-            "--text",
-            "Motors: 2207",
-        ],
-    )
-    .unwrap();
-    let post = id_in(&printed);
-    let link = link_in(&journal(&alice, &["invite", "RC"]).unwrap());
-    journal(&alice, &["export", "RC", usb.to_str().unwrap()]).unwrap();
-    journal(&bob, &["join", &link, usb.to_str().unwrap()]).unwrap();
-    Two {
-        alice,
-        alice_home,
-        bob,
-        bob_home,
-        usb,
-        post,
-    }
-}
-
 fn accepted(home: &Home) -> BTreeSet<Id> {
     let open = journals::open(home, "RC").unwrap();
     open.store.state().accepted.keys().copied().collect()
-}
-
-fn usb(two: &Two) -> &str {
-    two.usb.to_str().unwrap()
 }
 
 #[test]

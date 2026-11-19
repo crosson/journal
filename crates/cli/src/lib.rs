@@ -13,6 +13,7 @@ pub mod hex;
 pub mod home;
 pub mod journals;
 pub mod me;
+pub mod moderation;
 pub mod read;
 pub mod sharing;
 pub mod sign;

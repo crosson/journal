@@ -6,6 +6,7 @@ use crate::args::{Command, HELP};
 use crate::error::CliError;
 use crate::home::Home;
 
+mod moderate;
 mod posts;
 mod setup;
 mod sharing;
@@ -29,6 +30,14 @@ pub fn dispatch(
         | Command::Export { .. }
         | Command::Join { .. }
         | Command::Import { .. } => sharing::run_sharing(home, command, out)?,
+        Command::Approve { .. }
+        | Command::Hide { .. }
+        | Command::Prune { .. }
+        | Command::Pin { .. }
+        | Command::Lock { .. }
+        | Command::GrantMod { .. }
+        | Command::Members { .. }
+        | Command::ModLog { .. } => moderate::run_moderation(home, command, out)?,
         command => posts::run_content(home, command, input, out)?,
     }
     Ok(())

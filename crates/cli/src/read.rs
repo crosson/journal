@@ -173,3 +173,31 @@ pub fn clean(text: &str) -> String {
         .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
         .collect()
 }
+
+/// A claimed time as "2026-11-19 14:05 UTC". A time in the future is shown
+/// as now, so it gets no boost (SPEC §11).
+pub fn utc_time(ms: u64) -> String {
+    let secs = ms.min(crate::sign::now_ms()) / 1000;
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let (year, month, day) = date_from_days(days);
+    let minutes = (secs % 86_400) / 60;
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02} UTC",
+        minutes / 60,
+        minutes % 60
+    )
+}
+
+/// Days since 1970-01-01 to a calendar date (Howard Hinnant's method).
+fn date_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}

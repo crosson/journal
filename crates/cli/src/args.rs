@@ -78,6 +78,45 @@ pub enum Command {
     Import {
         dir: PathBuf,
     },
+    Approve {
+        journal: String,
+        target: String,
+    },
+    Hide {
+        journal: String,
+        target: String,
+        hidden: bool,
+        reason: Option<String>,
+        note: Option<String>,
+    },
+    Prune {
+        journal: String,
+        target: String,
+        reason: Option<String>,
+        note: Option<String>,
+    },
+    Pin {
+        journal: String,
+        post: String,
+        position: Option<u16>,
+        reason: Option<String>,
+    },
+    Lock {
+        journal: String,
+        post: String,
+        locked: bool,
+        reason: Option<String>,
+    },
+    GrantMod {
+        journal: String,
+        who: String,
+    },
+    Members {
+        journal: String,
+    },
+    ModLog {
+        journal: String,
+    },
 }
 
 /// What was typed: an optional `--home DIR`, then a command.
@@ -104,6 +143,14 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let description = take_value(&mut words, "--description")?.unwrap_or_default();
     let text = take_value(&mut words, "--text")?;
     let title = take_value(&mut words, "--title")?;
+    let reason = take_value(&mut words, "--reason")?;
+    let note = take_value(&mut words, "--note")?;
+    let position = match take_value(&mut words, "--position")? {
+        None => 1,
+        Some(n) => n
+            .parse::<u16>()
+            .map_err(|_| CliError::Usage("--position must be a number".to_string()))?,
+    };
     let uses = match take_value(&mut words, "--uses")? {
         None => 1,
         Some(n) => n
@@ -190,6 +237,45 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         ["import", dir] => Command::Import {
             dir: PathBuf::from(dir),
         },
+        ["approve", journal, target] => Command::Approve {
+            journal: journal.to_string(),
+            target: target.to_string(),
+        },
+        ["hide" | "unhide", journal, target] => Command::Hide {
+            journal: journal.to_string(),
+            target: target.to_string(),
+            hidden: names[0] == "hide",
+            reason,
+            note,
+        },
+        ["prune", journal, target] => Command::Prune {
+            journal: journal.to_string(),
+            target: target.to_string(),
+            reason,
+            note,
+        },
+        ["pin" | "unpin", journal, post] => Command::Pin {
+            journal: journal.to_string(),
+            post: post.to_string(),
+            position: (names[0] == "pin").then_some(position),
+            reason,
+        },
+        ["lock" | "unlock", journal, post] => Command::Lock {
+            journal: journal.to_string(),
+            post: post.to_string(),
+            locked: names[0] == "lock",
+            reason,
+        },
+        ["grant-mod", journal, who] => Command::GrantMod {
+            journal: journal.to_string(),
+            who: who.to_string(),
+        },
+        ["members", journal] => Command::Members {
+            journal: journal.to_string(),
+        },
+        ["modlog", journal] => Command::ModLog {
+            journal: journal.to_string(),
+        },
         _ => {
             let typed = names.join(" ");
             return Err(CliError::Usage(format!("I don't understand '{typed}'")));
@@ -251,6 +337,18 @@ commands:
   export JOURNAL DIR          write the journal to a folder (say, on a USB stick)
   join LINK DIR               join with an invite link, reading DIR (an export)
   import DIR                  take in an export of a journal you are in
+
+moderation (the journal decides who may; REASON is spam, off_topic, rules, other):
+  approve JOURNAL ID          let a held post or comment show, or graduate a member
+  hide JOURNAL ID --reason REASON [--note TEXT]     (unhide JOURNAL ID)
+  prune JOURNAL ID --reason REASON [--note TEXT]    admins only; words gone for good
+  pin JOURNAL POST --reason REASON [--position N]   (unpin JOURNAL POST)
+  lock JOURNAL POST --reason REASON                 (unlock JOURNAL POST)
+  grant-mod JOURNAL MEMBER    make a member a mod (one admin)
+  members JOURNAL             who is in the journal, and their roles
+  modlog JOURNAL              every mod action, with who and why
+
+  MEMBER is a ~name or the start of an identity ID.
 
   help            show this
 
