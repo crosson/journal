@@ -12,7 +12,7 @@ use crate::body_store::BodyStore;
 use crate::error::StoreError;
 use crate::index::Index;
 use crate::journal_file::JournalFile;
-use crate::verdict::{BodyVerdict, Caps, Verdict};
+use crate::verdict::{Batch, BodyVerdict, Caps, Verdict};
 
 use bodies::load_bodies;
 
@@ -184,27 +184,8 @@ impl JournalStore {
         entry: &SignedEnvelope,
         identities: &Identities,
     ) -> Result<Verdict, StoreError> {
-        if self.knows(&entry.id) {
-            return Ok(Verdict::Known);
-        }
-        if entry.envelope.log != Some(self.id) {
-            return Err(StoreError::WrongJournal);
-        }
-        self.waiting.push(entry.clone());
-        self.judge(identities)?;
-        let verdict = self.verdict_of(&entry.id);
-        if verdict == Verdict::Waiting && self.is_orphan(&entry.id) && self.too_many_orphans() {
-            // A waiting entry can't help place any other, so dropping it is safe.
-            self.waiting.retain(|e| e.id != entry.id);
-            self.state.not_placed.retain(|id| *id != entry.id);
-            return Ok(Verdict::PendingFull);
-        }
-        if verdict == Verdict::Waiting {
-            self.pending_file.append(entry)?;
-        }
-        self.settle()?;
-        self.refresh_index()?;
-        Ok(verdict)
+        let batch = self.add_batch(std::slice::from_ref(entry), &[], identities)?;
+        Ok(batch.entries.first().copied().unwrap_or(Verdict::Known))
     }
 
     /// Take a body. We keep it only if an entry we keep needs it.
@@ -213,6 +194,59 @@ impl JournalStore {
         bytes: &[u8],
         identities: &Identities,
     ) -> Result<BodyVerdict, StoreError> {
+        let batch = self.add_batch(&[], std::slice::from_ref(&bytes.to_vec()), identities)?;
+        Ok(batch.bodies.first().copied().unwrap_or(BodyVerdict::Known))
+    }
+
+    /// Take many entries and bodies at once and judge the journal only once,
+    /// as sync delivers them. Verdicts come back in the same order.
+    pub fn add_batch(
+        &mut self,
+        entries: &[SignedEnvelope],
+        bodies: &[Vec<u8>],
+        identities: &Identities,
+    ) -> Result<Batch, StoreError> {
+        let wrong = entries
+            .iter()
+            .any(|e| !self.knows(&e.id) && e.envelope.log != Some(self.id));
+        if wrong {
+            return Err(StoreError::WrongJournal);
+        }
+        let mut new = Vec::new();
+        for entry in entries {
+            if !self.knows(&entry.id) {
+                self.waiting.push(entry.clone());
+                new.push(entry.id);
+            }
+        }
+        let mut body_verdicts = Vec::new();
+        for bytes in bodies {
+            body_verdicts.push(self.take_body(bytes)?);
+        }
+        if new.is_empty() && !body_verdicts.contains(&BodyVerdict::Kept) {
+            return Ok(Batch {
+                entries: vec![Verdict::Known; entries.len()],
+                bodies: body_verdicts,
+            });
+        }
+        self.judge(identities)?;
+        let dropped = self.drop_extra_orphans(&new);
+        let entry_verdicts = self.verdicts_for(entries, &new, &dropped);
+        for entry in &self.waiting {
+            if new.contains(&entry.id) && self.verdict_of(&entry.id) == Verdict::Waiting {
+                self.pending_file.append(entry)?;
+            }
+        }
+        self.settle()?;
+        self.refresh_index()?;
+        Ok(Batch {
+            entries: entry_verdicts,
+            bodies: body_verdicts,
+        })
+    }
+
+    /// Save a body if an entry we keep needs it. The journal is judged later.
+    fn take_body(&mut self, bytes: &[u8]) -> Result<BodyVerdict, StoreError> {
         let hash = Id::hash_of(bytes);
         if self.bodies.contains_key(&hash) {
             return Ok(BodyVerdict::Known);
@@ -222,10 +256,29 @@ impl JournalStore {
         }
         self.body_store.put(bytes)?;
         self.bodies.insert(hash, bytes.to_vec());
-        self.judge(identities)?;
-        self.settle()?;
-        self.refresh_index()?;
         Ok(BodyVerdict::Kept)
+    }
+
+    /// One verdict per entry given. A repeat within the batch is Known.
+    fn verdicts_for(
+        &self,
+        entries: &[SignedEnvelope],
+        new: &[Id],
+        dropped: &BTreeSet<Id>,
+    ) -> Vec<Verdict> {
+        let mut seen = BTreeSet::new();
+        entries
+            .iter()
+            .map(|entry| {
+                if !new.contains(&entry.id) || !seen.insert(entry.id) {
+                    Verdict::Known
+                } else if dropped.contains(&entry.id) {
+                    Verdict::PendingFull
+                } else {
+                    self.verdict_of(&entry.id)
+                }
+            })
+            .collect()
     }
 
     /// Judge again after identity logs change.
@@ -257,13 +310,30 @@ impl JournalStore {
         self.state.missing_bodies.binary_search(id).is_err()
     }
 
-    fn too_many_orphans(&self) -> bool {
-        let orphans = self
+    /// If too many entries now wait for a parent or identity log, drop the
+    /// newest new ones. A waiting entry can't help place any other, so
+    /// dropping it is safe; sync brings it again later.
+    fn drop_extra_orphans(&mut self, new: &[Id]) -> BTreeSet<Id> {
+        let is_waiting_orphan =
+            |store: &Self, id: &Id| store.verdict_of(id) == Verdict::Waiting && store.is_orphan(id);
+        let mut orphans = self
             .waiting
             .iter()
-            .filter(|e| self.is_orphan(&e.id))
+            .filter(|e| is_waiting_orphan(self, &e.id))
             .count();
-        orphans > self.caps.pending
+        let mut dropped = BTreeSet::new();
+        for id in new.iter().rev() {
+            if orphans <= self.caps.pending {
+                break;
+            }
+            if is_waiting_orphan(self, id) {
+                dropped.insert(*id);
+                orphans -= 1;
+            }
+        }
+        self.waiting.retain(|e| !dropped.contains(&e.id));
+        self.state.not_placed.retain(|id| !dropped.contains(id));
+        dropped
     }
 
     fn knows(&self, id: &Id) -> bool {

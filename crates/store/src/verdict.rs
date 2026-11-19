@@ -42,3 +42,11 @@ pub enum BodyVerdict {
     /// that does was deleted or pruned.
     Unwanted,
 }
+
+/// What happened to a batch: one verdict per entry and per body, in the
+/// order they were given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Batch {
+    pub entries: Vec<Verdict>,
+    pub bodies: Vec<BodyVerdict>,
+}

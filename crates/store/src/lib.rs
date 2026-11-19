@@ -15,4 +15,4 @@ pub use identity_store::IdentityStore;
 pub use index::Index;
 pub use journal_file::{JournalFile, Opened};
 pub use journal_store::JournalStore;
-pub use verdict::{BodyVerdict, Caps, Verdict};
+pub use verdict::{Batch, BodyVerdict, Caps, Verdict};
