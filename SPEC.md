@@ -63,6 +63,11 @@ Both clients wrap the same core library.
 - Syncs newest-first, backfills older entries (gaps shown as "loading older…").
 - Outbox for offline posts ("3 posts waiting to sync").
 
+### Command-line tool (testing only)
+- For testers and scripts. Keeps its data in `~/.journal` (or `--home DIR`).
+- Keeps the seed **unencrypted** in `~/.journal/seed` (readable only by you), unlike §4.1. Not for real use.
+- Never copy a whole `~/.journal` to another machine: the device keys would be on two machines, and their entries would clash (§9.2). Share journals with `export` and `import`.
+
 ### Web gateway
 - A peer that also serves HTML for people who just want a webpage.
 - Read-only browsing is trivial; participation uses a **delegated device key** held in the browser (see §4.4).
