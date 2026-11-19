@@ -845,10 +845,12 @@ journals/<journal id>/
   pending.jrnl   entries with no verdict yet (waiting for a parent, identity log, or body)
   refused.jrnl   entries rejected for their envelope, newest 1,000 only; local, never synced
   bodies/        this journal's bodies
+  kept/          your own pruned bodies (§9.5); never served or indexed
   index.sqlite   the index (can be deleted and rebuilt)
 ```
 - An entry with a bad body (§9.7) stays in the journal file with its body, as proof. It can still take part in a fork (§9.2), so dropping it would make peers disagree.
 - Each journal keeps its own bodies, even when a fork has the same ones: a delete in one journal must not remove the body from its fork (§9.6). A body is kept only if a known entry names its hash.
+- When a delete or prune is accepted, the body is dropped from `bodies/` (§9.6). If it was your own entry and an admin pruned it, the body moves to `kept/` instead. A body is dropped only when every entry naming its hash is deleted or pruned, so copying someone's body hash can't be used to remove their words. Bodies of deleted or pruned entries are not taken in again.
 - Pending holds at most 10,000 entries waiting for a parent or an identity log. Entries waiting only for their body don't count: their envelopes already passed every check, so only members can make them. When the cap is reached, new entries that would wait for a parent or identity log are dropped, and sync brings them again later. Entries already waiting are never pushed out.
 - Verdicts are always worked out again from all the entries. An entry stays in the journal file even if a later entry changes its verdict (e.g., a revocation cut makes it void).
 - The refused log is for mods and debugging. It holds envelopes only; the reason can be found again by judging the entry against the journal.
