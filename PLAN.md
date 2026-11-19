@@ -72,6 +72,15 @@ Done when:
 - Two users can share a journal by copying a file (USB-style) with no network.
 - A tester can follow a short script to try every feature from Steps 1–4.
 
+## Step 5b: Speed
+
+Check only what is new, instead of re-reading the whole journal for each entry. Stop storing each entry's full past.
+
+Done when:
+- The fast checker gives the same answers as `build_journal` on every test, in any order.
+- A 100,000-entry journal opens in seconds and takes a new entry in milliseconds.
+- Memory stays small enough for a laptop at that size.
+
 ## Step 6: Sync (SPEC §14)
 
 In `sync` and `daemon`: iroh, peer discovery, Negentropy, gossip, private journal challenge.
