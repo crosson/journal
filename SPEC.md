@@ -361,7 +361,7 @@ Everything else is community norms, written in the pinned Rules post.
 ```
 jrnl:<journal-id>?peer=<node-id>&peer=<node-id>[&invite=<secret>]
 ```
-Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" landing page that deep-links to the app or offers web participation.
+The journal ID (all 33 bytes) and the invite secret are written as lowercase hex. Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" landing page that deep-links to the app or offers web participation.
 
 **Reading vs. posting:** reading a **public** journal requires no membership. Posting depends on admission mode:
 
@@ -859,6 +859,7 @@ journals/<journal id>/
 - Pending holds at most 10,000 entries waiting for a parent or an identity log. Entries waiting only for their body don't count: their envelopes already passed every check, so only members can make them. When the cap is reached, new entries that would wait for a parent or identity log are dropped, and sync brings them again later. Entries already waiting are never pushed out.
 - Verdicts are always worked out again from all the entries. An entry stays in the journal file even if a later entry changes its verdict (e.g., a revocation cut makes it void).
 - The index is made fresh each time a journal opens: an old index file is deleted, never read, so the code never parses a database file it didn't just write (§15.3).
+- **Exports** (for USB sticks and other offline sharing) are a folder in the same formats: `journal.jrnl` (the placed entries, without bad-body proofs), `identities/` (the identity logs those entries need), and `bodies/` (bodies we hold; never `kept/` ones, and never removed ones). Importing treats every file as untrusted: entries and identity logs go through full validation, every body is checked against its hash, and only the identity logs and bodies the journal's entries need are taken in. Reading an export never changes it.
 - The refused log is for mods and debugging. It holds envelopes only; the reason can be found again by judging the entry against the journal.
 
 Bodies are stored separately from envelopes (a body store keyed by `body_hash`). Archives are envelope files plus a separate body store; removing a body for a delete/prune never changes any envelope or hash — archived journals respect deletions too.
