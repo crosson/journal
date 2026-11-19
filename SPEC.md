@@ -836,6 +836,8 @@ Append-only, length-prefixed (a torn write loses only the last entry). One envel
 - On open, a last record that is cut short or does not open (a crash mid-write) is trimmed off. A bad record anywhere else is an error, and the file is left as it is.
 - Only one program writes a journal file at a time (file lock).
 
+**Identity logs** are kept once per client, not once per journal: a shared folder holds one file per identity, in the same format as a journal file. One person in many journals has one log, and a revocation reaches every journal at once. Exports and archives carry copies of the identity logs their entries need.
+
 Bodies are stored separately from envelopes (a body store keyed by `body_hash`). Archives are envelope files plus a separate body store; removing a body for a delete/prune never changes any envelope or hash — archived journals respect deletions too.
 
 ### 13.8 Protocol limits (journals may only lower these via knobs)
