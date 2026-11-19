@@ -5,6 +5,7 @@
 #[path = "../../core/tests/common/mod.rs"]
 mod common;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use common::identity::shuffled;
@@ -49,15 +50,30 @@ fn body_of(journal: &Journal, id: Id) -> Option<Vec<u8>> {
     journal.bodies.get(&hash).cloned()
 }
 
-/// A new store holding only the genesis.
+/// A new store holding only the genesis, run by nobody in the journal.
 fn start(journal: &Journal, dir: &tempfile::TempDir) -> JournalStore {
+    start_as(journal, dir, &[])
+}
+
+/// A new store run by these people.
+fn start_as(journal: &Journal, dir: &tempfile::TempDir, owners: &[Person]) -> JournalStore {
     let genesis = &journal.entries[0];
     let body = body_of(journal, genesis.id).unwrap();
-    JournalStore::create(&folder(dir), genesis, &body, &journal.identities).unwrap()
+    let owners = owner_ids(owners);
+    JournalStore::create(&folder(dir), genesis, &body, &journal.identities, &owners).unwrap()
+}
+
+fn owner_ids(owners: &[Person]) -> BTreeSet<Id> {
+    owners.iter().map(|p| p.id()).collect()
 }
 
 fn reopen(journal: &Journal, dir: &tempfile::TempDir) -> JournalStore {
-    JournalStore::open(&folder(dir), &journal.id(), &journal.identities).unwrap()
+    reopen_as(journal, dir, &[])
+}
+
+fn reopen_as(journal: &Journal, dir: &tempfile::TempDir, owners: &[Person]) -> JournalStore {
+    let owners = owner_ids(owners);
+    JournalStore::open(&folder(dir), &journal.id(), &journal.identities, &owners).unwrap()
 }
 
 /// Give the store one entry, then its body.
@@ -431,10 +447,11 @@ fn only_one_program_opens_a_journal() {
     let journal = busy_forum();
     let dir = tempfile::tempdir().unwrap();
     let store = start(&journal, &dir);
-    let again = JournalStore::open(&folder(&dir), &journal.id(), &journal.identities);
+    let nobody = BTreeSet::new();
+    let again = JournalStore::open(&folder(&dir), &journal.id(), &journal.identities, &nobody);
     assert_eq!(again.unwrap_err(), StoreError::Locked);
     drop(store);
-    assert!(JournalStore::open(&folder(&dir), &journal.id(), &journal.identities).is_ok());
+    assert!(JournalStore::open(&folder(&dir), &journal.id(), &journal.identities, &nobody).is_ok());
 }
 
 #[test]
@@ -443,7 +460,8 @@ fn create_needs_the_founders_identity() {
     let dir = tempfile::tempdir().unwrap();
     let genesis = &journal.entries[0];
     let body = body_of(&journal, genesis.id).unwrap();
-    let result = JournalStore::create(&folder(&dir), genesis, &body, &Identities::new());
+    let nobody = BTreeSet::new();
+    let result = JournalStore::create(&folder(&dir), genesis, &body, &Identities::new(), &nobody);
     assert_eq!(
         result.unwrap_err(),
         StoreError::Journal(JournalError::FounderIdentityMissing)

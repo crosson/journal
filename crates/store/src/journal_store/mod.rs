@@ -11,48 +11,11 @@ use journal_core::{Id, JournalError, SignedEnvelope};
 use crate::body_store::BodyStore;
 use crate::error::StoreError;
 use crate::journal_file::JournalFile;
+use crate::verdict::{BodyVerdict, Caps, Verdict};
 
-/// How many orphans the pending file may hold, and how many entries the
-/// refused log keeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Caps {
-    pub pending: usize,
-    pub refused: usize,
-}
+use bodies::load_bodies;
 
-impl Default for Caps {
-    fn default() -> Self {
-        Caps {
-            pending: 10_000,
-            refused: 1_000,
-        }
-    }
-}
-
-/// What happened to one entry we were given.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Verdict {
-    Accepted,
-    /// Kept as a link in the history, with no effect (SPEC §9.4).
-    Void,
-    /// No verdict yet: it waits in the pending file.
-    Waiting,
-    Refused(JournalError),
-    /// It would wait, but the pending file is full. Sync will bring it again.
-    PendingFull,
-    /// We had it already.
-    Known,
-}
-
-/// What happened to one body we were given.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BodyVerdict {
-    Kept,
-    /// We had it already.
-    Known,
-    /// No entry we know names this hash, so we don't keep it.
-    Unwanted,
-}
+mod bodies;
 
 #[derive(Debug)]
 pub struct JournalStore {
@@ -62,6 +25,10 @@ pub struct JournalStore {
     pending_file: JournalFile,
     refused_file: JournalFile,
     body_store: BodyStore,
+    /// Our own pruned bodies: never served or indexed (SPEC §9.5).
+    kept_store: BodyStore,
+    /// The identities of whoever runs this client.
+    owners: BTreeSet<Id>,
     placed: Vec<SignedEnvelope>,
     waiting: Vec<SignedEnvelope>,
     refused: Vec<SignedEnvelope>,
@@ -73,15 +40,18 @@ const JOURNAL_FILE: &str = "journal.jrnl";
 const PENDING_FILE: &str = "pending.jrnl";
 const REFUSED_FILE: &str = "refused.jrnl";
 const BODIES_DIR: &str = "bodies";
+const KEPT_DIR: &str = "kept";
 
 impl JournalStore {
     /// Start a new journal folder from its genesis entry and body. The
     /// genesis must check out, so its founder's identity log is needed.
+    /// `owners` are the identities of whoever runs this client.
     pub fn create(
         dir: &Path,
         genesis: &SignedEnvelope,
         genesis_body: &[u8],
         identities: &Identities,
+        owners: &BTreeSet<Id>,
     ) -> Result<JournalStore, StoreError> {
         let mut bodies = Bodies::new();
         bodies.insert(Id::hash_of(genesis_body), genesis_body.to_vec());
@@ -97,6 +67,7 @@ impl JournalStore {
         let pending_file = JournalFile::create(&dir.join(PENDING_FILE))?;
         let refused_file = JournalFile::create(&dir.join(REFUSED_FILE))?;
         let body_store = BodyStore::open(&dir.join(BODIES_DIR))?;
+        let kept_store = BodyStore::open(&dir.join(KEPT_DIR))?;
         body_store.put(genesis_body)?;
         journal_file.append(genesis)?;
         Ok(JournalStore {
@@ -106,6 +77,8 @@ impl JournalStore {
             pending_file,
             refused_file,
             body_store,
+            kept_store,
+            owners: owners.clone(),
             placed: vec![genesis.clone()],
             waiting: Vec::new(),
             refused: Vec::new(),
@@ -115,11 +88,17 @@ impl JournalStore {
     }
 
     /// Open a journal folder made by `create` and judge its entries.
-    pub fn open(dir: &Path, id: &Id, identities: &Identities) -> Result<JournalStore, StoreError> {
+    pub fn open(
+        dir: &Path,
+        id: &Id,
+        identities: &Identities,
+        owners: &BTreeSet<Id>,
+    ) -> Result<JournalStore, StoreError> {
         let journal = JournalFile::open(&dir.join(JOURNAL_FILE))?;
         let pending = JournalFile::open(&dir.join(PENDING_FILE))?;
         let refused = JournalFile::open(&dir.join(REFUSED_FILE))?;
         let body_store = BodyStore::open(&dir.join(BODIES_DIR))?;
+        let kept_store = BodyStore::open(&dir.join(KEPT_DIR))?;
         let all: Vec<SignedEnvelope> = journal
             .entries
             .iter()
@@ -135,6 +114,8 @@ impl JournalStore {
             pending_file: pending.file,
             refused_file: refused.file,
             body_store,
+            kept_store,
+            owners: owners.clone(),
             placed: journal.entries,
             waiting: pending.entries,
             refused: refused.entries,
@@ -142,6 +123,7 @@ impl JournalStore {
             state,
         };
         // Identity logs may have changed while we were closed.
+        store.judge(identities)?;
         store.settle()?;
         Ok(store)
     }
@@ -178,6 +160,11 @@ impl JournalStore {
         self.body_store.get(hash)
     }
 
+    /// One of our own bodies that an admin pruned. Never served to peers.
+    pub fn kept_body(&self, hash: &Id) -> Result<Option<Vec<u8>>, StoreError> {
+        self.kept_store.get(hash)
+    }
+
     /// Take one entry for this journal, judge it, and file it.
     pub fn add_entry(
         &mut self,
@@ -206,7 +193,7 @@ impl JournalStore {
         Ok(verdict)
     }
 
-    /// Take a body. We keep it only if a known entry names its hash.
+    /// Take a body. We keep it only if an entry we keep needs it.
     pub fn add_body(
         &mut self,
         bytes: &[u8],
@@ -216,7 +203,7 @@ impl JournalStore {
         if self.bodies.contains_key(&hash) {
             return Ok(BodyVerdict::Known);
         }
-        if !self.body_in_use(&hash) {
+        if !self.body_wanted(&hash) {
             return Ok(BodyVerdict::Unwanted);
         }
         self.body_store.put(bytes)?;
@@ -261,7 +248,17 @@ impl JournalStore {
         self.placed.iter().chain(&self.waiting).any(|e| e.id == *id)
     }
 
+    /// Judge every entry, then drop bodies that were deleted or pruned. If
+    /// any went, judge once more so the state matches what is on disk.
     fn judge(&mut self, identities: &Identities) -> Result<(), StoreError> {
+        self.build(identities)?;
+        if self.drop_removed_bodies()? {
+            self.build(identities)?;
+        }
+        Ok(())
+    }
+
+    fn build(&mut self, identities: &Identities) -> Result<(), StoreError> {
         let all: Vec<SignedEnvelope> = self.placed.iter().chain(&self.waiting).cloned().collect();
         self.state =
             build_journal(&self.id, &all, &self.bodies, identities).map_err(StoreError::Journal)?;
@@ -328,27 +325,4 @@ impl JournalStore {
         }
         Ok(())
     }
-}
-
-/// Load every body we have for these entries. A damaged one is dropped, so
-/// it counts as missing and sync can bring it again.
-fn load_bodies(store: &BodyStore, entries: &[SignedEnvelope]) -> Result<Bodies, StoreError> {
-    let hashes: BTreeSet<Id> = entries
-        .iter()
-        .filter_map(|e| e.envelope.body_hash)
-        .collect();
-    let mut bodies = Bodies::new();
-    for hash in hashes {
-        match store.get(&hash) {
-            Ok(Some(bytes)) => {
-                bodies.insert(hash, bytes);
-            }
-            Ok(None) => {}
-            Err(StoreError::BodyDamaged(_) | StoreError::BodyTooLarge) => {
-                store.remove(&hash)?;
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(bodies)
 }

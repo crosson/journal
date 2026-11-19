@@ -6,9 +6,11 @@ mod hex;
 pub mod identity_store;
 pub mod journal_file;
 pub mod journal_store;
+pub mod verdict;
 
 pub use body_store::BodyStore;
 pub use error::StoreError;
 pub use identity_store::IdentityStore;
 pub use journal_file::{JournalFile, Opened};
-pub use journal_store::{BodyVerdict, Caps, JournalStore, Verdict};
+pub use journal_store::JournalStore;
+pub use verdict::{BodyVerdict, Caps, Verdict};
