@@ -25,6 +25,7 @@ mod role_facts;
 mod roles;
 mod settings;
 mod state;
+mod view;
 mod words;
 
 pub use bodies::{Bodies, Removal, removal};
@@ -40,4 +41,7 @@ pub use reason::{ReasonCode, Sweep};
 pub use role_facts::{Approval, Quorum, Role};
 pub use settings::{Settings, Topic, highest_protocol};
 pub use state::{Accepted, BadBody, ForkProof, JournalState};
+pub use view::{
+    CommentView, JournalView, MemberView, ModAction, PostView, Status, TopicView, view_journal,
+};
 pub use words::{check_journal_words, edit_has_title};
