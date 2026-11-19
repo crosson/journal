@@ -18,6 +18,7 @@ pub enum StoreError {
     BodyTooLarge,
     /// A stored body that does not unpack or no longer matches its hash.
     BodyDamaged(Id),
+    NotAnIdentityEntry,
 }
 
 impl fmt::Display for StoreError {
@@ -31,6 +32,9 @@ impl fmt::Display for StoreError {
             StoreError::BadEntry(at, error) => write!(f, "bad entry at byte {at}: {error}"),
             StoreError::BodyTooLarge => f.write_str("body is too large"),
             StoreError::BodyDamaged(_) => f.write_str("a stored body is damaged"),
+            StoreError::NotAnIdentityEntry => {
+                f.write_str("this entry is not part of an identity log")
+            }
         }
     }
 }

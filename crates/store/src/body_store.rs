@@ -8,6 +8,7 @@ use journal_core::Id;
 use journal_core::limits::MAX_ENTRY_BYTES;
 
 use crate::error::StoreError;
+use crate::hex::id_to_hex;
 
 const ZSTD_LEVEL: i32 = 3;
 /// zstd can make data a little bigger; no honest file is past this.
@@ -75,7 +76,7 @@ impl BodyStore {
 
     /// Bodies go in small sub-folders so no one folder gets huge.
     fn path_for(&self, hash: &Id) -> PathBuf {
-        let name = to_hex(&hash.to_bytes());
+        let name = id_to_hex(hash);
         self.dir.join(&name[2..4]).join(name)
     }
 }
@@ -102,8 +103,4 @@ fn read_capped(path: &Path) -> Result<Vec<u8>, StoreError> {
         return Err(StoreError::BodyTooLarge);
     }
     Ok(fs::read(path)?)
-}
-
-fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
