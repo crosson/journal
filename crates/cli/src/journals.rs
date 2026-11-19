@@ -152,11 +152,11 @@ fn journal_ids(home: &Home) -> Result<Vec<Id>, CliError> {
     Ok(found)
 }
 
-fn folder_for(home: &Home, id: &Id) -> PathBuf {
+pub(crate) fn folder_for(home: &Home, id: &Id) -> PathBuf {
     home.journals_dir().join(id_to_hex(id))
 }
 
 /// All your identities: the store keeps your own pruned words (SPEC §9.5).
-fn my_ids(home: &Home) -> Result<BTreeSet<Id>, CliError> {
+pub(crate) fn my_ids(home: &Home) -> Result<BTreeSet<Id>, CliError> {
     Ok(me::list(home)?.iter().map(|m| m.id).collect())
 }

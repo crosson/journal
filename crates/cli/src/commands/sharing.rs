@@ -1,0 +1,51 @@
+//! Invites, exports, joining, and importing.
+
+use std::io::Write;
+
+use crate::args::Command;
+use crate::error::CliError;
+use crate::hex::digest_hex;
+use crate::home::Home;
+use crate::{export, journals, sharing};
+
+pub fn run_sharing(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
+    match command {
+        Command::Invite { journal, uses } => {
+            let mut open = journals::open(home, &journal)?;
+            let link = sharing::invite(&mut open, uses)?;
+            writeln!(
+                out,
+                "Give this link to the person joining (it works {uses} time(s)):"
+            )?;
+            writeln!(out, "{link}")?;
+        }
+        Command::Export { journal, dir } => {
+            let open = journals::open(home, &journal)?;
+            let count = export::export(home, &open, &dir)?;
+            writeln!(out, "Exported {count} entries to {}", dir.display())?;
+        }
+        Command::Join { link, dir } => {
+            let seed = home.read_seed()?;
+            let open = sharing::join(home, &seed, &link, &dir)?;
+            writeln!(out, "Joined {}", digest_hex(&open.store.id()))?;
+            writeln!(out, "You are identity {} in it.", open.me.branch)?;
+            writeln!(
+                out,
+                "Export it back to the person who invited you, so they see you joined."
+            )?;
+        }
+        Command::Import { dir } => {
+            let (journal, took) = sharing::import(home, &dir)?;
+            writeln!(
+                out,
+                "Took in {} new entries for {} ({} waiting, {} refused)",
+                took.new,
+                digest_hex(&journal),
+                took.waiting,
+                took.refused
+            )?;
+        }
+        _ => {}
+    }
+    Ok(())
+}

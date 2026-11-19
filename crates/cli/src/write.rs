@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use journal_core::cbor::Value;
-use journal_core::journal::JournalFacts;
+use journal_core::journal::{JournalFacts, JournalState};
 use journal_core::limits::MAX_PARENTS;
 use journal_core::{Id, SignedEnvelope};
 use journal_store::Verdict;
@@ -21,7 +21,7 @@ pub fn write_entry(
     let my_device = open.me.device.public_key();
     let journal = open.store.id();
     let mine = last_entry_by(open.store.placed(), &my_device);
-    let parents = pick_parents(open, mine.map(|e| e.id));
+    let parents = choose_parents(open.store.state(), open.store.placed(), mine.map(|e| e.id));
     let not_before = open
         .store
         .placed()
@@ -67,18 +67,17 @@ fn last_entry_by<'a>(
 
 /// The heads: placed entries nothing else points to yet. Newest first, at
 /// most 16, always with our own last entry (SPEC §9.2).
-fn pick_parents(open: &OpenJournal, mine: Option<Id>) -> Vec<Id> {
-    let state = open.store.state();
+pub fn choose_parents(
+    state: &JournalState,
+    placed: &[SignedEnvelope],
+    mine: Option<Id>,
+) -> Vec<Id> {
     let usable = |id: &Id| state.accepted.contains_key(id) || state.links.contains_key(id);
-    let pointed_at: BTreeSet<Id> = open
-        .store
-        .placed()
+    let pointed_at: BTreeSet<Id> = placed
         .iter()
         .flat_map(|e| e.envelope.parents.iter().copied())
         .collect();
-    let mut heads: Vec<&SignedEnvelope> = open
-        .store
-        .placed()
+    let mut heads: Vec<&SignedEnvelope> = placed
         .iter()
         .filter(|e| usable(&e.id) && !pointed_at.contains(&e.id))
         .collect();

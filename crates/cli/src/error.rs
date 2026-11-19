@@ -28,6 +28,17 @@ pub enum CliError {
     TooManyMatches(String),
     /// A journal here with no identity of yours in it.
     NotYours(String),
+    BadLink(String),
+    NoInviteInLink,
+    NoSuchInvite,
+    /// You already have this journal here.
+    AlreadyHere,
+    /// `import` is for journals you are in; use `join` first.
+    JoinFirst,
+    NoGenesisInExport,
+    ManyJournalsInExport,
+    /// A folder that is not empty and not an old export.
+    NotAnExport(String),
     Io(io::ErrorKind),
     Store(StoreError),
 }
@@ -54,6 +65,19 @@ impl fmt::Display for CliError {
                 )
             }
             CliError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
+            CliError::BadLink(link) => write!(f, "this is not a journal link: {link}"),
+            CliError::NoInviteInLink => f.write_str("this link has no invite in it"),
+            CliError::NoSuchInvite => f.write_str("the journal has no invite matching this link"),
+            CliError::AlreadyHere => f.write_str("you already have this journal; use import"),
+            CliError::JoinFirst => f.write_str("you are not in this journal; join it first"),
+            CliError::NoGenesisInExport => f.write_str("the export is missing the journal's start"),
+            CliError::ManyJournalsInExport => f.write_str("the export holds more than one journal"),
+            CliError::NotAnExport(dir) => {
+                write!(
+                    f,
+                    "{dir} already has other files in it; pick an empty folder"
+                )
+            }
             CliError::Io(kind) => write!(f, "file error: {kind}"),
             CliError::Store(error) => write!(f, "{error}"),
         }

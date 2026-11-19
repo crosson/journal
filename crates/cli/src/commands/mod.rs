@@ -1,0 +1,35 @@
+//! Running each command.
+
+use std::io::{Read, Write};
+
+use crate::args::{Command, HELP};
+use crate::error::CliError;
+use crate::home::Home;
+
+mod posts;
+mod setup;
+mod sharing;
+
+pub fn dispatch(
+    home: &Home,
+    command: Command,
+    input: &mut impl Read,
+    out: &mut impl Write,
+) -> Result<(), CliError> {
+    match command {
+        Command::Help => write!(out, "{HELP}")?,
+        Command::Init
+        | Command::WhoAmI
+        | Command::NewIdentity
+        | Command::CreateJournal { .. }
+        | Command::ListJournals
+        | Command::CreateTopic { .. }
+        | Command::ListTopics { .. } => setup::run_setup(home, command, out)?,
+        Command::Invite { .. }
+        | Command::Export { .. }
+        | Command::Join { .. }
+        | Command::Import { .. } => sharing::run_sharing(home, command, out)?,
+        command => posts::run_content(home, command, input, out)?,
+    }
+    Ok(())
+}

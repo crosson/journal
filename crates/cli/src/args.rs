@@ -63,6 +63,21 @@ pub enum Command {
         journal: String,
         text: String,
     },
+    Invite {
+        journal: String,
+        uses: u16,
+    },
+    Export {
+        journal: String,
+        dir: PathBuf,
+    },
+    Join {
+        link: String,
+        dir: PathBuf,
+    },
+    Import {
+        dir: PathBuf,
+    },
 }
 
 /// What was typed: an optional `--home DIR`, then a command.
@@ -89,6 +104,14 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let description = take_value(&mut words, "--description")?.unwrap_or_default();
     let text = take_value(&mut words, "--text")?;
     let title = take_value(&mut words, "--title")?;
+    let uses = match take_value(&mut words, "--uses")? {
+        None => 1,
+        Some(n) => n
+            .parse::<u16>()
+            .ok()
+            .filter(|n| *n >= 1)
+            .ok_or_else(|| CliError::Usage("--uses must be 1 to 65535".to_string()))?,
+    };
     let names: Vec<&str> = words.iter().map(String::as_str).collect();
     let command = match names.as_slice() {
         [] | ["help"] | ["--help"] | ["-h"] => Command::Help,
@@ -152,6 +175,21 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             journal: journal.to_string(),
             text: text.to_string(),
         },
+        ["invite", journal] => Command::Invite {
+            journal: journal.to_string(),
+            uses,
+        },
+        ["export", journal, dir] => Command::Export {
+            journal: journal.to_string(),
+            dir: PathBuf::from(dir),
+        },
+        ["join", link, dir] => Command::Join {
+            link: link.to_string(),
+            dir: PathBuf::from(dir),
+        },
+        ["import", dir] => Command::Import {
+            dir: PathBuf::from(dir),
+        },
         _ => {
             let typed = names.join(" ");
             return Err(CliError::Usage(format!("I don't understand '{typed}'")));
@@ -208,6 +246,11 @@ commands:
   show JOURNAL POST [--reveal]
                   a post and its comments; --reveal shows hidden words
   search JOURNAL TEXT
+
+  invite JOURNAL [--uses N]   make an invite; prints a link to give someone
+  export JOURNAL DIR          write the journal to a folder (say, on a USB stick)
+  join LINK DIR               join with an invite link, reading DIR (an export)
+  import DIR                  take in an export of a journal you are in
 
   help            show this
 
