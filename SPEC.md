@@ -526,14 +526,14 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 **Principle:** an entry's validity is a pure function of **the entry + its causal past** (plus later revocation cuts, §9.4, and covering entries, §9.7). Never of arrival order, local clock, or peer-local state. Two peers with the same entries always reach the same verdict. A peer that lacks something it needs (a parent, an identity log, a body) gives **no verdict yet** — it waits; it never guesses.
 
 ### 9.1 Validity vs. relay policy
-- **Validity** — protocol law, identical everywhere. Invalid entries are dropped and never relayed.
+- **Validity** — protocol law, identical everywhere. Invalid entries are dropped and never relayed. An entry rejected for its envelope has no effect on any other entry's verdict. (A bad body is different: it is kept as proof, §9.7.)
 - **Relay policy** — local choice of what to store/forward (rate limits, spam heuristics, storage caps). May vary between peers without causing divergence.
 
 ### 9.2 Validation pipeline
 1. **Structural** (envelope alone): canonical encoding, known version, required fields and facts per type, hash = ID, signature valid. Size limits are checked on `body_len`, before any body is fetched.
 2. **Identity** (identity log): device key certified by current root; cert scope covers journal + action; cert not revoked as of causal past.
 3. **Authorization** (journal causal past): role permits action; target exists; target state allows it (e.g., post not locked).
-4. **Per-device chain**: within each journal, each device's entries carry a sequence number and reference that device's previous entry: the first is `seq` 0 with no `prev`; each later one has `seq` one more than its `prev`, which must be the same device's entry in this journal. Two entries with the same sequence number = **cryptographic proof of misbehavior** (the key is in someone else's hands): **both are void**, anything that device builds on either waits, and the proof is kept against the **device** (like a bad-body proof, §9.7). The owner recovers by revoking the device. This prevents backdating.
+4. **Per-device chain**: within each journal, each device's entries carry a sequence number and reference that device's previous entry: the first is `seq` 0 with no `prev`; each later one has `seq` one more than its `prev`, which must be the same device's entry in this journal. Two entries whose envelopes pass (whatever their bodies) with the same sequence number = **cryptographic proof of misbehavior** (the key is in someone else's hands): **both are void**, anything that device builds on either waits, and the proof is kept against the **device** (like a bad-body proof, §9.7). The owner recovers by revoking the device. This prevents backdating. An entry rejected for its envelope, or still waiting, never counts toward a fork: peers that dropped it must reach the same verdict as peers that saw it. Bodies never matter here, so peers with and without a body agree.
 5. **Body** (§9.7): the body matches `body_hash` and passes the body rules (§8), unless the entry is covered by a delete, prune, or hide.
 
 ### 9.3 Authorization table
@@ -841,12 +841,13 @@ Append-only, length-prefixed (a torn write loses only the last entry). One envel
 **On a client**, each journal has its own folder:
 ```
 journals/<journal id>/
-  journal.jrnl   placed entries: accepted ones, plus void ones kept as links
+  journal.jrnl   placed entries: accepted ones, void ones kept as links, and bad-body proofs
   pending.jrnl   entries with no verdict yet (waiting for a parent, identity log, or body)
-  refused.jrnl   rejected entries, newest 1,000 only; local, never synced
+  refused.jrnl   entries rejected for their envelope, newest 1,000 only; local, never synced
   bodies/        this journal's bodies
   index.sqlite   the index (can be deleted and rebuilt)
 ```
+- An entry with a bad body (§9.7) stays in the journal file with its body, as proof. It can still take part in a fork (§9.2), so dropping it would make peers disagree.
 - Each journal keeps its own bodies, even when a fork has the same ones: a delete in one journal must not remove the body from its fork (§9.6). A body is kept only if a known entry names its hash.
 - Pending holds at most 10,000 entries. When it is full, new entries that would wait are dropped, and sync brings them again later. Entries already waiting are never pushed out, so a flood of junk can't crowd out honest ones.
 - Verdicts are always worked out again from all the entries. An entry stays in the journal file even if a later entry changes its verdict (e.g., a revocation cut makes it void).
