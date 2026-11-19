@@ -26,3 +26,14 @@ pub fn id_to_hex(id: &Id) -> String {
 pub fn id_from_hex(text: &str) -> Option<Id> {
     Id::from_bytes(&from_hex(text)?).ok()
 }
+
+/// The hash part of an ID as hex, without the hash-type byte every ID
+/// starts with. This is what people see and type.
+pub fn digest_hex(id: &Id) -> String {
+    to_hex(id.digest())
+}
+
+/// The first 12 hex digits of the hash: enough to type it back.
+pub fn short(id: &Id) -> String {
+    digest_hex(id).chars().take(12).collect()
+}

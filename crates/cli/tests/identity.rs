@@ -39,12 +39,7 @@ fn a_new_identity_shows_in_whoami() {
     let mine = me::list(&home).unwrap();
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].branch, 0);
-    let hex: String = mine[0]
-        .id
-        .to_bytes()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let hex = journal_cli::hex::digest_hex(&mine[0].id);
     assert!(journal(&path, &["whoami"]).unwrap().contains(&hex));
 }
 

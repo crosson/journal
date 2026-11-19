@@ -1,7 +1,7 @@
 use std::fmt;
 use std::io;
 
-use journal_core::{EntryError, SeedError};
+use journal_core::{EntryError, JournalError, SeedError};
 use journal_store::StoreError;
 
 /// Why a command failed. Each one prints as a short, plain message.
@@ -17,6 +17,15 @@ pub enum CliError {
     /// A file under `me/<branch>/` is damaged.
     BadMeFile(u32),
     Entry(EntryError),
+    /// The journal refused our own new entry.
+    Refused(JournalError),
+    /// Our own new entry was not accepted right away.
+    NotAccepted,
+    NoSuchJournal(String),
+    /// More than one journal matches what was typed.
+    TooManyMatches(String),
+    /// A journal here with no identity of yours in it.
+    NotYours(String),
     Io(io::ErrorKind),
     Store(StoreError),
 }
@@ -32,6 +41,16 @@ impl fmt::Display for CliError {
             CliError::BadSeedFile(error) => write!(f, "the seed file is damaged: {error}"),
             CliError::BadMeFile(branch) => write!(f, "the files for identity {branch} are damaged"),
             CliError::Entry(error) => write!(f, "could not make the entry: {error}"),
+            CliError::Refused(error) => write!(f, "the journal refused this: {error}"),
+            CliError::NotAccepted => f.write_str("the journal did not accept this"),
+            CliError::NoSuchJournal(which) => write!(f, "no journal called '{which}'"),
+            CliError::TooManyMatches(which) => {
+                write!(
+                    f,
+                    "more than one journal matches '{which}'; type more of its ID"
+                )
+            }
+            CliError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             CliError::Io(kind) => write!(f, "file error: {kind}"),
             CliError::Store(error) => write!(f, "{error}"),
         }

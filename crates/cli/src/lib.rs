@@ -5,18 +5,22 @@
 use std::io::Write;
 
 use journal_core::Seed;
+use journal_core::journal::PostRights;
 use journal_core::seed::SEED_LEN;
 
 pub mod args;
 pub mod error;
 pub mod hex;
 pub mod home;
+pub mod journals;
 pub mod me;
 pub mod sign;
+pub mod topics;
+pub mod write;
 
 use args::{Command, HELP};
 pub use error::CliError;
-use hex::id_to_hex;
+use hex::{digest_hex, short};
 use home::Home;
 
 /// Run one command. `words` are what was typed after the program name.
@@ -28,6 +32,41 @@ pub fn run(words: &[String], out: &mut impl Write) -> Result<(), CliError> {
         Command::Init => init(&home, out)?,
         Command::WhoAmI => whoami(&home, out)?,
         Command::NewIdentity => new_identity(&home, out)?,
+        Command::CreateJournal { name, blank } => create_journal(&home, &name, blank, out)?,
+        Command::ListJournals => list_journals(&home, out)?,
+        Command::CreateTopic {
+            journal,
+            title,
+            description,
+            mods_only,
+        } => {
+            let rights = if mods_only {
+                PostRights::Mods
+            } else {
+                PostRights::Members
+            };
+            let mut open = journals::open(&home, &journal)?;
+            let id = topics::create_topic(&mut open, &title, &description, rights)?;
+            writeln!(out, "Made topic {}", short(&id))?;
+        }
+        Command::ListTopics { journal } => {
+            let open = journals::open(&home, &journal)?;
+            for topic in topics::list_topics(&open)? {
+                let mut notes = Vec::new();
+                if topic.post_rights == "mods" {
+                    notes.push("mods post");
+                }
+                if topic.archived {
+                    notes.push("archived");
+                }
+                let notes = if notes.is_empty() {
+                    String::new()
+                } else {
+                    format!("  ({})", notes.join(", "))
+                };
+                writeln!(out, "{}  {}{}", short(&topic.id), topic.title, notes)?;
+            }
+        }
     }
     Ok(())
 }
@@ -63,7 +102,7 @@ fn whoami(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
             out,
             "Identity {}: {}",
             identity.branch,
-            id_to_hex(&identity.id)
+            digest_hex(&identity.id)
         )?;
     }
     Ok(())
@@ -76,8 +115,36 @@ fn new_identity(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
         out,
         "Made identity {}: {}",
         identity.branch,
-        id_to_hex(&identity.id)
+        digest_hex(&identity.id)
     )?;
+    Ok(())
+}
+
+fn create_journal(
+    home: &Home,
+    name: &str,
+    blank: bool,
+    out: &mut impl Write,
+) -> Result<(), CliError> {
+    let seed = home.read_seed()?;
+    let mut open = journals::create(home, &seed, name)?;
+    if !blank {
+        topics::classic_template(&mut open)?;
+    }
+    writeln!(out, "Founded '{name}': {}", digest_hex(&open.store.id()))?;
+    writeln!(out, "You are identity {} in it.", open.me.branch)?;
+    Ok(())
+}
+
+fn list_journals(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
+    home.read_seed()?;
+    let all = journals::list(home)?;
+    if all.is_empty() {
+        writeln!(out, "No journals yet.")?;
+    }
+    for journal in all {
+        writeln!(out, "{}  {}", short(&journal.id), journal.name)?;
+    }
     Ok(())
 }
 
