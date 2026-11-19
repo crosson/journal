@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use journal_core::identity::build_identity;
+use journal_core::journal::Identities;
 use journal_core::{Id, SignedEnvelope};
 
 use crate::error::StoreError;
@@ -61,6 +63,18 @@ impl IdentityStore {
         }
         found.sort();
         Ok(found)
+    }
+
+    /// Every identity log we hold, read and checked. Logs with no inception
+    /// yet are left out: entries by those people wait.
+    pub fn load_all(&self) -> Result<Identities, StoreError> {
+        let mut states = Identities::new();
+        for identity in self.identities()? {
+            if let Ok(state) = build_identity(&identity, &self.entries(&identity)?) {
+                states.insert(identity, state);
+            }
+        }
+        Ok(states)
     }
 
     fn path_for(&self, identity: &Id) -> PathBuf {

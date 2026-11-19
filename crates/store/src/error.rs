@@ -1,7 +1,7 @@
 use std::fmt;
 use std::io;
 
-use journal_core::{EntryError, Id};
+use journal_core::{EntryError, Id, JournalError};
 
 /// Why a store file could not be read or written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +19,10 @@ pub enum StoreError {
     /// A stored body that does not unpack or no longer matches its hash.
     BodyDamaged(Id),
     NotAnIdentityEntry,
+    /// This entry belongs to a different journal.
+    WrongJournal,
+    /// The journal can't be read at all, e.g. its genesis doesn't check out.
+    Journal(JournalError),
 }
 
 impl fmt::Display for StoreError {
@@ -35,6 +39,8 @@ impl fmt::Display for StoreError {
             StoreError::NotAnIdentityEntry => {
                 f.write_str("this entry is not part of an identity log")
             }
+            StoreError::WrongJournal => f.write_str("this entry belongs to a different journal"),
+            StoreError::Journal(error) => write!(f, "journal can't be read: {error}"),
         }
     }
 }
