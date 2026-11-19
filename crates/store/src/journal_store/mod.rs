@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use journal_core::journal::{Bodies, Identities, JournalState, build_journal, view_journal};
+use journal_core::journal::{
+    Bodies, Identities, JournalState, JournalView, build_journal, view_journal,
+};
 use journal_core::{Id, JournalError, SignedEnvelope};
 
 use crate::body_store::BodyStore;
@@ -150,6 +152,11 @@ impl JournalStore {
         &self.state
     }
 
+    /// The journal as it looks now, words included (even hidden ones).
+    pub fn view(&self) -> JournalView {
+        view_journal(&self.state, &self.placed, &self.bodies)
+    }
+
     pub fn index(&self) -> &Index {
         &self.index
     }
@@ -290,7 +297,7 @@ impl JournalStore {
 
     /// Write the journal as it is now into the index.
     fn refresh_index(&mut self) -> Result<(), StoreError> {
-        let view = view_journal(&self.state, &self.placed, &self.bodies);
+        let view = self.view();
         self.index.fill(&view)
     }
 
