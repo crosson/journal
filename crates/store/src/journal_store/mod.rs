@@ -5,11 +5,12 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use journal_core::journal::{Bodies, Identities, JournalState, build_journal};
+use journal_core::journal::{Bodies, Identities, JournalState, build_journal, view_journal};
 use journal_core::{Id, JournalError, SignedEnvelope};
 
 use crate::body_store::BodyStore;
 use crate::error::StoreError;
+use crate::index::Index;
 use crate::journal_file::JournalFile;
 use crate::verdict::{BodyVerdict, Caps, Verdict};
 
@@ -34,6 +35,7 @@ pub struct JournalStore {
     refused: Vec<SignedEnvelope>,
     bodies: Bodies,
     state: JournalState,
+    index: Index,
 }
 
 const JOURNAL_FILE: &str = "journal.jrnl";
@@ -41,6 +43,7 @@ const PENDING_FILE: &str = "pending.jrnl";
 const REFUSED_FILE: &str = "refused.jrnl";
 const BODIES_DIR: &str = "bodies";
 const KEPT_DIR: &str = "kept";
+const INDEX_FILE: &str = "index.sqlite";
 
 impl JournalStore {
     /// Start a new journal folder from its genesis entry and body. The
@@ -70,7 +73,8 @@ impl JournalStore {
         let kept_store = BodyStore::open(&dir.join(KEPT_DIR))?;
         body_store.put(genesis_body)?;
         journal_file.append(genesis)?;
-        Ok(JournalStore {
+        let index = Index::create(&dir.join(INDEX_FILE))?;
+        let mut store = JournalStore {
             id: genesis.id,
             caps: Caps::default(),
             journal_file,
@@ -84,7 +88,10 @@ impl JournalStore {
             refused: Vec::new(),
             bodies,
             state,
-        })
+            index,
+        };
+        store.refresh_index()?;
+        Ok(store)
     }
 
     /// Open a journal folder made by `create` and judge its entries.
@@ -121,10 +128,12 @@ impl JournalStore {
             refused: refused.entries,
             bodies,
             state,
+            index: Index::create(&dir.join(INDEX_FILE))?,
         };
         // Identity logs may have changed while we were closed.
         store.judge(identities)?;
         store.settle()?;
+        store.refresh_index()?;
         Ok(store)
     }
 
@@ -139,6 +148,10 @@ impl JournalStore {
 
     pub fn state(&self) -> &JournalState {
         &self.state
+    }
+
+    pub fn index(&self) -> &Index {
+        &self.index
     }
 
     /// Entries in the journal file, in file order.
@@ -190,6 +203,7 @@ impl JournalStore {
             self.pending_file.append(entry)?;
         }
         self.settle()?;
+        self.refresh_index()?;
         Ok(verdict)
     }
 
@@ -210,13 +224,21 @@ impl JournalStore {
         self.bodies.insert(hash, bytes.to_vec());
         self.judge(identities)?;
         self.settle()?;
+        self.refresh_index()?;
         Ok(BodyVerdict::Kept)
     }
 
     /// Judge again after identity logs change.
     pub fn recheck(&mut self, identities: &Identities) -> Result<(), StoreError> {
         self.judge(identities)?;
-        self.settle()
+        self.settle()?;
+        self.refresh_index()
+    }
+
+    /// Write the journal as it is now into the index.
+    fn refresh_index(&mut self) -> Result<(), StoreError> {
+        let view = view_journal(&self.state, &self.placed, &self.bodies);
+        self.index.fill(&view)
     }
 
     /// Does an entry we keep name this body? A rejected entry may copy an

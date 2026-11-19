@@ -10,6 +10,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::error::StoreError;
 
+mod fill;
 mod schema;
 
 #[derive(Debug)]
