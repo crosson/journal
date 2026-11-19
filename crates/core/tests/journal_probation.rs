@@ -3,10 +3,8 @@
 
 mod common;
 
-use std::collections::BTreeSet;
-
 use common::journal::*;
-use journal_core::journal::{JournalState, Knobs, PostRights};
+use journal_core::journal::{JournalState, Knobs, Past, PostRights};
 use journal_core::{Id, JournalError};
 
 /// A topic, and Carol joined. Default knobs: bar 3, approval on.
@@ -26,8 +24,8 @@ fn forum() -> (Journal, Id, Id) {
     forum_with(knobs())
 }
 
-fn all(state: &JournalState) -> BTreeSet<Id> {
-    state.accepted.keys().copied().collect()
+fn all(state: &JournalState) -> Past {
+    state.everything()
 }
 
 fn graduated(state: &JournalState, who: Person) -> bool {

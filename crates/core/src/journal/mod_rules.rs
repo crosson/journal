@@ -1,20 +1,20 @@
 //! Rules and state for pin, lock, and move (SPEC §6.2). Any mod may undo any
 //! mod's action; admins deal with mods who squabble.
 
-use std::collections::BTreeSet;
-
 use crate::error::JournalError;
 use crate::id::Id;
 use crate::journal::content_rules::require_live_post;
 use crate::journal::facts::JournalFacts;
+use crate::journal::past::Past;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
+use crate::registry::MOD_PIN;
 
 /// Pin, lock, and move all need a mod and a post that isn't deleted.
 pub fn check_post_action(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     post: &Id,
 ) -> Result<(), JournalError> {
@@ -27,7 +27,7 @@ pub fn check_post_action(
 pub fn check_move(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     post: &Id,
     to_topic: &Id,
@@ -48,7 +48,7 @@ pub fn require_mod(settings: &Settings, author: &Id) -> Result<(), JournalError>
 
 impl JournalState {
     /// The topic a post is in now: where it was made, or where it was last moved.
-    pub fn post_topic(&self, post: &Id, past: &BTreeSet<Id>) -> Option<Id> {
+    pub fn post_topic(&self, post: &Id, past: &Past) -> Option<Id> {
         let made_in = match self.content_in(post, past) {
             Some((JournalFacts::PostCreate { topic }, _)) => *topic,
             _ => return None,
@@ -61,7 +61,7 @@ impl JournalState {
     }
 
     /// The pin position, or None if not pinned.
-    pub fn pin_position(&self, post: &Id, past: &BTreeSet<Id>) -> Option<u16> {
+    pub fn pin_position(&self, post: &Id, past: &Past) -> Option<u16> {
         let pins = self.post_changes(post, past, |facts| match facts {
             JournalFacts::ModPin { position, .. } => Some(*position),
             _ => None,
@@ -69,7 +69,7 @@ impl JournalState {
         self.latest(&pins).flatten()
     }
 
-    pub fn is_locked(&self, post: &Id, past: &BTreeSet<Id>) -> bool {
+    pub fn is_locked(&self, post: &Id, past: &Past) -> bool {
         let locks = self.post_changes(post, past, |facts| match facts {
             JournalFacts::ModLock { locked, .. } => Some(*locked),
             _ => None,
@@ -78,8 +78,15 @@ impl JournalState {
     }
 
     /// Pinned posts in a topic: by position, then lower hash first.
-    pub fn pinned_in(&self, topic: &Id, past: &BTreeSet<Id>) -> Vec<Id> {
-        let mut pinned: Vec<(u16, Id)> = past
+    pub fn pinned_in(&self, topic: &Id, past: &Past) -> Vec<Id> {
+        let pinned_posts: std::collections::BTreeSet<Id> = self
+            .of_type_in(MOD_PIN, past)
+            .filter_map(|(_, e)| match e.facts {
+                JournalFacts::ModPin { post, .. } => Some(post),
+                _ => None,
+            })
+            .collect();
+        let mut pinned: Vec<(u16, Id)> = pinned_posts
             .iter()
             .filter(|id| self.post_topic(id, past) == Some(*topic))
             .filter_map(|id| self.pin_position(id, past).map(|at| (at, *id)))
@@ -92,23 +99,19 @@ impl JournalState {
     fn post_changes<T>(
         &self,
         post: &Id,
-        past: &BTreeSet<Id>,
+        past: &Past,
         pick: impl Fn(&JournalFacts) -> Option<T>,
     ) -> Vec<(Id, T)> {
-        past.iter()
-            .filter_map(|id| {
-                let facts = &self.accepted.get(id)?.facts;
-                let target = match facts {
-                    JournalFacts::ModPin { post, .. }
-                    | JournalFacts::ModLock { post, .. }
-                    | JournalFacts::ModMove { post, .. } => post,
-                    _ => return None,
-                };
-                if target != post {
-                    return None;
-                }
-                pick(facts).map(|value| (*id, value))
+        self.pointing_in(*post, past)
+            .filter(|(_, e)| {
+                matches!(
+                    e.facts,
+                    JournalFacts::ModPin { .. }
+                        | JournalFacts::ModLock { .. }
+                        | JournalFacts::ModMove { .. }
+                )
             })
+            .filter_map(|(id, e)| pick(&e.facts).map(|value| (id, value)))
             .collect()
     }
 }

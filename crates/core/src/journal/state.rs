@@ -7,6 +7,7 @@ use crate::id::Id;
 use crate::journal::facts::JournalFacts;
 use crate::journal::knobs::Knobs;
 use crate::journal::members::AdmitInfo;
+use crate::journal::past::{Lane, Past};
 use crate::keys::PublicKey;
 
 /// One entry that passed every check.
@@ -15,7 +16,7 @@ pub struct Accepted {
     pub author: Id,
     pub facts: JournalFacts,
     /// Every entry this one had seen: its causal past, not counting itself.
-    pub past: BTreeSet<Id>,
+    pub past: Past,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,13 +49,23 @@ pub struct JournalState {
     pub missing_bodies: Vec<Id>,
     /// Void entries: links in the history with no effect (SPEC §9.4). Each
     /// maps to its causal past, so later entries can still find theirs.
-    pub links: BTreeMap<Id, BTreeSet<Id>>,
+    pub links: BTreeMap<Id, Past>,
+    /// The lane and position of every placed entry (see `past.rs`).
+    pub lanes: BTreeMap<Id, (Lane, u64)>,
+    /// The last entry in each lane, by lane number.
+    pub lane_ends: Vec<Id>,
     /// Signer and `seq` of every accepted entry, for device chains.
     pub signed: BTreeMap<Id, (PublicKey, u64)>,
     pub forks: Vec<ForkProof>,
     /// Bodies that match their hash but break the rules: proof that this
     /// device misbehaved (SPEC §9.7). Kept even when the entry is covered.
     pub bad_bodies: Vec<BadBody>,
+    /// Accepted entries that point at each thing (see `index.rs`). Sorted.
+    pub pointing_at: BTreeMap<Id, BTreeSet<Id>>,
+    /// Accepted entries of each type. Sorted.
+    pub by_type: BTreeMap<&'static str, BTreeSet<Id>>,
+    /// Each author's accepted posts. Sorted.
+    pub posts_by_author: BTreeMap<Id, BTreeSet<Id>>,
     /// Set when an entry needs a newer protocol level than this code knows.
     /// The client should go read-only for this journal (SPEC §13.5).
     pub needs_newer: bool,
@@ -83,23 +94,66 @@ impl JournalState {
     pub fn is_before(&self, a: &Id, b: &Id) -> bool {
         self.accepted
             .get(b)
-            .is_some_and(|entry| entry.past.contains(a))
+            .is_some_and(|entry| self.in_past(&entry.past, a))
+    }
+
+    /// Is `id` in this past? Only placed entries can be.
+    pub fn in_past(&self, past: &Past, id: &Id) -> bool {
+        if let Past::Everything = past {
+            return self.accepted.contains_key(id);
+        }
+        self.lanes
+            .get(id)
+            .is_some_and(|(lane, at)| past.lane_position(*lane).is_some_and(|seen| seen >= *at))
+    }
+
+    /// What a placed entry had seen, counting itself.
+    fn seen_by(&self, id: &Id) -> Option<Past> {
+        let past = match self.accepted.get(id) {
+            Some(entry) => &entry.past,
+            None => self.links.get(id)?,
+        };
+        let (lane, at) = self.lanes.get(id)?;
+        Some(past.with(&[(*lane, *at)]))
     }
 
     /// The causal past of a new entry with these parents: the parents and all
     /// they had seen. None if a parent has not been accepted.
     /// Void entries count too: they stay as links (SPEC §9.4).
-    pub fn past_of(&self, parents: &[Id]) -> Option<BTreeSet<Id>> {
-        let mut past = BTreeSet::new();
-        for parent in parents {
-            let parent_past = match self.accepted.get(parent) {
-                Some(entry) => &entry.past,
-                None => self.links.get(parent)?,
-            };
-            past.insert(*parent);
-            past.extend(parent_past.iter().copied());
+    pub fn past_of(&self, parents: &[Id]) -> Option<Past> {
+        let mut past = Past::nothing();
+        for (n, parent) in parents.iter().enumerate() {
+            let seen = self.seen_by(parent)?;
+            if n == 0 {
+                past = seen;
+            } else if !self.in_past(&past, parent) {
+                // A parent already seen brings nothing new: pasts are closed.
+                let more: Vec<(Lane, u64)> = seen.lanes().into_iter().collect();
+                past = past.with(&more);
+            }
         }
         Some(past)
+    }
+
+    /// A past holding every accepted entry: the journal as it is now.
+    pub fn everything(&self) -> Past {
+        Past::Everything
+    }
+
+    /// Give a newly placed entry its lane: the end of its device's lane if
+    /// `prev` ends one, or else a new lane (SPEC §9.2 chains; see `past.rs`).
+    pub(crate) fn place_in_lane(&mut self, id: Id, prev: Option<Id>, at: u64) {
+        let lane = match prev.and_then(|p| self.lanes.get(&p).map(|(lane, _)| (*lane, p))) {
+            Some((lane, p)) if self.lane_ends.get(lane as usize) == Some(&p) => {
+                self.lane_ends[lane as usize] = id;
+                lane
+            }
+            _ => {
+                self.lane_ends.push(id);
+                Lane::try_from(self.lane_ends.len() - 1).unwrap_or(Lane::MAX)
+            }
+        };
+        self.lanes.insert(id, (lane, at));
     }
 
     /// Of these changes to one setting, the one that wins (SPEC §9.4): drop any

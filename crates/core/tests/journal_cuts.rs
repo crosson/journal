@@ -3,11 +3,9 @@
 
 mod common;
 
-use std::collections::BTreeSet;
-
 use common::journal::*;
 use journal_core::identity::{IdentityFacts, build_identity};
-use journal_core::journal::{JournalFacts, JournalState, LeaveCut, PostRights};
+use journal_core::journal::{JournalFacts, JournalState, LeaveCut, Past, PostRights};
 use journal_core::{Id, JournalError};
 
 /// Alice makes a topic; Carol and Dave join. Returns (journal, topic, last admit).
@@ -24,8 +22,8 @@ fn forum() -> (Journal, Id, Id) {
     (journal, topic, dave)
 }
 
-fn all(state: &JournalState) -> BTreeSet<Id> {
-    state.accepted.keys().copied().collect()
+fn all(state: &JournalState) -> Past {
+    state.everything()
 }
 
 fn void(state: &JournalState, id: Id) -> bool {

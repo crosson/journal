@@ -3,10 +3,8 @@
 
 mod common;
 
-use std::collections::BTreeSet;
-
 use common::journal::*;
-use journal_core::journal::{JournalState, PostRights, Role, Sweep};
+use journal_core::journal::{JournalState, Past, PostRights, Role, Sweep};
 use journal_core::{Id, JournalError};
 
 /// A topic, Carol and Dave joined, and Carol made a mod. Returns
@@ -29,8 +27,8 @@ fn forum() -> (Journal, Id, Id) {
     with_mod_carol(Journal::without_probation())
 }
 
-fn all(state: &JournalState) -> BTreeSet<Id> {
-    state.accepted.keys().copied().collect()
+fn all(state: &JournalState) -> Past {
+    state.everything()
 }
 
 #[test]

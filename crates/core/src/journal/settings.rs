@@ -1,13 +1,13 @@
 //! The journal's settings as some entry saw them (SPEC §6.5: knob changes apply going forward only).
 
-use std::collections::BTreeSet;
-
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
 use crate::journal::genesis::PostRights;
 use crate::journal::knobs::{KnobChanges, Knobs};
 use crate::journal::members::Member;
+use crate::journal::past::Past;
 use crate::journal::state::JournalState;
+use crate::registry::{JOURNAL_KNOBS, TOPIC_CREATE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Topic {
@@ -61,7 +61,7 @@ impl Settings {
 
 impl JournalState {
     /// Settings as seen by an entry whose causal past is `past`.
-    pub fn settings_at(&self, past: &BTreeSet<Id>) -> Settings {
+    pub fn settings_at(&self, past: &Past) -> Settings {
         Settings {
             knobs: self.knobs_at(past),
             admins: self.admins_at(past),
@@ -73,15 +73,15 @@ impl JournalState {
 
     /// Settings with every accepted entry counted.
     pub fn current(&self) -> Settings {
-        let all: BTreeSet<Id> = self.accepted.keys().copied().collect();
+        let all = self.everything();
         self.settings_at(&all)
     }
 
-    fn knobs_at(&self, past: &BTreeSet<Id>) -> Knobs {
-        let changes: Vec<(Id, KnobChanges)> = past
-            .iter()
-            .filter_map(|id| match &self.accepted.get(id)?.facts {
-                JournalFacts::Knobs(changes) => Some((*id, *changes)),
+    fn knobs_at(&self, past: &Past) -> Knobs {
+        let changes: Vec<(Id, KnobChanges)> = self
+            .of_type_in(JOURNAL_KNOBS, past)
+            .filter_map(|(id, e)| match &e.facts {
+                JournalFacts::Knobs(changes) => Some((id, *changes)),
                 _ => None,
             })
             .collect();
@@ -108,41 +108,32 @@ impl JournalState {
         knobs
     }
 
-    fn topics_at(&self, past: &BTreeSet<Id>) -> Vec<Topic> {
+    fn topics_at(&self, past: &Past) -> Vec<Topic> {
         let mut topics = Vec::new();
-        for id in past {
-            let Some(entry) = self.accepted.get(id) else {
-                continue;
-            };
+        for (id, entry) in self.of_type_in(TOPIC_CREATE, past) {
             if let JournalFacts::TopicCreate { post_rights } = entry.facts {
-                topics.push(self.topic_at(*id, post_rights, past));
+                topics.push(self.topic_at(id, post_rights, past));
             }
         }
         topics
     }
 
     /// Apply the updates to one topic, each field on its own.
-    fn topic_at(&self, id: Id, post_rights: PostRights, past: &BTreeSet<Id>) -> Topic {
+    fn topic_at(&self, id: Id, post_rights: PostRights, past: &Past) -> Topic {
         let mut rights_changes = Vec::new();
         let mut archived_changes = Vec::new();
-        for update_id in past {
-            let Some(entry) = self.accepted.get(update_id) else {
-                continue;
-            };
+        for (update_id, entry) in self.pointing_in(id, past) {
             if let JournalFacts::TopicUpdate {
-                topic,
                 post_rights,
                 archived,
+                ..
             } = entry.facts
             {
-                if topic != id {
-                    continue;
-                }
                 if let Some(rights) = post_rights {
-                    rights_changes.push((*update_id, rights));
+                    rights_changes.push((update_id, rights));
                 }
                 if let Some(archived) = archived {
-                    archived_changes.push((*update_id, archived));
+                    archived_changes.push((update_id, archived));
                 }
             }
         }

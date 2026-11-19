@@ -1,16 +1,15 @@
 //! Probation and graduation (SPEC §6.4): N counted posts, never days.
 
-use std::collections::BTreeSet;
-
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
 use crate::journal::members::Member;
+use crate::journal::past::Past;
 use crate::journal::state::JournalState;
 
 impl JournalState {
     /// Has this member graduated, as seen from `past`? Only things after their
     /// current admit count, so coming back means starting over.
-    pub fn is_graduated(&self, member: &Member, past: &BTreeSet<Id>) -> bool {
+    pub fn is_graduated(&self, member: &Member, past: &Past) -> bool {
         if member.bar == 0 || self.member_approved(member, past) {
             return true;
         }
@@ -19,26 +18,26 @@ impl JournalState {
         if self.granted_a_role_after(&member.identity, &start, past) {
             return true;
         }
-        let counted = past
-            .iter()
+        let counted = self
+            .posts_by_author
+            .get(&member.identity)
+            .into_iter()
+            .flatten()
+            .filter(|id| self.in_past(past, id))
             .filter(|id| self.is_counted_post(member, id, past))
             .count();
         counted >= usize::from(member.bar)
     }
 
     /// A `mod.approve` of the member themselves, after they joined.
-    fn member_approved(&self, member: &Member, past: &BTreeSet<Id>) -> bool {
-        past.iter().any(|id| {
-            let approves_them = matches!(
-                self.accepted.get(id).map(|e| &e.facts),
-                Some(JournalFacts::ModApprove { target }) if *target == member.identity
-            );
-            approves_them && self.after_admit(member, id)
+    fn member_approved(&self, member: &Member, past: &Past) -> bool {
+        self.pointing_in(member.identity, past).any(|(id, e)| {
+            matches!(e.facts, JournalFacts::ModApprove { .. }) && self.after_admit(member, &id)
         })
     }
 
     /// Their own post, after they joined, that was approved or needed no approval.
-    fn is_counted_post(&self, member: &Member, id: &Id, past: &BTreeSet<Id>) -> bool {
+    fn is_counted_post(&self, member: &Member, id: &Id, past: &Past) -> bool {
         let Some(entry) = self.accepted.get(id) else {
             return false;
         };
@@ -57,7 +56,7 @@ impl JournalState {
     }
 
     /// Is this post or comment held back from display, waiting for a mod?
-    pub fn is_held(&self, id: &Id, past: &BTreeSet<Id>) -> bool {
+    pub fn is_held(&self, id: &Id, past: &Past) -> bool {
         self.held_when_made.contains(id) && !self.is_approved(id, past)
     }
 }

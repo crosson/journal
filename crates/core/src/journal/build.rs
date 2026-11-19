@@ -13,6 +13,7 @@ use crate::journal::device::{Identities, SignerVerdict, check_signer};
 use crate::journal::entry_rules::check_entry;
 use crate::journal::facts::{JournalFacts, read_journal_facts};
 use crate::journal::member_rules::{admit_info, revoked_people};
+use crate::journal::past::Past;
 use crate::journal::quorum::quorum_digest;
 use crate::journal::settings::Settings;
 use crate::journal::state::{Accepted, JournalState};
@@ -156,6 +157,7 @@ fn start_from_genesis(
         return Err(JournalError::NoGenesis);
     };
     let facts = read_journal_facts(&genesis.envelope)?;
+    let genesis_facts = facts.clone();
     let JournalFacts::Genesis { admins, knobs, .. } = &facts else {
         return Err(JournalError::NoGenesis);
     };
@@ -168,10 +170,10 @@ fn start_from_genesis(
         Accepted {
             author: founder,
             facts,
-            past: BTreeSet::new(),
+            past: Past::default(),
         },
     );
-    Ok(JournalState {
+    let mut state = JournalState {
         id: *journal,
         founder,
         genesis_admins,
@@ -189,8 +191,16 @@ fn start_from_genesis(
         links: BTreeMap::new(),
         signed: BTreeMap::from([(*journal, (genesis.envelope.signer, genesis.envelope.seq))]),
         forks: Vec::new(),
+        pointing_at: BTreeMap::new(),
+        by_type: BTreeMap::new(),
+        posts_by_author: BTreeMap::new(),
+        lanes: BTreeMap::new(),
+        lane_ends: Vec::new(),
         needs_newer: false,
-    })
+    };
+    state.index(*journal, founder, &genesis_facts);
+    state.place_in_lane(*journal, None, genesis.envelope.seq);
+    Ok(state)
 }
 
 /// Checks that need only the entry and the journal ID.
@@ -223,6 +233,8 @@ fn judge_in_causal_order(
             if voided.contains(&entry.id) {
                 progress = true;
                 state.links.insert(entry.id, past);
+                // A void entry's chain was never checked: it gets its own lane.
+                state.place_in_lane(entry.id, None, 0);
                 continue;
             }
             match check_signer(state, identities, entry, &facts) {
@@ -280,7 +292,7 @@ fn accept(
     settings: &Settings,
     entry: &SignedEnvelope,
     facts: JournalFacts,
-    past: BTreeSet<Id>,
+    past: Past,
 ) {
     let Some(author) = entry.envelope.author else {
         return;
@@ -319,6 +331,8 @@ fn accept(
         }
         _ => {}
     }
+    state.index(entry.id, author, &facts);
+    state.place_in_lane(entry.id, entry.envelope.prev, entry.envelope.seq);
     state.accepted.insert(
         entry.id,
         Accepted {

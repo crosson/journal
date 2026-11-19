@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::JournalError;
 use crate::id::Id;
+use crate::journal::past::Past;
 use crate::journal::state::{ForkProof, JournalState};
 use crate::keys::PublicKey;
 use crate::signed::SignedEnvelope;
@@ -14,7 +15,7 @@ use crate::signed::SignedEnvelope;
 pub fn check_chain(
     state: &JournalState,
     entry: &SignedEnvelope,
-    past: &BTreeSet<Id>,
+    past: &Past,
 ) -> Result<(), JournalError> {
     let Some(prev) = entry.envelope.prev else {
         // `seq` 0 with no `prev`: the envelope check makes sure they agree.
@@ -23,7 +24,7 @@ pub fn check_chain(
     if state.links.contains_key(&prev) {
         return Err(JournalError::PrevVoid);
     }
-    if !past.contains(&prev) {
+    if !state.in_past(past, &prev) {
         return Err(JournalError::PrevNotInPast);
     }
     let Some(before) = state.signed.get(&prev) else {

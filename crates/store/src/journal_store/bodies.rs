@@ -13,7 +13,7 @@ use crate::error::StoreError;
 impl JournalStore {
     /// Why each entry naming a body was removed (None if it wasn't), by hash.
     fn removals_by_body(&self) -> BTreeMap<Id, Vec<(&SignedEnvelope, Option<Removal>)>> {
-        let all: BTreeSet<Id> = self.state.accepted.keys().copied().collect();
+        let all = self.state.everything();
         let mut by_hash: BTreeMap<Id, Vec<_>> = BTreeMap::new();
         for entry in self.placed.iter().chain(&self.waiting) {
             if let Some(hash) = entry.envelope.body_hash {

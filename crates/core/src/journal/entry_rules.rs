@@ -1,7 +1,5 @@
 //! The rules an entry must pass, given the journal as it saw it (SPEC §9.2 step 3).
 
-use std::collections::BTreeSet;
-
 use crate::error::JournalError;
 use crate::id::Id;
 use crate::journal::content_rules::{
@@ -16,6 +14,7 @@ use crate::journal::member_rules::{
     check_member_revoke,
 };
 use crate::journal::mod_rules::{check_move, check_post_action};
+use crate::journal::past::Past;
 use crate::journal::quorum::check_quorum;
 use crate::journal::roles::{check_role_grant, check_role_revoke};
 use crate::journal::settings::Settings;
@@ -26,7 +25,7 @@ use crate::signed::SignedEnvelope;
 pub fn check_entry(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     entry: &SignedEnvelope,
     facts: &JournalFacts,
     identities: &Identities,
@@ -98,7 +97,7 @@ fn check_any_quorum(
     state: &JournalState,
     settings: &Settings,
     identities: &Identities,
-    past: &BTreeSet<Id>,
+    past: &Past,
     entry: &SignedEnvelope,
     facts: &JournalFacts,
 ) -> Result<(), JournalError> {

@@ -1,40 +1,39 @@
 //! Who holds a role, and the rules for granting and removing roles (SPEC §6.1, §6.9).
 
-use std::collections::BTreeSet;
-
 use crate::error::JournalError;
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
+use crate::journal::past::Past;
 use crate::journal::role_facts::Role;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
 use crate::limits::MAX_ADMINS;
+use crate::registry::{ROLE_GRANT, ROLE_REVOKE};
 
 impl JournalState {
     /// Holders of `role` as seen from `past`. For each person the latest grant
     /// or removal wins; leaving or being revoked after a grant cancels it.
     /// Genesis admins count as granted at genesis. Sorted.
-    pub fn role_holders(&self, role: Role, past: &BTreeSet<Id>) -> Vec<Id> {
+    pub fn role_holders(&self, role: Role, past: &Past) -> Vec<Id> {
         let mut changes: Vec<(Id, Id, bool)> = Vec::new();
         if role == Role::Admin {
             for admin in &self.genesis_admins {
                 changes.push((self.id, *admin, true));
             }
         }
-        for id in past {
-            let Some(entry) = self.accepted.get(id) else {
-                continue;
-            };
+        let grants = self.of_type_in(ROLE_GRANT, past);
+        let revokes = self.of_type_in(ROLE_REVOKE, past);
+        for (id, entry) in grants.chain(revokes) {
             match &entry.facts {
                 JournalFacts::RoleGrant {
                     target, role: r, ..
                 } if *r == role => {
-                    changes.push((*id, *target, true));
+                    changes.push((id, *target, true));
                 }
                 JournalFacts::RoleRevoke {
                     target, role: r, ..
                 } if *r == role => {
-                    changes.push((*id, *target, false));
+                    changes.push((id, *target, false));
                 }
                 _ => {}
             }
@@ -48,7 +47,7 @@ impl JournalState {
             .collect()
     }
 
-    fn holds(&self, person: &Id, changes: &[(Id, Id, bool)], past: &BTreeSet<Id>) -> bool {
+    fn holds(&self, person: &Id, changes: &[(Id, Id, bool)], past: &Past) -> bool {
         let mine: Vec<(Id, (Id, bool))> = changes
             .iter()
             .filter(|(_, who, _)| who == person)
@@ -61,13 +60,9 @@ impl JournalState {
     }
 
     /// Was this person ever granted a role after `start` (their admit)?
-    pub fn granted_a_role_after(&self, person: &Id, start: &Id, past: &BTreeSet<Id>) -> bool {
-        past.iter().any(|id| {
-            let granted = matches!(
-                self.accepted.get(id).map(|e| &e.facts),
-                Some(JournalFacts::RoleGrant { target, .. }) if target == person
-            );
-            granted && self.is_before(start, id)
+    pub fn granted_a_role_after(&self, person: &Id, start: &Id, past: &Past) -> bool {
+        self.pointing_in(*person, past).any(|(id, e)| {
+            matches!(e.facts, JournalFacts::RoleGrant { .. }) && self.is_before(start, &id)
         })
     }
 }

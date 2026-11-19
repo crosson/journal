@@ -3,10 +3,8 @@
 
 mod common;
 
-use std::collections::BTreeSet;
-
 use common::journal::*;
-use journal_core::journal::{JournalState, PostRights};
+use journal_core::journal::{JournalState, Past, PostRights};
 use journal_core::{Id, JournalError};
 
 /// Alice makes a topic; Carol joins. Returns (journal, topic, Carol's admit).
@@ -22,8 +20,8 @@ fn forum() -> (Journal, Id, Id) {
     (journal, topic, carol)
 }
 
-fn everything(state: &JournalState) -> BTreeSet<Id> {
-    state.accepted.keys().copied().collect()
+fn everything(state: &JournalState) -> Past {
+    state.everything()
 }
 
 fn stars(state: &JournalState, post: Id) -> usize {

@@ -1,20 +1,20 @@
 //! Hide, prune, and revoke sweeps (SPEC §6.2, §9.5). Mods hide; only admins
 //! prune. Any mod may unhide.
 
-use std::collections::BTreeSet;
-
 use crate::error::JournalError;
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
 use crate::journal::mod_rules::require_mod;
+use crate::journal::past::Past;
 use crate::journal::reason::Sweep;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
+use crate::registry::MEMBER_REVOKE;
 
 pub fn check_hide(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     target: &Id,
 ) -> Result<(), JournalError> {
@@ -26,7 +26,7 @@ pub fn check_hide(
 pub fn check_prune(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     target: &Id,
 ) -> Result<(), JournalError> {
@@ -48,7 +48,7 @@ pub fn check_prune(
 
 fn require_live_original(
     state: &JournalState,
-    past: &BTreeSet<Id>,
+    past: &Past,
     target: &Id,
 ) -> Result<(), JournalError> {
     match state.content_in(target, past) {
@@ -80,7 +80,7 @@ fn is_mod_action(facts: &JournalFacts) -> bool {
 impl JournalState {
     /// Revokes in `past` whose sweep reaches this post or comment: the author
     /// was removed by it, and the content was written before it.
-    fn sweeps_of(&self, target: &Id, past: &BTreeSet<Id>) -> Vec<(Id, Sweep)> {
+    fn sweeps_of(&self, target: &Id, past: &Past) -> Vec<(Id, Sweep)> {
         let author = match self.accepted.get(target) {
             Some(entry)
                 if matches!(
@@ -92,10 +92,10 @@ impl JournalState {
             }
             _ => return Vec::new(),
         };
-        past.iter()
-            .filter_map(|id| match self.accepted.get(id).map(|e| &e.facts) {
-                Some(JournalFacts::MemberRevoke { sweep, .. }) if *sweep != Sweep::None => {
-                    Some((*id, *sweep))
+        self.of_type_in(MEMBER_REVOKE, past)
+            .filter_map(|(id, e)| match e.facts {
+                JournalFacts::MemberRevoke { sweep, .. } if sweep != Sweep::None => {
+                    Some((id, sweep))
                 }
                 _ => None,
             })
@@ -107,13 +107,11 @@ impl JournalState {
     }
 
     /// Hidden now? The latest hide or unhide wins; a hide sweep counts as a hide.
-    pub fn is_hidden(&self, target: &Id, past: &BTreeSet<Id>) -> bool {
-        let mut changes: Vec<(Id, bool)> = past
-            .iter()
-            .filter_map(|id| match self.accepted.get(id).map(|e| &e.facts) {
-                Some(JournalFacts::ModHide {
-                    target: t, hidden, ..
-                }) if t == target => Some((*id, *hidden)),
+    pub fn is_hidden(&self, target: &Id, past: &Past) -> bool {
+        let mut changes: Vec<(Id, bool)> = self
+            .pointing_in(*target, past)
+            .filter_map(|(id, e)| match e.facts {
+                JournalFacts::ModHide { hidden, .. } => Some((id, hidden)),
                 _ => None,
             })
             .collect();
@@ -126,13 +124,10 @@ impl JournalState {
     }
 
     /// Was it ever hidden? Covering is permanent (SPEC §9.7).
-    pub fn was_hidden(&self, target: &Id, past: &BTreeSet<Id>) -> bool {
-        let hidden_directly = past.iter().any(|id| {
-            matches!(
-                self.accepted.get(id).map(|e| &e.facts),
-                Some(JournalFacts::ModHide { target: t, hidden: true, .. }) if t == target
-            )
-        });
+    pub fn was_hidden(&self, target: &Id, past: &Past) -> bool {
+        let hidden_directly = self
+            .pointing_in(*target, past)
+            .any(|(_, e)| matches!(e.facts, JournalFacts::ModHide { hidden: true, .. }));
         hidden_directly
             || self
                 .sweeps_of(target, past)
@@ -141,13 +136,10 @@ impl JournalState {
     }
 
     /// Pruned for good, directly or by a prune sweep.
-    pub fn is_pruned(&self, target: &Id, past: &BTreeSet<Id>) -> bool {
-        let pruned_directly = past.iter().any(|id| {
-            matches!(
-                self.accepted.get(id).map(|e| &e.facts),
-                Some(JournalFacts::ModPrune { target: t, .. }) if t == target
-            )
-        });
+    pub fn is_pruned(&self, target: &Id, past: &Past) -> bool {
+        let pruned_directly = self
+            .pointing_in(*target, past)
+            .any(|(_, e)| matches!(e.facts, JournalFacts::ModPrune { .. }));
         pruned_directly
             || self
                 .sweeps_of(target, past)

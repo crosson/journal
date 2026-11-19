@@ -1,13 +1,13 @@
 //! Rules for posts, comments, edits, stars, and deletes (SPEC §5, §9.3, §9.6).
 
-use std::collections::BTreeSet;
-
 use crate::error::JournalError;
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
 use crate::journal::genesis::PostRights;
+use crate::journal::past::Past;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
+use crate::registry::MEMBER_LEAVE;
 
 /// Members (probation too) post in a topic that exists, isn't archived, and
 /// lets them. Mods-only topics take admins for now; mods come in Step 3.5.
@@ -31,7 +31,7 @@ pub fn check_post(
 pub fn check_comment(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     post: &Id,
     body_len: u32,
@@ -48,7 +48,7 @@ pub fn check_comment(
 pub fn check_edit(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     target: &Id,
     body_len: u32,
@@ -61,7 +61,7 @@ pub fn check_edit(
 pub fn check_star(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     post: &Id,
 ) -> Result<(), JournalError> {
@@ -72,7 +72,7 @@ pub fn check_star(
 pub fn check_delete(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     target: &Id,
 ) -> Result<(), JournalError> {
@@ -94,11 +94,7 @@ fn check_size(settings: &Settings, body_len: u32) -> Result<(), JournalError> {
     }
 }
 
-pub fn require_live_post(
-    state: &JournalState,
-    past: &BTreeSet<Id>,
-    post: &Id,
-) -> Result<(), JournalError> {
+pub fn require_live_post(state: &JournalState, past: &Past, post: &Id) -> Result<(), JournalError> {
     match state.content_in(post, past) {
         Some((JournalFacts::PostCreate { .. }, _)) => {}
         _ => return Err(JournalError::UnknownPost),
@@ -111,7 +107,7 @@ pub fn require_live_post(
 
 fn require_own_original(
     state: &JournalState,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     target: &Id,
 ) -> Result<(), JournalError> {
@@ -133,8 +129,8 @@ fn require_own_original(
 
 impl JournalState {
     /// An accepted entry in `past`, with its author.
-    pub fn content_in(&self, id: &Id, past: &BTreeSet<Id>) -> Option<(&JournalFacts, Id)> {
-        if !past.contains(id) {
+    pub fn content_in(&self, id: &Id, past: &Past) -> Option<(&JournalFacts, Id)> {
+        if !self.in_past(past, id) {
             return None;
         }
         self.accepted.get(id).map(|e| (&e.facts, e.author))
@@ -142,25 +138,29 @@ impl JournalState {
 
     /// Deleted by its author, directly or by leaving with `delete_content`
     /// after writing it (SPEC §9.6).
-    pub fn is_deleted(&self, target: &Id, past: &BTreeSet<Id>) -> bool {
+    pub fn is_deleted(&self, target: &Id, past: &Past) -> bool {
         let Some(author) = self.accepted.get(target).map(|e| e.author) else {
             return false;
         };
-        past.iter()
-            .filter_map(|id| self.accepted.get(id).map(|e| (id, e)))
-            .any(|(id, e)| match &e.facts {
-                JournalFacts::ContentDelete { target: t } => t == target,
-                JournalFacts::MemberLeave {
-                    delete_content: true,
-                    ..
-                } => e.author == author && self.is_before(target, id),
-                _ => false,
+        let deleted_directly = self
+            .pointing_in(*target, past)
+            .any(|(_, e)| matches!(e.facts, JournalFacts::ContentDelete { .. }));
+        deleted_directly
+            || self.of_type_in(MEMBER_LEAVE, past).any(|(id, e)| {
+                matches!(
+                    e.facts,
+                    JournalFacts::MemberLeave {
+                        delete_content: true,
+                        ..
+                    }
+                ) && e.author == author
+                    && self.is_before(target, &id)
             })
     }
 
     /// Stars on a post: people whose latest star (same tiebreak as settings) is
     /// on. Stars from people still on probation don't count (SPEC §5.1).
-    pub fn star_count(&self, post: &Id, past: &BTreeSet<Id>) -> usize {
+    pub fn star_count(&self, post: &Id, past: &Past) -> usize {
         let members = self.members_at(past);
         let on_probation = |person: &Id| {
             members
@@ -169,14 +169,9 @@ impl JournalState {
         };
         let mut people: Vec<Id> = Vec::new();
         let mut changes: Vec<(Id, Id, bool)> = Vec::new();
-        for id in past {
-            let Some(entry) = self.accepted.get(id) else {
-                continue;
-            };
-            if let JournalFacts::StarSet { post: p, on } = entry.facts
-                && p == *post
-            {
-                changes.push((*id, entry.author, on));
+        for (id, entry) in self.pointing_in(*post, past) {
+            if let JournalFacts::StarSet { on, .. } = entry.facts {
+                changes.push((id, entry.author, on));
                 if !people.contains(&entry.author) {
                     people.push(entry.author);
                 }

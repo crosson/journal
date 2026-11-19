@@ -1,7 +1,7 @@
 //! What a journal looks like right now, for the index and the app
 //! (SPEC §5, §6, §9.5). Worked out from the state and bodies alone.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::body::Body;
 use crate::cbor::Value;
@@ -9,6 +9,7 @@ use crate::fields::optional_text;
 use crate::id::Id;
 use crate::journal::bodies::Bodies;
 use crate::journal::genesis::PostRights;
+use crate::journal::past::Past;
 use crate::journal::reason::ReasonCode;
 use crate::journal::role_facts::Role;
 use crate::journal::state::JournalState;
@@ -130,7 +131,7 @@ pub fn view_journal(
 /// What every part of the view needs to look things up.
 struct Seen<'a> {
     state: &'a JournalState,
-    all: BTreeSet<Id>,
+    all: Past,
     envelopes: BTreeMap<Id, &'a SignedEnvelope>,
     bodies: &'a Bodies,
 }
@@ -139,7 +140,7 @@ impl<'a> Seen<'a> {
     fn new(state: &'a JournalState, entries: &'a [SignedEnvelope], bodies: &'a Bodies) -> Self {
         Seen {
             state,
-            all: state.accepted.keys().copied().collect(),
+            all: state.everything(),
             envelopes: entries.iter().map(|e| (e.id, e)).collect(),
             bodies,
         }

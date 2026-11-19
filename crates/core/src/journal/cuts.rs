@@ -194,6 +194,6 @@ fn within_cut(state: &JournalState, id: &Id, cut: &[Id]) -> bool {
             Some(entry) => Some(&entry.past),
             None => state.links.get(c),
         };
-        c == id || past.is_some_and(|p| p.contains(id))
+        c == id || past.is_some_and(|p| state.in_past(p, id))
     })
 }

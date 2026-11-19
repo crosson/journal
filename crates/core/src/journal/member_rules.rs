@@ -1,13 +1,12 @@
 //! Rules for invites, admits, and approvals that need the journal's past (SPEC §6.6).
 
-use std::collections::BTreeSet;
-
 use crate::error::JournalError;
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
 use crate::journal::knobs::Admission;
 use crate::journal::member_facts::InviteProof;
 use crate::journal::members::AdmitInfo;
+use crate::journal::past::Past;
 use crate::journal::reason::{ReasonCode, Sweep};
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
@@ -16,7 +15,7 @@ use crate::journal::state::JournalState;
 pub fn check_invite_create(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     uses: u16,
 ) -> Result<(), JournalError> {
@@ -40,7 +39,7 @@ pub fn check_invite_create(
 pub fn check_admit(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     proof: &Option<InviteProof>,
 ) -> Result<(), JournalError> {
@@ -59,7 +58,7 @@ pub fn check_admit(
     let invite = state
         .accepted
         .get(&proof.invite)
-        .filter(|_| past.contains(&proof.invite));
+        .filter(|_| state.in_past(past, &proof.invite));
     let Some(JournalFacts::InviteCreate { invite_pub, uses }) = invite.map(|e| &e.facts) else {
         return Err(JournalError::UnknownInvite);
     };
@@ -80,14 +79,14 @@ pub fn check_admit(
 pub fn check_approve(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     target: &Id,
 ) -> Result<(), JournalError> {
     if !settings.can_moderate(author) {
         return Err(JournalError::NotMod);
     }
-    let is_request = past.contains(target)
+    let is_request = state.in_past(past, target)
         && state
             .admits
             .get(target)
@@ -120,7 +119,7 @@ pub fn admit_info(settings: &Settings, author: Id, proof: &Option<InviteProof>) 
 pub fn check_invite_revoke(
     state: &JournalState,
     settings: &Settings,
-    past: &BTreeSet<Id>,
+    past: &Past,
     author: &Id,
     invite: &Id,
     reason: &Option<ReasonCode>,
@@ -129,7 +128,9 @@ pub fn check_invite_revoke(
         return Err(JournalError::NotMember);
     }
     let creator = match state.accepted.get(invite).map(|e| (&e.facts, e.author)) {
-        Some((JournalFacts::InviteCreate { .. }, creator)) if past.contains(invite) => creator,
+        Some((JournalFacts::InviteCreate { .. }, creator)) if state.in_past(past, invite) => {
+            creator
+        }
         _ => return Err(JournalError::UnknownInvite),
     };
     if creator == *author {
@@ -221,6 +222,7 @@ mod tests {
     use crate::journal::facts::JournalFacts;
     use crate::journal::knobs::{Admission, Knobs, Visibility};
     use crate::journal::members::Member;
+    use crate::journal::past::Past;
     use crate::journal::settings::Settings;
     use crate::journal::state::{Accepted, JournalState};
     use crate::keys::SecretKey;
@@ -250,7 +252,7 @@ mod tests {
                 invite_pub: SecretKey::from_bytes(&[1; 32]).public_key(),
                 uses: 1,
             },
-            past: BTreeSet::new(),
+            past: Past::default(),
         }
     }
 
@@ -289,6 +291,11 @@ mod tests {
             links: BTreeMap::new(),
             signed: BTreeMap::new(),
             forks: Vec::new(),
+            pointing_at: BTreeMap::new(),
+            by_type: BTreeMap::new(),
+            posts_by_author: BTreeMap::new(),
+            lanes: BTreeMap::new(),
+            lane_ends: Vec::new(),
             needs_newer: false,
         };
         let settings = Settings {

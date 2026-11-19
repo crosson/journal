@@ -1,12 +1,13 @@
 //! Bodies and validity (SPEC §9.7): an entry with words is valid when its body
 //! passes the rules, or when a delete covers it so nothing would be shown anyway.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::body::check_body;
 use crate::error::{EntryError, JournalError};
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
+use crate::journal::past::Past;
 use crate::journal::state::{BadBody, JournalState};
 use crate::journal::words::{check_journal_words, edit_has_title};
 use crate::signed::SignedEnvelope;
@@ -69,7 +70,7 @@ pub enum Removal {
 /// Has this entry's body been removed for good? A delete or prune (directly
 /// or by a sweep) removes a post or comment and all its edits; a prune
 /// removes a mod action's note. Hiding is not removal: the body stays.
-pub fn removal(state: &JournalState, id: &Id, all: &BTreeSet<Id>) -> Option<Removal> {
+pub fn removal(state: &JournalState, id: &Id, all: &Past) -> Option<Removal> {
     let (deleted, pruned) = match state.accepted.get(id).map(|e| &e.facts) {
         Some(JournalFacts::PostCreate { .. } | JournalFacts::CommentCreate { .. }) => {
             (state.is_deleted(id, all), state.is_pruned(id, all))
@@ -93,7 +94,7 @@ pub fn removal(state: &JournalState, id: &Id, all: &BTreeSet<Id>) -> Option<Remo
 /// Would a client show nothing for this entry anyway? Removed, or a post or
 /// comment (or its edit) that was ever hidden. Covering is permanent: a later
 /// unhide does not undo it (SPEC §9.7).
-pub fn is_covered(state: &JournalState, id: &Id, all: &BTreeSet<Id>) -> bool {
+pub fn is_covered(state: &JournalState, id: &Id, all: &Past) -> bool {
     if removal(state, id, all).is_some() {
         return true;
     }
@@ -112,7 +113,7 @@ pub fn uncovered_failures(
     entries: &BTreeMap<Id, &SignedEnvelope>,
     bodies: &Bodies,
 ) -> BTreeMap<Id, BodyFault> {
-    let all: BTreeSet<Id> = state.accepted.keys().copied().collect();
+    let all = state.everything();
     let mut failures = BTreeMap::new();
     for (id, accepted) in &state.accepted {
         let Some(entry) = entries.get(id) else {

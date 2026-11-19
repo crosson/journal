@@ -1,13 +1,12 @@
 //! Admin quorum (SPEC §6.9): more than half of the current admins agree, each
 //! by signing with one of their app devices. The author counts as one.
 
-use std::collections::BTreeSet;
-
 use crate::cbor::{self, Value};
 use crate::error::JournalError;
 use crate::id::Id;
 use crate::identity::{Action, check_device};
 use crate::journal::device::Identities;
+use crate::journal::past::Past;
 use crate::journal::role_facts::Quorum;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
@@ -39,7 +38,7 @@ pub fn check_quorum(
     state: &JournalState,
     settings: &Settings,
     identities: &Identities,
-    past: &BTreeSet<Id>,
+    past: &Past,
     entry: &SignedEnvelope,
     quorum: &Quorum,
 ) -> Result<(), JournalError> {
@@ -50,10 +49,11 @@ pub fn check_quorum(
     let entry_type = entry.envelope.entry_type.as_str();
     let digest =
         quorum_digest(entry_type, &entry.envelope.facts).ok_or(JournalError::BadApprovals)?;
-    if past
+    let replayed = state
+        .quorum_digests
         .iter()
-        .any(|id| state.quorum_digests.get(id) == Some(&digest))
-    {
+        .any(|(id, earlier)| *earlier == digest && state.in_past(past, id));
+    if replayed {
         return Err(JournalError::Replayed);
     }
     let mut agreed = 1;
