@@ -11,28 +11,28 @@ use journal_cli::read::utc_time;
 fn bob_comments(two: &Two) -> String {
     let printed = journal(
         &two.bob,
-        &["comment", "RC", &two.post, "--text", "Hi from Bob"],
+        &["RC", "comment", &two.post, "--text", "Hi from Bob"],
     )
     .unwrap();
-    journal(&two.bob, &["export", "RC", usb(two)]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(two)]).unwrap();
     journal(&two.alice, &["import", usb(two)]).unwrap();
     id_in(&printed)
 }
 
 /// Bob sends his copy (with his join) to Alice.
 fn bob_to_alice(two: &Two) {
-    journal(&two.bob, &["export", "RC", usb(two)]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(two)]).unwrap();
     journal(&two.alice, &["import", usb(two)]).unwrap();
 }
 
 /// Alice sends her copy to Bob.
 fn alice_to_bob(two: &Two) {
-    journal(&two.alice, &["export", "RC", usb(two)]).unwrap();
+    journal(&two.alice, &["RC", "export", usb(two)]).unwrap();
     journal(&two.bob, &["import", usb(two)]).unwrap();
 }
 
 fn bob_name(two: &Two) -> String {
-    let members = journal(&two.alice, &["members", "RC"]).unwrap();
+    let members = journal(&two.alice, &["RC", "members"]).unwrap();
     let line = members.lines().find(|l| !l.contains("(you)")).unwrap();
     line.split_whitespace().nth(1).unwrap().to_string()
 }
@@ -42,12 +42,12 @@ fn approving_lets_a_held_comment_show() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
     let comment = bob_comments(&two);
-    let before = journal(&two.alice, &["show", "RC", &two.post]).unwrap();
+    let before = journal(&two.alice, &["RC", "show", &two.post]).unwrap();
     assert!(before.contains("[waiting for a mod to approve]"));
     assert!(!before.contains("Hi from Bob"));
 
-    journal(&two.alice, &["approve", "RC", &comment]).unwrap();
-    let after = journal(&two.alice, &["show", "RC", &two.post]).unwrap();
+    journal(&two.alice, &["RC", "approve", &comment]).unwrap();
+    let after = journal(&two.alice, &["RC", "show", &two.post]).unwrap();
     assert!(after.contains("Hi from Bob"));
 }
 
@@ -56,26 +56,26 @@ fn a_hide_travels_with_its_reason() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
     let comment = bob_comments(&two);
-    journal(&two.alice, &["approve", "RC", &comment]).unwrap();
+    journal(&two.alice, &["RC", "approve", &comment]).unwrap();
     journal(
         &two.alice,
-        &["hide", "RC", &comment, "--reason", "off_topic"],
+        &["RC", "hide", &comment, "--reason", "off_topic"],
     )
     .unwrap();
     alice_to_bob(&two);
 
-    let shown = journal(&two.bob, &["show", "RC", &two.post]).unwrap();
+    let shown = journal(&two.bob, &["RC", "show", &two.post]).unwrap();
     assert!(shown.contains("[hidden by ~"));
     assert!(shown.contains(": off_topic]"));
     assert!(!shown.contains("Hi from Bob"));
-    let revealed = journal(&two.bob, &["show", "RC", &two.post, "--reveal"]).unwrap();
+    let revealed = journal(&two.bob, &["RC", "show", &two.post, "--reveal"]).unwrap();
     assert!(
         revealed.contains("Hi from Bob"),
         "hidden words stay one click away"
     );
 
-    journal(&two.alice, &["unhide", "RC", &comment]).unwrap();
-    let back = journal(&two.alice, &["show", "RC", &two.post]).unwrap();
+    journal(&two.alice, &["RC", "unhide", &comment]).unwrap();
+    let back = journal(&two.alice, &["RC", "show", &two.post]).unwrap();
     assert!(back.contains("Hi from Bob"));
 }
 
@@ -84,8 +84,8 @@ fn a_prune_removes_words_for_good() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
     let comment = bob_comments(&two);
-    journal(&two.alice, &["prune", "RC", &comment, "--reason", "spam"]).unwrap();
-    let shown = journal(&two.alice, &["show", "RC", &two.post, "--reveal"]).unwrap();
+    journal(&two.alice, &["RC", "prune", &comment, "--reason", "spam"]).unwrap();
+    let shown = journal(&two.alice, &["RC", "show", &two.post, "--reveal"]).unwrap();
     assert!(shown.contains("[removed by ~"));
     assert!(!shown.contains("Hi from Bob"), "no reveal for pruned words");
 }
@@ -94,10 +94,10 @@ fn a_prune_removes_words_for_good() {
 fn hide_prune_pin_and_lock_need_a_reason() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
-    for command in ["hide", "prune", "pin", "lock"] {
+    for command in ["prune", "hide", "pin", "lock"] {
         assert!(
             matches!(
-                journal(&two.alice, &[command, "RC", &two.post]),
+                journal(&two.alice, &["RC", command, &two.post]),
                 Err(CliError::Usage(_))
             ),
             "{command}"
@@ -106,7 +106,7 @@ fn hide_prune_pin_and_lock_need_a_reason() {
     assert!(matches!(
         journal(
             &two.alice,
-            &["hide", "RC", &two.post, "--reason", "because"]
+            &["RC", "hide", &two.post, "--reason", "because"]
         ),
         Err(CliError::Usage(_))
     ));
@@ -117,16 +117,16 @@ fn the_journal_decides_who_may_moderate() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
     bob_to_alice(&two);
-    let hide = journal(&two.bob, &["hide", "RC", &two.post, "--reason", "spam"]);
+    let hide = journal(&two.bob, &["RC", "hide", &two.post, "--reason", "spam"]);
     assert!(
         matches!(hide, Err(CliError::Refused(_))),
         "Bob is not a mod"
     );
 
-    journal(&two.alice, &["grant-mod", "RC", &bob_name(&two)]).unwrap();
+    journal(&two.alice, &["RC", "grant-mod", &bob_name(&two)]).unwrap();
     alice_to_bob(&two);
-    journal(&two.bob, &["pin", "RC", &two.post, "--reason", "rules"]).unwrap();
-    let prune = journal(&two.bob, &["prune", "RC", &two.post, "--reason", "spam"]);
+    journal(&two.bob, &["RC", "pin", &two.post, "--reason", "rules"]).unwrap();
+    let prune = journal(&two.bob, &["RC", "prune", &two.post, "--reason", "spam"]);
     assert!(
         matches!(prune, Err(CliError::Refused(_))),
         "mods can't prune (§6.2)"
@@ -140,8 +140,8 @@ fn pins_and_locks_can_be_undone() {
     journal(
         &two.alice,
         &[
-            "pin",
             "RC",
+            "pin",
             &two.post,
             "--reason",
             "rules",
@@ -150,19 +150,19 @@ fn pins_and_locks_can_be_undone() {
         ],
     )
     .unwrap();
-    journal(&two.alice, &["lock", "RC", &two.post, "--reason", "rules"]).unwrap();
-    let listed = journal(&two.alice, &["list", "RC", "General"]).unwrap();
+    journal(&two.alice, &["RC", "lock", &two.post, "--reason", "rules"]).unwrap();
+    let listed = journal(&two.alice, &["RC", "list", "General"]).unwrap();
     assert!(listed.contains("[pinned, locked] Quad build"));
-    let locked_out = journal(&two.alice, &["comment", "RC", &two.post, "--text", "late"]);
+    let locked_out = journal(&two.alice, &["RC", "comment", &two.post, "--text", "late"]);
     assert!(matches!(locked_out, Err(CliError::Refused(_))));
 
-    journal(&two.alice, &["unpin", "RC", &two.post]).unwrap();
-    journal(&two.alice, &["unlock", "RC", &two.post]).unwrap();
-    let listed = journal(&two.alice, &["list", "RC", "General"]).unwrap();
+    journal(&two.alice, &["RC", "unpin", &two.post]).unwrap();
+    journal(&two.alice, &["RC", "unlock", &two.post]).unwrap();
+    let listed = journal(&two.alice, &["RC", "list", "General"]).unwrap();
     assert!(!listed.contains("[pinned") && !listed.contains("locked]"));
     journal(
         &two.alice,
-        &["comment", "RC", &two.post, "--text", "back open"],
+        &["RC", "comment", &two.post, "--text", "back open"],
     )
     .unwrap();
 }
@@ -172,12 +172,12 @@ fn members_shows_roles_and_probation() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
     bob_to_alice(&two);
-    let members = journal(&two.alice, &["members", "RC"]).unwrap();
+    let members = journal(&two.alice, &["RC", "members"]).unwrap();
     assert!(members.contains("admin  (you)"));
     assert!(members.contains("member, on probation"));
 
-    journal(&two.alice, &["approve", "RC", &bob_name(&two)]).unwrap();
-    let members = journal(&two.alice, &["members", "RC"]).unwrap();
+    journal(&two.alice, &["RC", "approve", &bob_name(&two)]).unwrap();
+    let members = journal(&two.alice, &["RC", "members"]).unwrap();
     assert!(
         !members.contains("on probation"),
         "approving a member graduates them"
@@ -190,11 +190,11 @@ fn the_mod_log_shows_who_did_what_and_why() {
     let two = alice_and_bob(&dir);
     journal(
         &two.alice,
-        &["hide", "RC", &two.post, "--reason", "off_topic"],
+        &["RC", "hide", &two.post, "--reason", "off_topic"],
     )
     .unwrap();
     alice_to_bob(&two);
-    let log = journal(&two.bob, &["modlog", "RC"]).unwrap();
+    let log = journal(&two.bob, &["RC", "modlog"]).unwrap();
     let hide_line = log.lines().find(|l| l.contains("mod.hide")).unwrap();
     assert!(hide_line.ends_with("off_topic"));
     assert!(hide_line.contains(&two.post[..12]));
@@ -210,10 +210,10 @@ fn members_can_be_named_or_typed_by_id() {
     let two = alice_and_bob(&dir);
     bob_to_alice(&two);
     assert!(matches!(
-        journal(&two.alice, &["grant-mod", "RC", "~nobody-here"]),
+        journal(&two.alice, &["RC", "grant-mod", "~nobody-here"]),
         Err(CliError::NotFound(_))
     ));
-    let members = journal(&two.alice, &["members", "RC"]).unwrap();
+    let members = journal(&two.alice, &["RC", "members"]).unwrap();
     let bob_id = members
         .lines()
         .find(|l| !l.contains("(you)"))
@@ -222,7 +222,7 @@ fn members_can_be_named_or_typed_by_id() {
         .next()
         .unwrap()
         .to_string();
-    journal(&two.alice, &["grant-mod", "RC", &bob_id[..6]]).unwrap();
+    journal(&two.alice, &["RC", "grant-mod", &bob_id[..6]]).unwrap();
 }
 
 #[test]

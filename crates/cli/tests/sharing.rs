@@ -25,15 +25,15 @@ fn two_people_share_a_journal_by_copying_a_folder() {
     let two = alice_and_bob(&dir);
     journal(
         &two.bob,
-        &["comment", "RC", &two.post, "--text", "Hi from Bob"],
+        &["RC", "comment", &two.post, "--text", "Hi from Bob"],
     )
     .unwrap();
-    journal(&two.bob, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(&two)]).unwrap();
     let printed = journal(&two.alice, &["import", usb(&two)]).unwrap();
     assert!(printed.contains("Took in 2 new entries"), "{printed}");
 
     assert_eq!(accepted(&two.alice_home), accepted(&two.bob_home));
-    let shown = journal(&two.alice, &["show", "RC", &two.post, "--reveal"]).unwrap();
+    let shown = journal(&two.alice, &["RC", "show", &two.post, "--reveal"]).unwrap();
     assert!(shown.contains("Hi from Bob"));
     assert!(
         shown.contains("[waiting for a mod to approve]"),
@@ -61,13 +61,13 @@ fn bob_gets_his_own_unlinkable_identity() {
 fn a_used_up_invite_leaves_nothing_behind() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
-    let link = link_in(&journal(&two.alice, &["invite", "RC"]).unwrap());
-    journal(&two.alice, &["export", "RC", usb(&two)]).unwrap();
+    let link = link_in(&journal(&two.alice, &["RC", "invite"]).unwrap());
+    journal(&two.alice, &["RC", "export", usb(&two)]).unwrap();
     let (carol, carol_home) = person(&dir, "carol");
     journal(&carol, &["join", &link, usb(&two)]).unwrap();
     // Carol's admit must be on the stick for Dave to see the invite is used.
     // (Two people joining without seeing each other may both get in, SPEC §6.6.)
-    journal(&carol, &["export", "RC", usb(&two)]).unwrap();
+    journal(&carol, &["RC", "export", usb(&two)]).unwrap();
 
     let (dave, dave_home) = person(&dir, "dave");
     let error = journal(&dave, &["join", &link, usb(&two)]).unwrap_err();
@@ -110,7 +110,7 @@ fn links_are_checked() {
 fn join_and_import_say_when_they_do_not_fit() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
-    let link = link_in(&journal(&two.alice, &["invite", "RC"]).unwrap());
+    let link = link_in(&journal(&two.alice, &["RC", "invite"]).unwrap());
     assert!(matches!(
         journal(&two.bob, &["join", &link, usb(&two)]),
         Err(CliError::AlreadyHere)
@@ -126,7 +126,7 @@ fn join_and_import_say_when_they_do_not_fit() {
 fn importing_twice_takes_nothing_new() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
-    journal(&two.bob, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(&two)]).unwrap();
     journal(&two.alice, &["import", usb(&two)]).unwrap();
     let again = journal(&two.alice, &["import", usb(&two)]).unwrap();
     assert!(again.contains("Took in 0 new entries"), "{again}");
@@ -138,12 +138,12 @@ fn exports_never_carry_removed_or_kept_words() {
     let two = alice_and_bob(&dir);
     let printed = journal(
         &two.alice,
-        &["post", "RC", "General", "Oops", "--text", "secret plans"],
+        &["RC", "post", "General", "Oops", "--text", "secret plans"],
     )
     .unwrap();
     let oops = id_in(&printed);
-    journal(&two.alice, &["delete", "RC", &oops]).unwrap();
-    journal(&two.alice, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.alice, &["RC", "delete", &oops]).unwrap();
+    journal(&two.alice, &["RC", "export", usb(&two)]).unwrap();
 
     let open = journals::open(&two.alice_home, "RC").unwrap();
     let id = journal_cli::content::find_entry(&open, &oops).unwrap();
@@ -166,19 +166,19 @@ fn an_export_goes_only_into_an_empty_folder_or_an_old_export() {
     fs::create_dir(&busy).unwrap();
     fs::write(busy.join("notes.txt"), "mine").unwrap();
     assert!(matches!(
-        journal(&two.alice, &["export", "RC", busy.to_str().unwrap()]),
+        journal(&two.alice, &["RC", "export", busy.to_str().unwrap()]),
         Err(CliError::NotAnExport(_))
     ));
     assert_eq!(fs::read_to_string(busy.join("notes.txt")).unwrap(), "mine");
-    journal(&two.alice, &["export", "RC", usb(&two)]).unwrap();
-    journal(&two.alice, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.alice, &["RC", "export", usb(&two)]).unwrap();
+    journal(&two.alice, &["RC", "export", usb(&two)]).unwrap();
 }
 
 #[test]
 fn reading_an_export_never_changes_it() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
-    journal(&two.bob, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(&two)]).unwrap();
     let file = two.usb.join("journal.jrnl");
     let len = fs::metadata(&file).unwrap().len();
     fs::File::options()
@@ -197,10 +197,10 @@ fn a_damaged_body_in_an_export_is_skipped() {
     let two = alice_and_bob(&dir);
     journal(
         &two.bob,
-        &["comment", "RC", &two.post, "--text", "Hi from Bob"],
+        &["RC", "comment", &two.post, "--text", "Hi from Bob"],
     )
     .unwrap();
-    journal(&two.bob, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(&two)]).unwrap();
     for sub in fs::read_dir(two.usb.join("bodies")).unwrap() {
         for body in fs::read_dir(sub.unwrap().path()).unwrap() {
             fs::write(body.unwrap().path(), b"junk").unwrap();
@@ -217,7 +217,7 @@ fn a_damaged_body_in_an_export_is_skipped() {
 fn only_the_identity_logs_the_journal_needs_are_taken() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
-    journal(&two.bob, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(&two)]).unwrap();
     // Plant a stranger's identity log in the export.
     let (eve, eve_home) = person(&dir, "eve");
     journal(&eve, &["identity", "new"]).unwrap();
@@ -237,8 +237,8 @@ fn only_the_identity_logs_the_journal_needs_are_taken() {
 fn an_export_with_a_bad_record_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
-    journal(&two.bob, &["comment", "RC", &two.post, "--text", "Hi"]).unwrap();
-    journal(&two.bob, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.bob, &["RC", "comment", &two.post, "--text", "Hi"]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(&two)]).unwrap();
     let before = accepted(&two.alice_home);
     damage_middle(&two.usb.join("journal.jrnl"));
     assert!(journal(&two.alice, &["import", usb(&two)]).is_err());
@@ -257,7 +257,7 @@ fn damage_middle(path: &Path) {
 fn entries_hidden_in_someone_elses_identity_file_are_ignored() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
-    journal(&two.bob, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(&two)]).unwrap();
     let (eve, eve_home) = person(&dir, "eve");
     journal(&eve, &["identity", "new"]).unwrap();
     let eve_id = journal_cli::me::list(&eve_home).unwrap()[0].id;
@@ -319,7 +319,7 @@ fn bad_body_proofs_are_not_passed_on_in_exports() {
     };
     let bad = sign_draft(draft, &bob.me.device).unwrap();
     drop(bob);
-    journal(&two.bob, &["export", "RC", usb(&two)]).unwrap();
+    journal(&two.bob, &["RC", "export", usb(&two)]).unwrap();
     let mut file = journal_store::JournalFile::open(&two.usb.join("journal.jrnl"))
         .unwrap()
         .file;
@@ -339,7 +339,7 @@ fn bad_body_proofs_are_not_passed_on_in_exports() {
     );
     drop(alice);
     let out = dir.path().join("out");
-    journal(&two.alice, &["export", "RC", out.to_str().unwrap()]).unwrap();
+    journal(&two.alice, &["RC", "export", out.to_str().unwrap()]).unwrap();
     let exported = journal_store::JournalFile::read(&out.join("journal.jrnl")).unwrap();
     assert!(!exported.iter().any(|e| e.id == bad.entry.id));
 }

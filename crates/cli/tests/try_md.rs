@@ -40,50 +40,50 @@ fn the_try_md_walkthrough_works() {
     assert!(run(&alice, &["init"]).contains("24 words"));
     run(&bob, &["init"]);
 
-    run(&alice, &["journal", "create", "RC"]);
-    assert!(run(&alice, &["topics", "RC"]).contains("General"));
+    run(&alice, &["create", "RC"]);
+    assert!(run(&alice, &["RC", "topics"]).contains("General"));
     let post = second_word(&run(
         &alice,
         &[
-            "post",
             "RC",
+            "post",
             "General",
             "My quad build",
             "--text",
             "Frame: 5 inch",
         ],
     ));
-    assert!(run(&alice, &["list", "RC"]).contains("My quad build"));
+    assert!(run(&alice, &["RC", "list"]).contains("My quad build"));
 
-    let invite = run(&alice, &["invite", "RC"]);
+    let invite = run(&alice, &["RC", "invite"]);
     let link = invite.lines().last().unwrap();
-    run(&alice, &["export", "RC", usb]);
+    run(&alice, &["RC", "export", usb]);
 
     run(&bob, &["join", link, usb]);
     let comment = second_word(&run(
         &bob,
-        &["comment", "RC", &post, "--text", "Nice build!"],
+        &["RC", "comment", &post, "--text", "Nice build!"],
     ));
-    run(&bob, &["export", "RC", usb]);
+    run(&bob, &["RC", "export", usb]);
 
     run(&alice, &["import", usb]);
-    assert!(run(&alice, &["show", "RC", &post]).contains("[waiting for a mod to approve]"));
-    assert!(run(&alice, &["members", "RC"]).contains("on probation"));
-    run(&alice, &["approve", "RC", &comment]);
-    assert!(run(&alice, &["show", "RC", &post]).contains("Nice build!"));
+    assert!(run(&alice, &["RC", "show", &post]).contains("[waiting for a mod to approve]"));
+    assert!(run(&alice, &["RC", "members"]).contains("on probation"));
+    run(&alice, &["RC", "approve", &comment]);
+    assert!(run(&alice, &["RC", "show", &post]).contains("Nice build!"));
 
-    run(&alice, &["hide", "RC", &comment, "--reason", "off_topic"]);
-    let hidden = run(&alice, &["show", "RC", &post]);
+    run(&alice, &["RC", "hide", &comment, "--reason", "off_topic"]);
+    let hidden = run(&alice, &["RC", "show", &post]);
     assert!(hidden.contains("[hidden by ~") && !hidden.contains("Nice build!"));
-    assert!(run(&alice, &["show", "RC", &post, "--reveal"]).contains("Nice build!"));
-    run(&alice, &["unhide", "RC", &comment]);
-    let log = run(&alice, &["modlog", "RC"]);
+    assert!(run(&alice, &["RC", "show", &post, "--reveal"]).contains("Nice build!"));
+    run(&alice, &["RC", "unhide", &comment]);
+    let log = run(&alice, &["RC", "modlog"]);
     assert!(log.contains("mod.hide") && log.contains("mod.unhide"));
 
-    run(&alice, &["export", "RC", usb]);
+    run(&alice, &["RC", "export", usb]);
     run(&bob, &["import", usb]);
-    assert!(run(&bob, &["show", "RC", &post]).contains("Nice build!"));
-    assert!(run(&bob, &["search", "RC", "quad build"]).contains(&post));
+    assert!(run(&bob, &["RC", "show", &post]).contains("Nice build!"));
+    assert!(run(&bob, &["RC", "search", "quad build"]).contains(&post));
 }
 
 #[test]
@@ -108,11 +108,11 @@ fn words_can_be_piped_into_the_real_program() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("alice");
     run(&home, &["init"]);
-    run(&home, &["journal", "create", "RC"]);
+    run(&home, &["create", "RC"]);
     let mut child = Command::new(env!("CARGO_BIN_EXE_journal"))
         .arg("--home")
         .arg(&home)
-        .args(["post", "RC", "General", "Piped"])
+        .args(["RC", "post", "General", "Piped"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -126,6 +126,6 @@ fn words_can_be_piped_into_the_real_program() {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     let post = second_word(&String::from_utf8(output.stdout).unwrap());
-    let shown = run(&home, &["show", "RC", &post]);
+    let shown = run(&home, &["RC", "show", &post]);
     assert!(shown.contains("line one\nline two"));
 }

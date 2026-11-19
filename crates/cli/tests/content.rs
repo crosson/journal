@@ -12,12 +12,12 @@ use journal_cli::{CliError, run};
 /// A forum with one post by Alice. Returns her home path and the post ID.
 fn forum(dir: &tempfile::TempDir) -> (std::path::PathBuf, String) {
     let (path, _) = person(dir, "alice");
-    journal(&path, &["journal", "create", "RC"]).unwrap();
+    journal(&path, &["create", "RC"]).unwrap();
     let printed = journal(
         &path,
         &[
-            "post",
             "RC",
+            "post",
             "General",
             "Quad build",
             "--text",
@@ -51,14 +51,14 @@ fn journal_piped(home: &Path, words: &[&str], piped: &str) -> Result<String, Cli
 fn post_comment_list_and_show() {
     let dir = tempfile::tempdir().unwrap();
     let (path, post) = forum(&dir);
-    journal(&path, &["comment", "RC", &post, "--text", "Nice!"]).unwrap();
+    journal(&path, &["RC", "comment", &post, "--text", "Nice!"]).unwrap();
 
-    let listed = journal(&path, &["list", "RC", "General"]).unwrap();
+    let listed = journal(&path, &["RC", "list", "General"]).unwrap();
     assert!(listed.contains("Quad build"));
     assert!(listed.contains("(1 comments, 0 stars)"));
     assert!(!listed.contains("Rules"), "Rules is in the Admin topic");
 
-    let shown = journal(&path, &["show", "RC", &post]).unwrap();
+    let shown = journal(&path, &["RC", "show", &post]).unwrap();
     assert!(shown.contains("# Quad build"));
     assert!(shown.contains("Motors: 2207"));
     assert!(shown.contains("  Nice!"));
@@ -68,8 +68,8 @@ fn post_comment_list_and_show() {
 fn words_can_be_piped_in() {
     let dir = tempfile::tempdir().unwrap();
     let (path, post) = forum(&dir);
-    journal_piped(&path, &["comment", "RC", &post], "line one\nline two\n").unwrap();
-    let shown = journal(&path, &["show", "RC", &post]).unwrap();
+    journal_piped(&path, &["RC", "comment", &post], "line one\nline two\n").unwrap();
+    let shown = journal(&path, &["RC", "show", &post]).unwrap();
     assert!(shown.contains("  line one\n  line two\n"));
 }
 
@@ -77,7 +77,7 @@ fn words_can_be_piped_in() {
 fn pinned_posts_come_first() {
     let dir = tempfile::tempdir().unwrap();
     let (path, _) = forum(&dir);
-    let listed = journal(&path, &["list", "RC"]).unwrap();
+    let listed = journal(&path, &["RC", "list"]).unwrap();
     let first = listed.lines().next().unwrap();
     assert!(first.contains("[pinned, locked] Rules"));
 }
@@ -89,8 +89,8 @@ fn edits_change_what_is_shown_and_searched() {
     journal(
         &path,
         &[
-            "edit",
             "RC",
+            "edit",
             &post,
             "--title",
             "Quad build v2",
@@ -99,15 +99,15 @@ fn edits_change_what_is_shown_and_searched() {
         ],
     )
     .unwrap();
-    let shown = journal(&path, &["show", "RC", &post]).unwrap();
+    let shown = journal(&path, &["RC", "show", &post]).unwrap();
     assert!(shown.contains("# Quad build v2") && shown.contains("Motors: 2306"));
     assert!(
-        journal(&path, &["search", "RC", "2306"])
+        journal(&path, &["RC", "search", "2306"])
             .unwrap()
             .contains(&post)
     );
     assert!(
-        journal(&path, &["search", "RC", "2207"])
+        journal(&path, &["RC", "search", "2207"])
             .unwrap()
             .contains("Nothing found")
     );
@@ -117,20 +117,20 @@ fn edits_change_what_is_shown_and_searched() {
 fn deleted_comments_show_a_note_and_leave_search() {
     let dir = tempfile::tempdir().unwrap();
     let (path, post) = forum(&dir);
-    let printed = journal(&path, &["comment", "RC", &post, "--text", "wrong thread"]).unwrap();
+    let printed = journal(&path, &["RC", "comment", &post, "--text", "wrong thread"]).unwrap();
     let comment = id_in(&printed);
     assert!(
-        journal(&path, &["search", "RC", "thread"])
+        journal(&path, &["RC", "search", "thread"])
             .unwrap()
             .contains(&comment)
     );
 
-    journal(&path, &["delete", "RC", &comment]).unwrap();
-    let shown = journal(&path, &["show", "RC", &post]).unwrap();
+    journal(&path, &["RC", "delete", &comment]).unwrap();
+    let shown = journal(&path, &["RC", "show", &post]).unwrap();
     assert!(shown.contains("[deleted by author]"));
     assert!(!shown.contains("wrong thread"));
     assert!(
-        journal(&path, &["search", "RC", "thread"])
+        journal(&path, &["RC", "search", "thread"])
             .unwrap()
             .contains("Nothing found")
     );
@@ -140,9 +140,9 @@ fn deleted_comments_show_a_note_and_leave_search() {
 fn deleted_posts_drop_out_of_lists() {
     let dir = tempfile::tempdir().unwrap();
     let (path, post) = forum(&dir);
-    journal(&path, &["delete", "RC", &post]).unwrap();
-    assert!(!journal(&path, &["list", "RC"]).unwrap().contains(&post));
-    let shown = journal(&path, &["show", "RC", &post]).unwrap();
+    journal(&path, &["RC", "delete", &post]).unwrap();
+    assert!(!journal(&path, &["RC", "list"]).unwrap().contains(&post));
+    let shown = journal(&path, &["RC", "show", &post]).unwrap();
     assert!(
         shown.contains("[deleted by author]"),
         "still opens by direct link"
@@ -151,7 +151,7 @@ fn deleted_posts_drop_out_of_lists() {
 
 /// The line `list` prints for this post.
 fn list_line(path: &Path, post: &str) -> String {
-    let listed = journal(path, &["list", "RC"]).unwrap();
+    let listed = journal(path, &["RC", "list"]).unwrap();
     listed
         .lines()
         .find(|l| l.starts_with(post))
@@ -163,9 +163,9 @@ fn list_line(path: &Path, post: &str) -> String {
 fn stars_count_and_can_be_taken_back() {
     let dir = tempfile::tempdir().unwrap();
     let (path, post) = forum(&dir);
-    journal(&path, &["star", "RC", &post]).unwrap();
+    journal(&path, &["RC", "star", &post]).unwrap();
     assert!(list_line(&path, &post).ends_with("1 stars)"));
-    journal(&path, &["unstar", "RC", &post]).unwrap();
+    journal(&path, &["RC", "unstar", &post]).unwrap();
     assert!(list_line(&path, &post).ends_with("0 stars)"));
 }
 
@@ -174,11 +174,11 @@ fn comments_need_a_real_post() {
     let dir = tempfile::tempdir().unwrap();
     let (path, _) = forum(&dir);
     assert!(matches!(
-        journal(&path, &["comment", "RC", "abcdef", "--text", "hi"]),
+        journal(&path, &["RC", "comment", "abcdef", "--text", "hi"]),
         Err(CliError::NotFound(_))
     ));
     assert!(matches!(
-        journal(&path, &["post", "RC", "Nope", "Title", "--text", "hi"]),
+        journal(&path, &["RC", "post", "Nope", "Title", "--text", "hi"]),
         Err(CliError::NotFound(_))
     ));
 }
@@ -188,12 +188,12 @@ fn the_journal_refuses_bad_words() {
     let dir = tempfile::tempdir().unwrap();
     let (path, post) = forum(&dir);
     let escape = "red \u{1b}[31m text";
-    assert!(journal(&path, &["comment", "RC", &post, "--text", escape]).is_err());
+    assert!(journal(&path, &["RC", "comment", &post, "--text", escape]).is_err());
     let two_line_title = "two\nlines";
     assert!(
         journal(
             &path,
-            &["post", "RC", "General", two_line_title, "--text", "x"]
+            &["RC", "post", "General", two_line_title, "--text", "x"]
         )
         .is_err()
     );

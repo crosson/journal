@@ -47,12 +47,12 @@ pub fn alice_and_bob(dir: &tempfile::TempDir) -> Two {
     let (alice, alice_home) = person(dir, "alice");
     let (bob, bob_home) = person(dir, "bob");
     let usb = dir.path().join("usb");
-    journal(&alice, &["journal", "create", "RC"]).unwrap();
+    journal(&alice, &["create", "RC"]).unwrap();
     let printed = journal(
         &alice,
         &[
-            "post",
             "RC",
+            "post",
             "General",
             "Quad build",
             "--text",
@@ -61,8 +61,8 @@ pub fn alice_and_bob(dir: &tempfile::TempDir) -> Two {
     )
     .unwrap();
     let post = id_in(&printed);
-    let link = link_in(&journal(&alice, &["invite", "RC"]).unwrap());
-    journal(&alice, &["export", "RC", usb.to_str().unwrap()]).unwrap();
+    let link = link_in(&journal(&alice, &["RC", "invite"]).unwrap());
+    journal(&alice, &["RC", "export", usb.to_str().unwrap()]).unwrap();
     journal(&bob, &["join", &link, usb.to_str().unwrap()]).unwrap();
     Two {
         alice,

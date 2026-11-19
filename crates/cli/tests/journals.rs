@@ -21,7 +21,7 @@ fn all_accepted(open: &journals::OpenJournal) {
 fn a_classic_journal_has_admin_general_and_pinned_rules() {
     let dir = tempfile::tempdir().unwrap();
     let (path, home) = person(&dir, "alice");
-    journal(&path, &["journal", "create", "RC Forum"]).unwrap();
+    journal(&path, &["create", "RC Forum"]).unwrap();
     let open = journals::open(&home, "RC Forum").unwrap();
     all_accepted(&open);
 
@@ -47,7 +47,7 @@ fn a_classic_journal_has_admin_general_and_pinned_rules() {
 fn a_blank_journal_has_no_topics() {
     let dir = tempfile::tempdir().unwrap();
     let (path, home) = person(&dir, "alice");
-    journal(&path, &["journal", "create", "Book Club", "--blank"]).unwrap();
+    journal(&path, &["create", "Book Club", "--blank"]).unwrap();
     let open = journals::open(&home, "Book Club").unwrap();
     assert!(list_topics(&open).unwrap().is_empty());
     assert_eq!(open.store.placed().len(), 1, "just the genesis");
@@ -57,8 +57,8 @@ fn a_blank_journal_has_no_topics() {
 fn each_journal_gets_its_own_identity_and_you_are_admin() {
     let dir = tempfile::tempdir().unwrap();
     let (path, home) = person(&dir, "alice");
-    journal(&path, &["journal", "create", "One", "--blank"]).unwrap();
-    journal(&path, &["journal", "create", "Two", "--blank"]).unwrap();
+    journal(&path, &["create", "One", "--blank"]).unwrap();
+    journal(&path, &["create", "Two", "--blank"]).unwrap();
     let one = journals::open(&home, "One").unwrap();
     let two = journals::open(&home, "Two").unwrap();
     assert_ne!(one.me.id, two.me.id, "not linkable (SPEC §4.9)");
@@ -76,21 +76,21 @@ fn each_journal_gets_its_own_identity_and_you_are_admin() {
 fn topics_can_be_added_and_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let (path, home) = person(&dir, "alice");
-    journal(&path, &["journal", "create", "Club", "--blank"]).unwrap();
+    journal(&path, &["create", "Club", "--blank"]).unwrap();
     journal(
         &path,
         &[
+            "Club",
             "topic",
             "create",
-            "Club",
             "Fiction",
             "--description",
             "Novels",
         ],
     )
     .unwrap();
-    journal(&path, &["topic", "create", "Club", "News", "--mods-only"]).unwrap();
-    let printed = journal(&path, &["topics", "Club"]).unwrap();
+    journal(&path, &["Club", "topic", "create", "News", "--mods-only"]).unwrap();
+    let printed = journal(&path, &["Club", "topics"]).unwrap();
     assert!(printed.contains("Fiction"));
     assert!(printed.contains("News  (mods post)"));
     let open = journals::open(&home, "Club").unwrap();
@@ -112,10 +112,10 @@ fn topics_can_be_added_and_survive_a_restart() {
 fn many_entries_keep_one_clean_device_chain() {
     let dir = tempfile::tempdir().unwrap();
     let (path, home) = person(&dir, "alice");
-    journal(&path, &["journal", "create", "Busy"]).unwrap();
+    journal(&path, &["create", "Busy"]).unwrap();
     for n in 0..20 {
         let title = format!("Topic {n}");
-        journal(&path, &["topic", "create", "Busy", &title]).unwrap();
+        journal(&path, &["Busy", "topic", "create", &title]).unwrap();
     }
     let open = journals::open(&home, "Busy").unwrap();
     all_accepted(&open);
@@ -139,7 +139,7 @@ fn many_entries_keep_one_clean_device_chain() {
 fn journals_are_found_by_name_or_id_start() {
     let dir = tempfile::tempdir().unwrap();
     let (path, home) = person(&dir, "alice");
-    journal(&path, &["journal", "create", "Club", "--blank"]).unwrap();
+    journal(&path, &["create", "Club", "--blank"]).unwrap();
     let id = journals::open(&home, "Club").unwrap().store.id();
     let start: String = digest_hex(&id).chars().take(6).collect();
     assert_eq!(journals::open(&home, &start).unwrap().store.id(), id);
@@ -161,8 +161,8 @@ fn journals_are_found_by_name_or_id_start() {
 fn two_journals_with_one_name_need_an_id() {
     let dir = tempfile::tempdir().unwrap();
     let (path, home) = person(&dir, "alice");
-    journal(&path, &["journal", "create", "Club", "--blank"]).unwrap();
-    journal(&path, &["journal", "create", "Club", "--blank"]).unwrap();
+    journal(&path, &["create", "Club", "--blank"]).unwrap();
+    journal(&path, &["create", "Club", "--blank"]).unwrap();
     assert!(matches!(
         journals::open(&home, "Club"),
         Err(CliError::TooManyMatches(_))
@@ -173,10 +173,10 @@ fn two_journals_with_one_name_need_an_id() {
 fn bad_words_get_a_clear_message() {
     let dir = tempfile::tempdir().unwrap();
     let (path, _) = person(&dir, "alice");
-    let error = journal(&path, &["topic", "create", "Club"]).unwrap_err();
-    assert!(error.to_string().contains("topic create Club"));
+    let error = journal(&path, &["Club", "topic", "create"]).unwrap_err();
+    assert!(error.to_string().contains("Club topic create"));
     assert!(matches!(
-        journal(&path, &["topic", "create", "Club", "X", "--description"]),
+        journal(&path, &["Club", "topic", "create", "X", "--description"]),
         Err(CliError::Usage(_))
     ));
 }

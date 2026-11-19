@@ -165,68 +165,68 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         ["init"] => Command::Init,
         ["whoami"] => Command::WhoAmI,
         ["identity", "new"] => Command::NewIdentity,
-        ["journal", "create", name] => Command::CreateJournal {
+        ["create", name] => Command::CreateJournal {
             name: name.to_string(),
             blank,
         },
         ["journals"] => Command::ListJournals,
-        ["topic", "create", journal, title] => Command::CreateTopic {
+        [journal, "topic", "create", title] => Command::CreateTopic {
             journal: journal.to_string(),
             title: title.to_string(),
             description,
             mods_only,
         },
-        ["topics", journal] => Command::ListTopics {
+        [journal, "topics"] => Command::ListTopics {
             journal: journal.to_string(),
         },
-        ["post", journal, topic, post_title] => Command::Post {
+        [journal, "post", topic, post_title] => Command::Post {
             journal: journal.to_string(),
             topic: topic.to_string(),
             title: post_title.to_string(),
             text,
         },
-        ["comment", journal, post] => Command::Comment {
+        [journal, "comment", post] => Command::Comment {
             journal: journal.to_string(),
             post: post.to_string(),
             text,
         },
-        ["edit", journal, target] => Command::Edit {
+        [journal, "edit", target] => Command::Edit {
             journal: journal.to_string(),
             target: target.to_string(),
             title,
             text,
         },
-        ["delete", journal, target] => Command::Delete {
+        [journal, "delete", target] => Command::Delete {
             journal: journal.to_string(),
             target: target.to_string(),
         },
-        ["star", journal, post] | ["unstar", journal, post] => Command::Star {
+        [journal, "star", post] | [journal, "unstar", post] => Command::Star {
             journal: journal.to_string(),
             post: post.to_string(),
-            on: names[0] == "star",
+            on: names[1] == "star",
         },
-        ["list", journal] => Command::List {
+        [journal, "list"] => Command::List {
             journal: journal.to_string(),
             topic: None,
         },
-        ["list", journal, topic] => Command::List {
+        [journal, "list", topic] => Command::List {
             journal: journal.to_string(),
             topic: Some(topic.to_string()),
         },
-        ["show", journal, post] => Command::Show {
+        [journal, "show", post] => Command::Show {
             journal: journal.to_string(),
             post: post.to_string(),
             reveal,
         },
-        ["search", journal, text] => Command::Search {
+        [journal, "search", text] => Command::Search {
             journal: journal.to_string(),
             text: text.to_string(),
         },
-        ["invite", journal] => Command::Invite {
+        [journal, "invite"] => Command::Invite {
             journal: journal.to_string(),
             uses,
         },
-        ["export", journal, dir] => Command::Export {
+        [journal, "export", dir] => Command::Export {
             journal: journal.to_string(),
             dir: PathBuf::from(dir),
         },
@@ -237,43 +237,43 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         ["import", dir] => Command::Import {
             dir: PathBuf::from(dir),
         },
-        ["approve", journal, target] => Command::Approve {
+        [journal, "approve", target] => Command::Approve {
             journal: journal.to_string(),
             target: target.to_string(),
         },
-        ["hide" | "unhide", journal, target] => Command::Hide {
+        [journal, "hide" | "unhide", target] => Command::Hide {
             journal: journal.to_string(),
             target: target.to_string(),
-            hidden: names[0] == "hide",
+            hidden: names[1] == "hide",
             reason,
             note,
         },
-        ["prune", journal, target] => Command::Prune {
+        [journal, "prune", target] => Command::Prune {
             journal: journal.to_string(),
             target: target.to_string(),
             reason,
             note,
         },
-        ["pin" | "unpin", journal, post] => Command::Pin {
+        [journal, "pin" | "unpin", post] => Command::Pin {
             journal: journal.to_string(),
             post: post.to_string(),
-            position: (names[0] == "pin").then_some(position),
+            position: (names[1] == "pin").then_some(position),
             reason,
         },
-        ["lock" | "unlock", journal, post] => Command::Lock {
+        [journal, "lock" | "unlock", post] => Command::Lock {
             journal: journal.to_string(),
             post: post.to_string(),
-            locked: names[0] == "lock",
+            locked: names[1] == "lock",
             reason,
         },
-        ["grant-mod", journal, who] => Command::GrantMod {
+        [journal, "grant-mod", who] => Command::GrantMod {
             journal: journal.to_string(),
             who: who.to_string(),
         },
-        ["members", journal] => Command::Members {
+        [journal, "members"] => Command::Members {
             journal: journal.to_string(),
         },
-        ["modlog", journal] => Command::ModLog {
+        [journal, "modlog"] => Command::ModLog {
             journal: journal.to_string(),
         },
         _ => {
@@ -307,54 +307,50 @@ fn take_value(words: &mut Vec<String>, flag: &str) -> Result<Option<String>, Cli
 pub const HELP: &str = "\
 journal: a forum with no server (testing tool)
 
-usage: journal [--home DIR] COMMAND
+usage: journal [--home DIR] COMMAND          things not inside a journal
+       journal [--home DIR] JOURNAL COMMAND  things inside one journal
 
-commands:
-  init            make your seed and data folder (default ~/.journal)
-  whoami          show where your data lives and your identities
-  identity new    make a fresh identity (founding or joining makes one too)
+Put the journal first, so you can press up and change only the end.
 
-  journal create NAME [--blank]
-                  found a journal with a fresh identity; the Classic forum
-                  template (Admin + General topics, pinned Rules) unless --blank
-  journals        list your journals
-  topic create JOURNAL TITLE [--mods-only] [--description TEXT]
-  topics JOURNAL  list a journal's topics
+not inside a journal:
+  init                  make your seed and data folder (default ~/.journal)
+  whoami                show where your data lives and your identities
+  identity new          make a fresh identity (create and join make one too)
+  journals              list your journals
+  create NAME [--blank] found a journal with a fresh identity; the Classic
+                        forum (Admin + General topics, pinned Rules) unless --blank
+  join LINK DIR         join with an invite link, reading DIR (an export)
+  import DIR            take in an export of a journal you are in
+  help                  show this
 
-  post JOURNAL TOPIC TITLE [--text TEXT]
-  comment JOURNAL POST [--text TEXT]
-  edit JOURNAL ID [--title TITLE] [--text TEXT]
-  delete JOURNAL ID
-  star JOURNAL POST       (unstar JOURNAL POST to take it back)
-                  Without --text, the words are read from what you pipe in.
-
-  list JOURNAL [TOPIC]    posts, pinned first, then latest activity
-  show JOURNAL POST [--reveal]
-                  a post and its comments; --reveal shows hidden words
-  search JOURNAL TEXT
-
-  invite JOURNAL [--uses N]   make an invite; prints a link to give someone
-  export JOURNAL DIR          write the journal to a folder (say, on a USB stick)
-  join LINK DIR               join with an invite link, reading DIR (an export)
-  import DIR                  take in an export of a journal you are in
+inside a journal (JOURNAL is its name, or the start of its ID):
+  JOURNAL topics
+  JOURNAL topic create TITLE [--mods-only] [--description TEXT]
+  JOURNAL list [TOPIC]              posts, pinned first, then latest activity
+  JOURNAL show POST [--reveal]      a post and its comments; --reveal shows hidden words
+  JOURNAL search TEXT
+  JOURNAL post TOPIC TITLE [--text TEXT]
+  JOURNAL comment POST [--text TEXT]
+  JOURNAL edit ID [--title TITLE] [--text TEXT]
+  JOURNAL delete ID
+  JOURNAL star POST                 (JOURNAL unstar POST takes it back)
+  JOURNAL invite [--uses N]         make an invite; prints a link to give someone
+  JOURNAL export DIR                write the journal to a folder (say, a USB stick)
+      Without --text, the words are read from what you pipe in.
 
 moderation (the journal decides who may; REASON is spam, off_topic, rules, other):
-  approve JOURNAL ID          let a held post or comment show, or graduate a member
-  hide JOURNAL ID --reason REASON [--note TEXT]     (unhide JOURNAL ID)
-  prune JOURNAL ID --reason REASON [--note TEXT]    admins only; words gone for good
-  pin JOURNAL POST --reason REASON [--position N]   (unpin JOURNAL POST)
-  lock JOURNAL POST --reason REASON                 (unlock JOURNAL POST)
-  grant-mod JOURNAL MEMBER    make a member a mod (one admin)
-  members JOURNAL             who is in the journal, and their roles
-  modlog JOURNAL              every mod action, with who and why
+  JOURNAL approve ID                let a held post or comment show, or graduate a member
+  JOURNAL hide ID --reason REASON [--note TEXT]     (JOURNAL unhide ID)
+  JOURNAL prune ID --reason REASON [--note TEXT]    admins only; words gone for good
+  JOURNAL pin POST --reason REASON [--position N]   (JOURNAL unpin POST)
+  JOURNAL lock POST --reason REASON                 (JOURNAL unlock POST)
+  JOURNAL grant-mod MEMBER          make a member a mod (one admin)
+  JOURNAL members                   who is in the journal, and their roles
+  JOURNAL modlog                    every mod action, with who and why
 
-  MEMBER is a ~name or the start of an identity ID.
-
-  help            show this
-
-  JOURNAL is a journal's name or the start of its ID (4+ hex digits).
-  TOPIC is a topic's title or the start of its ID. POST and ID are the
-  start of an entry's ID, as shown by list and show.
+  TOPIC is a topic's title or the start of its ID. POST and ID are the start
+  of an entry's ID, as shown by list and show (4+ hex digits). MEMBER is a
+  ~name or the start of an identity ID.
 
 This is a testing tool. It keeps your seed unencrypted in DIR/seed.
 ";
