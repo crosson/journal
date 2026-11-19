@@ -91,6 +91,18 @@ impl JournalFile {
         Ok(())
     }
 
+    /// Replace everything in the file with these entries. Used for the small
+    /// pending and refused files; a crash part way loses only some of them.
+    pub fn rewrite(&mut self, entries: &[SignedEnvelope]) -> Result<(), StoreError> {
+        self.file.set_len(HEADER_LEN)?;
+        self.end = HEADER_LEN;
+        for entry in entries {
+            self.append(entry)?;
+        }
+        self.file.sync_all()?;
+        Ok(())
+    }
+
     fn write_at_end(&mut self, record: &[u8]) -> Result<(), StoreError> {
         self.file.seek(SeekFrom::Start(self.end))?;
         self.file.write_all(record)?;

@@ -267,3 +267,30 @@ fn create_does_not_overwrite() {
     );
     assert_eq!(JournalFile::open(&path).unwrap().entries.len(), 1);
 }
+
+#[test]
+fn rewrite_replaces_every_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = path_in(&dir);
+    let list = entries(5);
+    write_file(&path, &list[..3]);
+
+    let mut opened = JournalFile::open(&path).unwrap();
+    opened.file.rewrite(&list[3..]).unwrap();
+    drop(opened);
+    assert_eq!(JournalFile::open(&path).unwrap().entries, list[3..]);
+}
+
+#[test]
+fn rewrite_to_nothing_leaves_an_empty_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = path_in(&dir);
+    write_file(&path, &entries(3));
+
+    let mut opened = JournalFile::open(&path).unwrap();
+    opened.file.rewrite(&[]).unwrap();
+    opened.file.append(&entry(9)).unwrap();
+    drop(opened);
+    assert_eq!(JournalFile::open(&path).unwrap().entries, vec![entry(9)]);
+    assert_eq!(file_len(&path), record_start(&[entry(9)], 1));
+}
