@@ -2,18 +2,20 @@
 
 //! The `journal` command-line tool, for testing (PLAN.md Step 5).
 
-use std::io::Write;
+use std::io::{Read, Write};
 
 use journal_core::Seed;
 use journal_core::journal::PostRights;
 use journal_core::seed::SEED_LEN;
 
 pub mod args;
+pub mod content;
 pub mod error;
 pub mod hex;
 pub mod home;
 pub mod journals;
 pub mod me;
+pub mod read;
 pub mod sign;
 pub mod topics;
 pub mod write;
@@ -23,8 +25,9 @@ pub use error::CliError;
 use hex::{digest_hex, short};
 use home::Home;
 
-/// Run one command. `words` are what was typed after the program name.
-pub fn run(words: &[String], out: &mut impl Write) -> Result<(), CliError> {
+/// Run one command. `words` are what was typed after the program name;
+/// `input` is what was piped in, read only when a command needs words.
+pub fn run(words: &[String], input: &mut impl Read, out: &mut impl Write) -> Result<(), CliError> {
     let typed = args::parse(words)?;
     let home = Home::find(typed.home)?;
     match typed.command {
@@ -67,6 +70,7 @@ pub fn run(words: &[String], out: &mut impl Write) -> Result<(), CliError> {
                 writeln!(out, "{}  {}{}", short(&topic.id), topic.title, notes)?;
             }
         }
+        command => run_content(&home, command, input, out)?,
     }
     Ok(())
 }
@@ -117,6 +121,82 @@ fn new_identity(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
         identity.branch,
         digest_hex(&identity.id)
     )?;
+    Ok(())
+}
+
+/// Commands that read or write posts and comments.
+fn run_content(
+    home: &Home,
+    command: Command,
+    input: &mut impl Read,
+    out: &mut impl Write,
+) -> Result<(), CliError> {
+    match command {
+        Command::Post {
+            journal,
+            topic,
+            title,
+            text,
+        } => {
+            let text = content::text_or_input(text, input)?;
+            let mut open = journals::open(home, &journal)?;
+            let id = content::post(&mut open, &topic, &title, &text)?;
+            writeln!(out, "Posted {}", short(&id))?;
+        }
+        Command::Comment {
+            journal,
+            post,
+            text,
+        } => {
+            let text = content::text_or_input(text, input)?;
+            let mut open = journals::open(home, &journal)?;
+            let id = content::comment(&mut open, &post, &text)?;
+            writeln!(out, "Commented {}", short(&id))?;
+        }
+        Command::Edit {
+            journal,
+            target,
+            title,
+            text,
+        } => {
+            let text = content::text_or_input(text, input)?;
+            let mut open = journals::open(home, &journal)?;
+            let id = content::edit(&mut open, &target, title.as_deref(), &text)?;
+            writeln!(out, "Edited ({})", short(&id))?;
+        }
+        Command::Delete { journal, target } => {
+            let mut open = journals::open(home, &journal)?;
+            content::delete(&mut open, &target)?;
+            writeln!(out, "Deleted.")?;
+        }
+        Command::Star { journal, post, on } => {
+            let mut open = journals::open(home, &journal)?;
+            content::star(&mut open, &post, on)?;
+            writeln!(out, "{}", if on { "Starred." } else { "Unstarred." })?;
+        }
+        Command::List { journal, topic } => {
+            let open = journals::open(home, &journal)?;
+            let topic = match topic {
+                Some(which) => Some(content::find_topic(&open, &which)?),
+                None => None,
+            };
+            read::list(&open, topic, out)?;
+        }
+        Command::Show {
+            journal,
+            post,
+            reveal,
+        } => {
+            let open = journals::open(home, &journal)?;
+            let post = content::find_entry(&open, &post)?;
+            read::show(&open, post, reveal, out)?;
+        }
+        Command::Search { journal, text } => {
+            let open = journals::open(home, &journal)?;
+            read::search(&open, &text, out)?;
+        }
+        _ => {}
+    }
     Ok(())
 }
 

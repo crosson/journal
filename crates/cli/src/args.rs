@@ -24,6 +24,45 @@ pub enum Command {
     ListTopics {
         journal: String,
     },
+    Post {
+        journal: String,
+        topic: String,
+        title: String,
+        text: Option<String>,
+    },
+    Comment {
+        journal: String,
+        post: String,
+        text: Option<String>,
+    },
+    Edit {
+        journal: String,
+        target: String,
+        title: Option<String>,
+        text: Option<String>,
+    },
+    Delete {
+        journal: String,
+        target: String,
+    },
+    Star {
+        journal: String,
+        post: String,
+        on: bool,
+    },
+    List {
+        journal: String,
+        topic: Option<String>,
+    },
+    Show {
+        journal: String,
+        post: String,
+        reveal: bool,
+    },
+    Search {
+        journal: String,
+        text: String,
+    },
 }
 
 /// What was typed: an optional `--home DIR`, then a command.
@@ -46,7 +85,10 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let mut words: Vec<String> = rest.to_vec();
     let blank = take_flag(&mut words, "--blank");
     let mods_only = take_flag(&mut words, "--mods-only");
+    let reveal = take_flag(&mut words, "--reveal");
     let description = take_value(&mut words, "--description")?.unwrap_or_default();
+    let text = take_value(&mut words, "--text")?;
+    let title = take_value(&mut words, "--title")?;
     let names: Vec<&str> = words.iter().map(String::as_str).collect();
     let command = match names.as_slice() {
         [] | ["help"] | ["--help"] | ["-h"] => Command::Help,
@@ -66,6 +108,49 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         },
         ["topics", journal] => Command::ListTopics {
             journal: journal.to_string(),
+        },
+        ["post", journal, topic, post_title] => Command::Post {
+            journal: journal.to_string(),
+            topic: topic.to_string(),
+            title: post_title.to_string(),
+            text,
+        },
+        ["comment", journal, post] => Command::Comment {
+            journal: journal.to_string(),
+            post: post.to_string(),
+            text,
+        },
+        ["edit", journal, target] => Command::Edit {
+            journal: journal.to_string(),
+            target: target.to_string(),
+            title,
+            text,
+        },
+        ["delete", journal, target] => Command::Delete {
+            journal: journal.to_string(),
+            target: target.to_string(),
+        },
+        ["star", journal, post] | ["unstar", journal, post] => Command::Star {
+            journal: journal.to_string(),
+            post: post.to_string(),
+            on: names[0] == "star",
+        },
+        ["list", journal] => Command::List {
+            journal: journal.to_string(),
+            topic: None,
+        },
+        ["list", journal, topic] => Command::List {
+            journal: journal.to_string(),
+            topic: Some(topic.to_string()),
+        },
+        ["show", journal, post] => Command::Show {
+            journal: journal.to_string(),
+            post: post.to_string(),
+            reveal,
+        },
+        ["search", journal, text] => Command::Search {
+            journal: journal.to_string(),
+            text: text.to_string(),
         },
         _ => {
             let typed = names.join(" ");
@@ -112,8 +197,23 @@ commands:
   topic create JOURNAL TITLE [--mods-only] [--description TEXT]
   topics JOURNAL  list a journal's topics
 
-  JOURNAL is a journal's name or the start of its ID (4+ hex digits).
+  post JOURNAL TOPIC TITLE [--text TEXT]
+  comment JOURNAL POST [--text TEXT]
+  edit JOURNAL ID [--title TITLE] [--text TEXT]
+  delete JOURNAL ID
+  star JOURNAL POST       (unstar JOURNAL POST to take it back)
+                  Without --text, the words are read from what you pipe in.
+
+  list JOURNAL [TOPIC]    posts, pinned first, then latest activity
+  show JOURNAL POST [--reveal]
+                  a post and its comments; --reveal shows hidden words
+  search JOURNAL TEXT
+
   help            show this
+
+  JOURNAL is a journal's name or the start of its ID (4+ hex digits).
+  TOPIC is a topic's title or the start of its ID. POST and ID are the
+  start of an entry's ID, as shown by list and show.
 
 This is a testing tool. It keeps your seed unencrypted in DIR/seed.
 ";

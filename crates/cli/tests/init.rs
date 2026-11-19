@@ -11,7 +11,7 @@ fn journal(home: &Path, words: &[&str]) -> Result<String, CliError> {
     let mut typed = vec!["--home".to_string(), home.display().to_string()];
     typed.extend(words.iter().map(|w| w.to_string()));
     let mut out = Vec::new();
-    run(&typed, &mut out)?;
+    run(&typed, &mut std::io::empty(), &mut out)?;
     Ok(String::from_utf8(out).unwrap())
 }
 

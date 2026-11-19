@@ -22,6 +22,8 @@ pub enum CliError {
     /// Our own new entry was not accepted right away.
     NotAccepted,
     NoSuchJournal(String),
+    /// No topic or entry starts with what was typed.
+    NotFound(String),
     /// More than one journal matches what was typed.
     TooManyMatches(String),
     /// A journal here with no identity of yours in it.
@@ -44,6 +46,7 @@ impl fmt::Display for CliError {
             CliError::Refused(error) => write!(f, "the journal refused this: {error}"),
             CliError::NotAccepted => f.write_str("the journal did not accept this"),
             CliError::NoSuchJournal(which) => write!(f, "no journal called '{which}'"),
+            CliError::NotFound(which) => write!(f, "nothing matches '{which}'"),
             CliError::TooManyMatches(which) => {
                 write!(
                     f,
