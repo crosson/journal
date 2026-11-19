@@ -910,3 +910,15 @@ fn role_facts_rules() {
         Err(JournalError::UnknownRole)
     );
 }
+
+#[test]
+fn default_knobs_match_the_spec_table() {
+    let knobs = Knobs::defaults();
+    assert_eq!(knobs.visibility, Visibility::Public);
+    assert_eq!(knobs.admission, Admission::Invite);
+    assert_eq!(knobs.invite_quota, 5);
+    assert_eq!(knobs.probation_posts, 3);
+    assert!(knobs.probation_approval);
+    assert_eq!(knobs.post_max_bytes, 32 * 1024);
+    assert_eq!(knobs.archive_warn_bytes, 256 * 1024 * 1024);
+}

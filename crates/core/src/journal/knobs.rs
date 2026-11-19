@@ -45,6 +45,22 @@ pub struct KnobChanges {
     pub archive_warn_bytes: Option<u64>,
 }
 
+impl Knobs {
+    /// The defaults from SPEC §13.4, for a new journal.
+    pub fn defaults() -> Knobs {
+        Knobs {
+            protocol: PROTOCOL_LEVEL,
+            visibility: Visibility::Public,
+            admission: Admission::Invite,
+            invite_quota: 5,
+            probation_posts: 3,
+            probation_approval: true,
+            post_max_bytes: 32 * 1024,
+            archive_warn_bytes: 256 * 1024 * 1024,
+        }
+    }
+}
+
 impl Visibility {
     pub fn name(&self) -> &'static str {
         match self {
