@@ -4,6 +4,7 @@
 mod common;
 
 use common::journal::*;
+use journal_core::cbor::Value;
 use journal_core::journal::PostRights;
 use journal_core::{Id, JournalError};
 
@@ -166,4 +167,110 @@ fn a_stolen_founder_key_cannot_kill_the_journal() {
         state.accepted.contains_key(&topic),
         "the journal carries on"
     );
+}
+
+/// Judge the journal as a peer that never got (or dropped) this entry.
+fn build_without(journal: &Journal, dropped: Id) -> journal_core::journal::JournalState {
+    let entries: Vec<_> = journal
+        .entries
+        .iter()
+        .filter(|e| e.id != dropped)
+        .cloned()
+        .collect();
+    journal_core::journal::build_journal(
+        &journal.id(),
+        &entries,
+        &journal.bodies,
+        &journal.identities,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_rejected_entry_never_makes_a_fork() {
+    let (mut journal, topic, carol) = forum();
+    let key = CAROL.key();
+    let first = journal.add_with_key(CAROL, &key, &new_post(topic), &[carol]);
+    let good = journal.add_custom(CAROL, &key, &comment(first), &[first], 1, Some(first));
+    // Same number, but Carol may not make topics: rejected for its envelope.
+    let bad = journal.add_custom(
+        CAROL,
+        &key,
+        &new_topic(PostRights::Members),
+        &[first],
+        1,
+        Some(first),
+    );
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(rejected_error(&state, bad), Some(JournalError::NotAdmin));
+    assert!(state.accepted.contains_key(&good));
+    assert!(state.forks.is_empty());
+    // A peer that dropped the rejected entry reaches the same verdicts.
+    let dropped = build_without(&journal, bad);
+    assert_eq!(dropped.accepted, state.accepted);
+    assert_eq!(dropped.links, state.links);
+}
+
+#[test]
+fn a_bad_body_still_makes_a_fork() {
+    let (mut journal, topic, carol) = forum();
+    let key = CAROL.key();
+    let first = journal.add_with_key(CAROL, &key, &new_post(topic), &[carol]);
+    let good = journal.add_custom(CAROL, &key, &comment(first), &[first], 1, Some(first));
+    let bad_words = Value::Map(vec![
+        (Value::Uint(0), Value::Text("two\nlines".to_string())),
+        (Value::Uint(1), Value::Text("body".to_string())),
+    ]);
+    let bad = journal.add_custom_with_content(
+        CAROL,
+        &key,
+        &new_post(topic),
+        &[first],
+        (1, Some(first)),
+        bad_words,
+    );
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(
+        state.forks.len(),
+        1,
+        "the envelopes clash; bodies don't matter"
+    );
+    for id in [good, bad] {
+        assert!(state.links.contains_key(&id), "both void");
+    }
+    assert_eq!(state.bad_bodies.len(), 1, "the bad body is still proof");
+
+    // A peer that hasn't fetched the bad body yet agrees.
+    journal.drop_body(bad);
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(state.forks.len(), 1);
+    assert!(state.links.contains_key(&good) && state.links.contains_key(&bad));
+}
+
+#[test]
+fn a_waiting_entry_counts_once_it_can_be_judged() {
+    let (mut journal, topic, carol) = forum();
+    let key = CAROL.key();
+    let first = journal.add_with_key(CAROL, &key, &new_post(topic), &[carol]);
+    let good = journal.add_custom(CAROL, &key, &comment(first), &[first], 1, Some(first));
+    let unseen = journal.add(BOB, &new_post(topic), &[carol]);
+    let clash = journal.add_custom(
+        CAROL,
+        &key,
+        &comment(first),
+        &[first, unseen],
+        1,
+        Some(first),
+    );
+
+    // Without Bob's post, the clash can't be judged yet: no fork so far.
+    let behind = build_without(&journal, unseen);
+    assert!(behind.not_placed.contains(&clash));
+    assert!(behind.accepted.contains_key(&good));
+    assert!(behind.forks.is_empty());
+
+    // Once it arrives, the peer catches up: behind, never in disagreement.
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(state.forks.len(), 1);
+    assert!(state.links.contains_key(&good) && state.links.contains_key(&clash));
 }

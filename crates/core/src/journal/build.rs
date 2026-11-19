@@ -32,13 +32,14 @@ pub fn build_journal(
     list.dedup_by_key(|entry| entry.id);
     let by_id: BTreeMap<Id, &SignedEnvelope> = list.iter().map(|e| (e.id, *e)).collect();
     check_genesis(journal, &list, bodies, identities)?;
-    let forks = find_forks(journal, &list);
-    let mut voided = forked_entries(journal, &forks);
 
     // Judge envelopes, then drop what fails late: bodies that fail and aren't
-    // covered, and entries a revocation cuts. Judge again, since dropping one
-    // entry can change another. Both sets only grow, so this always stops.
+    // covered, entries a revocation cuts, and forks among placed entries.
+    // Judge again, since dropping one entry can change another. These sets
+    // only grow, so this always stops.
     let mut failed: BTreeMap<Id, BodyFault> = BTreeMap::new();
+    let mut voided: BTreeSet<Id> = BTreeSet::new();
+    let mut forked: BTreeSet<Id> = BTreeSet::new();
     loop {
         let skip: BTreeSet<Id> = failed.keys().copied().collect();
         let mut state = judge_envelopes(journal, &list, &skip, &voided, identities)?;
@@ -47,7 +48,12 @@ pub fn build_journal(
             .difference(&voided)
             .copied()
             .collect();
-        if new_failures.is_empty() && new_cuts.is_empty() {
+        let forks = find_forks(journal, &fork_candidates(&state, &list, &forked));
+        let new_forked: BTreeSet<Id> = forked_entries(journal, &forks)
+            .difference(&forked)
+            .copied()
+            .collect();
+        if new_failures.is_empty() && new_cuts.is_empty() && new_forked.is_empty() {
             record_failures(&mut state, &failed);
             let facts = readable_facts(&list);
             state.bad_bodies = bad_body_proofs(&state, &by_id, &facts, bodies);
@@ -56,7 +62,30 @@ pub fn build_journal(
         }
         failed.extend(new_failures);
         voided.extend(new_cuts);
+        voided.extend(new_forked.iter().copied());
+        forked.extend(new_forked);
+        // A void entry needs no body (SPEC §9.4), so its body can't fail it.
+        failed.retain(|id, _| !voided.contains(id));
     }
+}
+
+/// Entries that count toward a fork: placed ones, plus any already in a
+/// fork. Entries rejected for their envelope never count (SPEC §9.2). Bodies
+/// don't matter: the first round judges envelopes alone, so a clash is found
+/// before any body failure is set aside.
+fn fork_candidates<'a>(
+    state: &JournalState,
+    list: &[&'a SignedEnvelope],
+    forked: &BTreeSet<Id>,
+) -> Vec<&'a SignedEnvelope> {
+    list.iter()
+        .filter(|e| {
+            state.accepted.contains_key(&e.id)
+                || state.links.contains_key(&e.id)
+                || forked.contains(&e.id)
+        })
+        .copied()
+        .collect()
 }
 
 /// Nothing in a journal can be judged until its genesis checks out: the

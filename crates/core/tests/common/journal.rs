@@ -307,8 +307,20 @@ impl Journal {
         prev: Option<Id>,
     ) -> Id {
         let content = words_for(facts, "words");
-        let chain = Some((seq, prev));
-        let (entry, body) = self.make(who, key, facts, parents, content, chain);
+        self.add_custom_with_content(who, key, facts, parents, (seq, prev), content)
+    }
+
+    /// Like `add_custom`, with exactly this body content (for bad bodies).
+    pub fn add_custom_with_content(
+        &mut self,
+        who: Person,
+        key: &SecretKey,
+        facts: &JournalFacts,
+        parents: &[Id],
+        chain: (u64, Option<Id>),
+        content: Value,
+    ) -> Id {
+        let (entry, body) = self.make(who, key, facts, parents, content, Some(chain));
         self.keep(entry, body)
     }
 
