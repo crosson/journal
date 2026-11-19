@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use common::journal::*;
 use journal_core::cbor::Value;
-use journal_core::journal::{JournalState, PostRights, Sweep};
+use journal_core::journal::{JournalState, PostRights, Removal, Sweep, removal};
 use journal_core::{Id, JournalError};
 
 /// Alice makes a topic, Carol joins and posts. Returns (journal, topic, post).
@@ -246,4 +246,56 @@ fn an_old_sweep_does_not_reach_posts_after_rejoining() {
         !state.is_hidden(&fresh, &all(&state)),
         "written after the revoke"
     );
+}
+
+fn removed(state: &JournalState, id: Id) -> Option<Removal> {
+    removal(state, &id, &all(state))
+}
+
+#[test]
+fn removal_says_deleted_or_pruned_but_never_hidden() {
+    let (mut journal, topic, post) = forum();
+    let other = journal.add(CAROL, &new_post(topic), &[post]);
+    let third = journal.add(CAROL, &new_post(topic), &[other]);
+    journal.add(CAROL, &delete(post), &[third]);
+    journal.add(ALICE, &prune(other), &[third]);
+    journal.add(ALICE, &hide(third, true), &[third]);
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(removed(&state, post), Some(Removal::Deleted));
+    assert_eq!(removed(&state, other), Some(Removal::Pruned));
+    assert_eq!(removed(&state, third), None, "a hidden body stays");
+}
+
+#[test]
+fn removal_reaches_every_edit() {
+    let (mut journal, topic, post) = forum();
+    let fix = journal.add(CAROL, &edit(post), &[post]);
+    let kept = journal.add(CAROL, &new_post(topic), &[fix]);
+    let kept_fix = journal.add(CAROL, &edit(kept), &[kept]);
+    journal.add(ALICE, &prune(post), &[kept_fix]);
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(removed(&state, fix), Some(Removal::Pruned));
+    assert_eq!(removed(&state, kept_fix), None);
+}
+
+#[test]
+fn a_delete_wins_over_a_prune() {
+    let (mut journal, _, post) = forum();
+    let pruned = journal.add(ALICE, &prune(post), &[post]);
+    journal.add(CAROL, &delete(post), &[pruned]);
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(
+        removed(&state, post),
+        Some(Removal::Deleted),
+        "the author chose to delete, so nobody keeps a copy"
+    );
+}
+
+#[test]
+fn a_prune_removes_a_mod_note() {
+    let (mut journal, _, post) = forum();
+    let hidden = journal.add_with_content(ALICE, &hide(post, true), &[post], note("rude"));
+    journal.add(BOB, &prune(hidden), &[hidden]);
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(removed(&state, hidden), Some(Removal::Pruned));
 }

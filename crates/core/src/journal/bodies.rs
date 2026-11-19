@@ -57,25 +57,53 @@ pub fn body_verdict(
     Ok(())
 }
 
-/// Would a client show nothing for this entry anyway? A delete, hide, or
-/// prune (directly or by a sweep) covers a post or comment and all its edits.
-/// A prune covers a mod action's note. Covering is permanent: a later unhide
-/// does not undo it (SPEC §9.7).
-pub fn is_covered(state: &JournalState, id: &Id, all: &BTreeSet<Id>) -> bool {
-    match state.accepted.get(id).map(|e| &e.facts) {
+/// Why an entry's body is gone for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    /// By its author. Nobody keeps a copy.
+    Deleted,
+    /// By an admin. The author's own client keeps a copy (SPEC §9.5).
+    Pruned,
+}
+
+/// Has this entry's body been removed for good? A delete or prune (directly
+/// or by a sweep) removes a post or comment and all its edits; a prune
+/// removes a mod action's note. Hiding is not removal: the body stays.
+pub fn removal(state: &JournalState, id: &Id, all: &BTreeSet<Id>) -> Option<Removal> {
+    let (deleted, pruned) = match state.accepted.get(id).map(|e| &e.facts) {
         Some(JournalFacts::PostCreate { .. } | JournalFacts::CommentCreate { .. }) => {
-            original_covered(state, id, all)
+            (state.is_deleted(id, all), state.is_pruned(id, all))
         }
-        Some(JournalFacts::ContentEdit { target }) => {
-            state.is_deleted(id, all) || original_covered(state, target, all)
-        }
-        Some(_) => state.is_pruned(id, all),
-        None => false,
+        Some(JournalFacts::ContentEdit { target }) => (
+            state.is_deleted(id, all) || state.is_deleted(target, all),
+            state.is_pruned(target, all),
+        ),
+        Some(_) => (false, state.is_pruned(id, all)),
+        None => (false, false),
+    };
+    if deleted {
+        Some(Removal::Deleted)
+    } else if pruned {
+        Some(Removal::Pruned)
+    } else {
+        None
     }
 }
 
-fn original_covered(state: &JournalState, id: &Id, all: &BTreeSet<Id>) -> bool {
-    state.is_deleted(id, all) || state.was_hidden(id, all) || state.is_pruned(id, all)
+/// Would a client show nothing for this entry anyway? Removed, or a post or
+/// comment (or its edit) that was ever hidden. Covering is permanent: a later
+/// unhide does not undo it (SPEC §9.7).
+pub fn is_covered(state: &JournalState, id: &Id, all: &BTreeSet<Id>) -> bool {
+    if removal(state, id, all).is_some() {
+        return true;
+    }
+    match state.accepted.get(id).map(|e| &e.facts) {
+        Some(JournalFacts::PostCreate { .. } | JournalFacts::CommentCreate { .. }) => {
+            state.was_hidden(id, all)
+        }
+        Some(JournalFacts::ContentEdit { target }) => state.was_hidden(target, all),
+        _ => false,
+    }
 }
 
 /// Accepted entries whose body is missing or bad and that nothing covers.

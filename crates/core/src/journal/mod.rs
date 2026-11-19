@@ -27,7 +27,7 @@ mod settings;
 mod state;
 mod words;
 
-pub use bodies::Bodies;
+pub use bodies::{Bodies, Removal, removal};
 pub use build::build_journal;
 pub use device::Identities;
 pub use facts::{JournalFacts, read_journal_facts};
