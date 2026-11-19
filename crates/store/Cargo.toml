@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 journal-core = { version = "0.1.0", path = "../core" }
+zstd = { version = "0.14.4", default-features = false }
 
 [dev-dependencies]
 tempfile = "3.27.0"

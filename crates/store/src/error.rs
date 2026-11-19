@@ -1,7 +1,7 @@
 use std::fmt;
 use std::io;
 
-use journal_core::EntryError;
+use journal_core::{EntryError, Id};
 
 /// Why a store file could not be read or written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +15,9 @@ pub enum StoreError {
     BadLength(u64),
     /// A whole record that does not open, at this byte offset.
     BadEntry(u64, EntryError),
+    BodyTooLarge,
+    /// A stored body that does not unpack or no longer matches its hash.
+    BodyDamaged(Id),
 }
 
 impl fmt::Display for StoreError {
@@ -26,6 +29,8 @@ impl fmt::Display for StoreError {
             StoreError::UnknownFileVersion(v) => write!(f, "unknown journal file version {v}"),
             StoreError::BadLength(at) => write!(f, "bad record length at byte {at}"),
             StoreError::BadEntry(at, error) => write!(f, "bad entry at byte {at}: {error}"),
+            StoreError::BodyTooLarge => f.write_str("body is too large"),
+            StoreError::BodyDamaged(_) => f.write_str("a stored body is damaged"),
         }
     }
 }
