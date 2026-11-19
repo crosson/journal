@@ -18,6 +18,7 @@ pub mod read;
 pub mod sharing;
 pub mod sign;
 pub mod topics;
+pub mod usage;
 pub mod write;
 
 pub use error::CliError;

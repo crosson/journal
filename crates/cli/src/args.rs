@@ -276,10 +276,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         [journal, "modlog"] => Command::ModLog {
             journal: journal.to_string(),
         },
-        _ => {
-            let typed = names.join(" ");
-            return Err(CliError::Usage(format!("I don't understand '{typed}'")));
-        }
+        _ => return Err(crate::usage::explain(&names)),
     };
     Ok(Typed { home, command })
 }

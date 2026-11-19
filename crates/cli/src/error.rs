@@ -46,7 +46,7 @@ pub enum CliError {
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CliError::Usage(text) => write!(f, "{text} (try: journal help)"),
+            CliError::Usage(text) => f.write_str(text),
             CliError::NoHome => f.write_str("can't find your home folder; use --home DIR"),
             CliError::AlreadySetUp => f.write_str("this home is already set up"),
             CliError::NotSetUp => f.write_str("this home is not set up yet; run: journal init"),
