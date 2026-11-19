@@ -853,6 +853,7 @@ journals/<journal id>/
 - When a delete or prune is accepted, the body is dropped from `bodies/` (§9.6). If it was your own entry and an admin pruned it, the body moves to `kept/` instead. A body is dropped only when every entry naming its hash is deleted or pruned, so copying someone's body hash can't be used to remove their words. Bodies of deleted or pruned entries are not taken in again.
 - Pending holds at most 10,000 entries waiting for a parent or an identity log. Entries waiting only for their body don't count: their envelopes already passed every check, so only members can make them. When the cap is reached, new entries that would wait for a parent or identity log are dropped, and sync brings them again later. Entries already waiting are never pushed out.
 - Verdicts are always worked out again from all the entries. An entry stays in the journal file even if a later entry changes its verdict (e.g., a revocation cut makes it void).
+- The index is made fresh each time a journal opens: an old index file is deleted, never read, so the code never parses a database file it didn't just write (§15.3).
 - The refused log is for mods and debugging. It holds envelopes only; the reason can be found again by judging the entry against the journal.
 
 Bodies are stored separately from envelopes (a body store keyed by `body_hash`). Archives are envelope files plus a separate body store; removing a body for a delete/prune never changes any envelope or hash — archived journals respect deletions too.
