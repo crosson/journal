@@ -849,7 +849,7 @@ journals/<journal id>/
 ```
 - An entry with a bad body (§9.7) stays in the journal file with its body, as proof. It can still take part in a fork (§9.2), so dropping it would make peers disagree.
 - Each journal keeps its own bodies, even when a fork has the same ones: a delete in one journal must not remove the body from its fork (§9.6). A body is kept only if a known entry names its hash.
-- Pending holds at most 10,000 entries. When it is full, new entries that would wait are dropped, and sync brings them again later. Entries already waiting are never pushed out, so a flood of junk can't crowd out honest ones.
+- Pending holds at most 10,000 entries waiting for a parent or an identity log. Entries waiting only for their body don't count: their envelopes already passed every check, so only members can make them. When the cap is reached, new entries that would wait for a parent or identity log are dropped, and sync brings them again later. Entries already waiting are never pushed out.
 - Verdicts are always worked out again from all the entries. An entry stays in the journal file even if a later entry changes its verdict (e.g., a revocation cut makes it void).
 - The refused log is for mods and debugging. It holds envelopes only; the reason can be found again by judging the entry against the journal.
 
