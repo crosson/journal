@@ -838,6 +838,20 @@ Append-only, length-prefixed (a torn write loses only the last entry). One envel
 
 **Identity logs** are kept once per client, not once per journal: a shared folder holds one file per identity, in the same format as a journal file. One person in many journals has one log, and a revocation reaches every journal at once. Exports and archives carry copies of the identity logs their entries need.
 
+**On a client**, each journal has its own folder:
+```
+journals/<journal id>/
+  journal.jrnl   placed entries: accepted ones, plus void ones kept as links
+  pending.jrnl   entries with no verdict yet (waiting for a parent, identity log, or body)
+  refused.jrnl   rejected entries, newest 1,000 only; local, never synced
+  bodies/        this journal's bodies
+  index.sqlite   the index (can be deleted and rebuilt)
+```
+- Each journal keeps its own bodies, even when a fork has the same ones: a delete in one journal must not remove the body from its fork (§9.6). A body is kept only if a known entry names its hash.
+- Pending holds at most 10,000 entries. When it is full, new entries that would wait are dropped, and sync brings them again later. Entries already waiting are never pushed out, so a flood of junk can't crowd out honest ones.
+- Verdicts are always worked out again from all the entries. An entry stays in the journal file even if a later entry changes its verdict (e.g., a revocation cut makes it void).
+- The refused log is for mods and debugging. It holds envelopes only; the reason can be found again by judging the entry against the journal.
+
 Bodies are stored separately from envelopes (a body store keyed by `body_hash`). Archives are envelope files plus a separate body store; removing a body for a delete/prune never changes any envelope or hash — archived journals respect deletions too.
 
 ### 13.8 Protocol limits (journals may only lower these via knobs)
