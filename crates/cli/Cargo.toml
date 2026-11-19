@@ -6,5 +6,17 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "journal"
+path = "src/main.rs"
+
 [lints]
 workspace = true
+
+[dependencies]
+getrandom = "0.4.3"
+journal-core = { version = "0.1.0", path = "../core" }
+journal-store = { version = "0.1.0", path = "../store" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

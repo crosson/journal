@@ -242,6 +242,12 @@ version = "0.1.0"
 [[package]]
 name = "journal-cli"
 version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "journal-core",
+ "journal-store",
+ "tempfile",
+]
 
 [[package]]
 name = "journal-core"
