@@ -294,3 +294,43 @@ fn rewrite_to_nothing_leaves_an_empty_file() {
     assert_eq!(JournalFile::open(&path).unwrap().entries, vec![entry(9)]);
     assert_eq!(file_len(&path), record_start(&[entry(9)], 1));
 }
+
+#[test]
+fn read_never_changes_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = path_in(&dir);
+    let list = entries(3);
+    write_file(&path, &list);
+    let cut_at = record_start(&list, 3) - 5;
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(cut_at)
+        .unwrap();
+
+    assert_eq!(JournalFile::read(&path).unwrap(), list[..2]);
+    assert_eq!(file_len(&path), cut_at, "the cut-off end is left as it was");
+}
+
+#[test]
+fn read_works_while_the_file_is_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = path_in(&dir);
+    let mut file = JournalFile::create(&path).unwrap();
+    file.append(&entry(1)).unwrap();
+    assert_eq!(JournalFile::read(&path).unwrap(), vec![entry(1)]);
+}
+
+#[test]
+fn read_still_refuses_a_bad_middle_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = path_in(&dir);
+    let list = entries(3);
+    write_file(&path, &list);
+    damage_record(&path, &list, 1);
+    assert!(matches!(
+        JournalFile::read(&path),
+        Err(StoreError::BadEntry(_, _))
+    ));
+}

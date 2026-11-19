@@ -76,6 +76,16 @@ impl JournalFile {
         })
     }
 
+    /// Read a journal file someone gave us (say, on a USB stick) without
+    /// changing it: no lock, and a cut-off end is skipped, not trimmed.
+    pub fn read(path: &Path) -> Result<Vec<SignedEnvelope>, StoreError> {
+        let file = File::open(path)?;
+        let file_len = file.metadata()?.len();
+        let mut reader = BufReader::new(&file);
+        read_header(&mut reader, file_len)?;
+        Ok(read_records(&mut reader, file_len)?.entries)
+    }
+
     /// Add one entry to the end of the file and flush it to disk.
     pub fn append(&mut self, entry: &SignedEnvelope) -> Result<(), StoreError> {
         let bytes = entry.to_bytes();
