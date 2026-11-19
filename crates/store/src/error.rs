@@ -23,6 +23,8 @@ pub enum StoreError {
     WrongJournal,
     /// The journal can't be read at all, e.g. its genesis doesn't check out.
     Journal(JournalError),
+    /// The SQLite index failed, with SQLite's error code (-1 if none).
+    Index(i32),
 }
 
 impl fmt::Display for StoreError {
@@ -41,6 +43,7 @@ impl fmt::Display for StoreError {
             }
             StoreError::WrongJournal => f.write_str("this entry belongs to a different journal"),
             StoreError::Journal(error) => write!(f, "journal can't be read: {error}"),
+            StoreError::Index(code) => write!(f, "the search index failed (code {code})"),
         }
     }
 }
@@ -50,5 +53,14 @@ impl std::error::Error for StoreError {}
 impl From<io::Error> for StoreError {
     fn from(error: io::Error) -> Self {
         StoreError::Io(error.kind())
+    }
+}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(error: rusqlite::Error) -> Self {
+        match error {
+            rusqlite::Error::SqliteFailure(failure, _) => StoreError::Index(failure.extended_code),
+            _ => StoreError::Index(-1),
+        }
     }
 }
