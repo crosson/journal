@@ -832,6 +832,9 @@ knobs {
 magic "JRNL" | file_version u16 | [ u32 length | entry CBOR | sig ]...
 ```
 Append-only, length-prefixed (a torn write loses only the last entry). One envelope file per journal. SQLite index rebuilt from it. Body store and sync traffic compressed with zstd (forum text compresses ~3–4×).
+- Numbers are big-endian. `file_version` is 1. `length` counts the entry CBOR plus the signature, and is checked against the entry size limit (§13.8) before anything is read.
+- On open, a last record that is cut short or does not open (a crash mid-write) is trimmed off. A bad record anywhere else is an error, and the file is left as it is.
+- Only one program writes a journal file at a time (file lock).
 
 Bodies are stored separately from envelopes (a body store keyed by `body_hash`). Archives are envelope files plus a separate body store; removing a body for a delete/prune never changes any envelope or hash — archived journals respect deletions too.
 
