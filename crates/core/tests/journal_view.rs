@@ -231,7 +231,8 @@ fn one_row_at_a_time_matches_the_full_view() {
     let hidden = journal.add(ALICE, &hide(reply, true), &[reply]);
     let state = assert_same_in_any_order(&journal);
     let full = view_journal(&state, &journal.entries, &journal.bodies);
-    let viewer = Viewer::new(&state, &journal.entries, &journal.bodies);
+    let by_id = journal.entries.iter().map(|e| (e.id, e.clone())).collect();
+    let viewer = Viewer::new(&state, &by_id, &journal.bodies);
 
     assert_eq!(viewer.post(&p).as_ref(), Some(post(&full, p)));
     assert_eq!(viewer.comment(&reply).as_ref(), full.comments.first());

@@ -86,6 +86,11 @@ impl JournalChecker {
         self.entries.contains_key(id)
     }
 
+    /// Every entry we hold, by ID.
+    pub fn entries(&self) -> &BTreeMap<Id, SignedEnvelope> {
+        &self.entries
+    }
+
     /// An entry we hold.
     pub fn entry(&self, id: &Id) -> Option<&SignedEnvelope> {
         self.entries.get(id)

@@ -86,7 +86,7 @@ fn feed(journal: &Journal, seed: u64) -> (usize, usize) {
             .add(&batch, &new_bodies, &bodies, &journal.identities)
             .unwrap();
         let changes = checker.take_changes();
-        let viewer = Viewer::new(checker.state(), &known, &bodies);
+        let viewer = Viewer::new(checker.state(), checker.entries(), &bodies);
         let touched = viewer.touched(&changes, &view.members);
         let fresh = view_journal(checker.state(), &known, &bodies);
         if patch(&mut view, &viewer, &touched) {
@@ -139,7 +139,7 @@ fn a_new_comment_touches_only_itself_and_its_post() {
         .add(new, &[], &more.bodies, &more.identities)
         .unwrap();
     let changes = checker.take_changes();
-    let viewer = Viewer::new(checker.state(), &more.entries, &more.bodies);
+    let viewer = Viewer::new(checker.state(), checker.entries(), &more.bodies);
     let expected = Touched::Rows {
         entries: [post, reply].into_iter().collect(),
         members: Default::default(),
@@ -167,7 +167,7 @@ fn feed_in_batches(journal: &Journal, more: &Journal, cuts: &[usize]) {
             .unwrap();
         let changes = checker.take_changes();
         let known = &more.entries[..to];
-        let viewer = Viewer::new(checker.state(), known, &more.bodies);
+        let viewer = Viewer::new(checker.state(), checker.entries(), &more.bodies);
         let touched = viewer.touched(&changes, &view.members);
         assert!(!patch(&mut view, &viewer, &touched), "batch to {to}");
         assert_eq!(view, view_journal(checker.state(), known, &more.bodies));

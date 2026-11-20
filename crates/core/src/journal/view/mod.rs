@@ -122,7 +122,8 @@ pub fn view_journal(
     entries: &[SignedEnvelope],
     bodies: &Bodies,
 ) -> JournalView {
-    Viewer::new(state, entries, bodies).view()
+    let by_id: BTreeMap<Id, SignedEnvelope> = entries.iter().map(|e| (e.id, e.clone())).collect();
+    Viewer::new(state, &by_id, bodies).view()
 }
 
 impl Viewer<'_> {
@@ -161,19 +162,24 @@ pub struct Viewer<'a> {
     state: &'a JournalState,
     all: Past,
     settings: Settings,
-    envelopes: BTreeMap<Id, &'a SignedEnvelope>,
+    envelopes: &'a BTreeMap<Id, SignedEnvelope>,
     bodies: &'a Bodies,
 }
 
 impl<'a> Viewer<'a> {
-    /// `entries` must include every accepted entry.
-    pub fn new(state: &'a JournalState, entries: &'a [SignedEnvelope], bodies: &'a Bodies) -> Self {
+    /// `envelopes` must include every accepted entry, by ID. A checker
+    /// keeps one, so a change need not build it again.
+    pub fn new(
+        state: &'a JournalState,
+        envelopes: &'a BTreeMap<Id, SignedEnvelope>,
+        bodies: &'a Bodies,
+    ) -> Self {
         let all = state.everything();
         Viewer {
             state,
             settings: state.settings_at(&all),
             all,
-            envelopes: entries.iter().map(|e| (e.id, e)).collect(),
+            envelopes,
             bodies,
         }
     }

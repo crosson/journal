@@ -73,9 +73,11 @@ impl Viewer<'_> {
             }
             self.add_with_owners(*id, &mut entries);
         }
-        for (id, accepted) in &self.state.accepted {
-            if people.contains(&accepted.author) {
-                self.add_with_owners(*id, &mut entries);
+        if !people.is_empty() {
+            for (id, accepted) in &self.state.accepted {
+                if people.contains(&accepted.author) {
+                    self.add_with_owners(*id, &mut entries);
+                }
             }
         }
         Touched::Rows {

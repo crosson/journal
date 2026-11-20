@@ -334,7 +334,7 @@ impl JournalStore {
     /// Bring the index up to date, redoing only the rows that changed.
     fn refresh_index(&mut self) -> Result<(), StoreError> {
         let changes = self.checker.take_changes();
-        let viewer = Viewer::new(self.checker.state(), &self.placed, &self.bodies);
+        let viewer = Viewer::new(self.checker.state(), self.checker.entries(), &self.bodies);
         let touched = viewer.touched(&changes, &self.members);
         self.index.update(&viewer, &touched)?;
         self.members = viewer.members();
