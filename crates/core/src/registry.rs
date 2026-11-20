@@ -24,6 +24,8 @@ pub const CONTEXT_INVITE_KEY: &str = "jrnl invite key v1";
 
 /// Label signed by an invite key in `member.admit` (SPEC §13.1).
 pub const LABEL_INVITE: &[u8] = b"jrnl invite v1";
+/// Private journal login (SPEC §14.7).
+pub const LABEL_CHALLENGE: &[u8] = b"jrnl challenge v1";
 
 /// Label signed by an admin's device in a quorum approval (SPEC §13.1).
 pub const LABEL_APPROVAL: &[u8] = b"jrnl approval v1";

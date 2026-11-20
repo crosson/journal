@@ -2,7 +2,7 @@ use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 
 use crate::error::EntryError;
 use crate::id::Id;
-use crate::registry::{LABEL_APPROVAL, LABEL_ENTRY, LABEL_INVITE};
+use crate::registry::{LABEL_APPROVAL, LABEL_CHALLENGE, LABEL_ENTRY, LABEL_INVITE};
 
 pub const PUBLIC_KEY_LEN: usize = 32;
 pub const SIGNATURE_LEN: usize = 64;
@@ -38,6 +38,12 @@ impl SecretKey {
     /// with `approvals` left out (SPEC §6.9).
     pub fn sign_approval(&self, journal: &Id, entry_type: &str, digest: &Id) -> Signature {
         let message = labeled(LABEL_APPROVAL, &approval_data(journal, entry_type, digest));
+        Signature(self.0.sign(&message).to_bytes())
+    }
+
+    /// Answer a private journal login challenge (SPEC §14.7).
+    pub fn sign_challenge(&self, challenge: &Challenge) -> Signature {
+        let message = labeled(LABEL_CHALLENGE, &challenge.data());
         Signature(self.0.sign(&message).to_bytes())
     }
 
@@ -96,6 +102,49 @@ impl PublicKey {
         let message = labeled(LABEL_INVITE, &invite_data(journal, identity));
         key.verify_strict(&message, &sig)
             .map_err(|_| EntryError::BadSignature)
+    }
+}
+
+impl PublicKey {
+    /// Check a login answer made by `sign_challenge`.
+    pub fn verify_challenge(
+        &self,
+        challenge: &Challenge,
+        signature: &Signature,
+    ) -> Result<(), EntryError> {
+        let key = VerifyingKey::from_bytes(&self.0).map_err(|_| EntryError::BadPublicKey)?;
+        let sig = ed25519_dalek::Signature::from_bytes(&signature.0);
+        let message = labeled(LABEL_CHALLENGE, &challenge.data());
+        key.verify_strict(&message, &sig)
+            .map_err(|_| EntryError::BadSignature)
+    }
+}
+
+/// What one side signs to log in to a private journal (SPEC §14.7): the
+/// other side's nonce and node ID, and its own. The node IDs tie the answer
+/// to this one connection, so it can't be relayed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Challenge<'a> {
+    pub journal: &'a Id,
+    pub their_nonce: &'a [u8; 32],
+    pub own_nonce: &'a [u8; 32],
+    pub their_node: &'a [u8; 32],
+    pub own_node: &'a [u8; 32],
+}
+
+impl Challenge<'_> {
+    /// Fixed lengths throughout, so no field can pass for another.
+    fn data(&self) -> Vec<u8> {
+        let mut data = self.journal.to_bytes().to_vec();
+        for part in [
+            self.their_nonce,
+            self.own_nonce,
+            self.their_node,
+            self.own_node,
+        ] {
+            data.extend_from_slice(part);
+        }
+        data
     }
 }
 
