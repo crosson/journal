@@ -334,3 +334,48 @@ fn read_still_refuses_a_bad_middle_record() {
         Err(StoreError::BadEntry(_, _))
     ));
 }
+
+/// Enough records that opening checks them on several threads.
+fn many_entries() -> Vec<SignedEnvelope> {
+    entries(1500)
+}
+
+fn write_many(path: &Path, list: &[SignedEnvelope]) {
+    let mut file = JournalFile::create(path).unwrap();
+    file.rewrite(list).unwrap();
+}
+
+#[test]
+fn a_big_file_opens_in_file_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = path_in(&dir);
+    let list = many_entries();
+    write_many(&path, &list);
+    let opened = JournalFile::open(&path).unwrap();
+    assert_eq!(opened.entries, list);
+    assert!(!opened.trimmed);
+}
+
+#[test]
+fn a_bad_record_deep_in_a_big_file_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = path_in(&dir);
+    let list = many_entries();
+    write_many(&path, &list);
+    damage_record(&path, &list, 1200);
+    let error = JournalFile::open(&path).unwrap_err();
+    assert!(matches!(error, StoreError::BadEntry(at, _) if at == record_start(&list, 1200)));
+}
+
+#[test]
+fn a_bad_last_record_in_a_big_file_is_trimmed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = path_in(&dir);
+    let list = many_entries();
+    write_many(&path, &list);
+    damage_record(&path, &list, list.len() - 1);
+    let opened = JournalFile::open(&path).unwrap();
+    assert_eq!(opened.entries, list[..list.len() - 1]);
+    assert!(opened.trimmed);
+    assert_eq!(file_len(&path), record_start(&list, list.len() - 1));
+}

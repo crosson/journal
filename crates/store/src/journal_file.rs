@@ -6,7 +6,7 @@ use std::path::Path;
 
 use journal_core::keys::SIGNATURE_LEN;
 use journal_core::limits::MAX_ENTRY_BYTES;
-use journal_core::{SignedEnvelope, open_envelope};
+use journal_core::{EntryError, SignedEnvelope, open_envelope};
 
 use crate::error::StoreError;
 
@@ -14,6 +14,8 @@ pub const MAGIC: &[u8; 4] = b"JRNL";
 pub const FILE_VERSION: u16 = 1;
 const HEADER_LEN: u64 = 6;
 const MAX_RECORD_LEN: u64 = (MAX_ENTRY_BYTES + SIGNATURE_LEN) as u64;
+/// Fewer records than this aren't worth another thread.
+const MIN_CHUNK: usize = 512;
 
 /// An open journal file. Holds a lock, so only one program writes it.
 #[derive(Debug)]
@@ -154,7 +156,32 @@ struct Records {
 /// Read records until the end of the file. A cut-off last record is left
 /// out; any other bad record is an error.
 fn read_records(reader: &mut impl Read, file_len: u64) -> Result<Records, StoreError> {
-    let mut entries = Vec::new();
+    let raw = read_raw_records(reader, file_len)?;
+    let opened = open_all(&raw);
+    let mut entries = Vec::with_capacity(raw.len());
+    let mut end = raw
+        .last()
+        .map_or(HEADER_LEN, |(at, bytes)| at + 4 + bytes.len() as u64);
+    for ((at, bytes), result) in raw.iter().zip(opened) {
+        let record_end = at + 4 + bytes.len() as u64;
+        match result {
+            Ok(entry) => entries.push(entry),
+            Err(_) if record_end == file_len => {
+                end = *at;
+                break;
+            }
+            Err(error) => return Err(StoreError::BadEntry(*at, error)),
+        }
+    }
+    Ok(Records { entries, end })
+}
+
+/// Each whole record and where it starts. A cut-off last record is left out.
+fn read_raw_records(
+    reader: &mut impl Read,
+    file_len: u64,
+) -> Result<Vec<(u64, Vec<u8>)>, StoreError> {
+    let mut records = Vec::new();
     let mut at = HEADER_LEN;
     loop {
         let left = file_len - at;
@@ -172,13 +199,37 @@ fn read_records(reader: &mut impl Read, file_len: u64) -> Result<Records, StoreE
         }
         let mut record = vec![0u8; len as usize];
         reader.read_exact(&mut record)?;
-        let record_end = at + 4 + len;
-        match open_envelope(&record) {
-            Ok(entry) => entries.push(entry),
-            Err(_) if record_end == file_len => break,
-            Err(error) => return Err(StoreError::BadEntry(at, error)),
-        }
-        at = record_end;
+        records.push((at, record));
+        at += 4 + len;
     }
-    Ok(Records { entries, end: at })
+    Ok(records)
+}
+
+/// Decode and check the signature of every record. Signature checks are
+/// most of the time it takes to open a big journal, so they run on all cores.
+fn open_all(raw: &[(u64, Vec<u8>)]) -> Vec<Result<SignedEnvelope, EntryError>> {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let size = raw.len().div_ceil(cores).max(MIN_CHUNK);
+    let open_chunk = |chunk: &[(u64, Vec<u8>)]| -> Vec<_> {
+        chunk
+            .iter()
+            .map(|(_, bytes)| open_envelope(bytes))
+            .collect()
+    };
+    if raw.len() <= size {
+        return open_chunk(raw);
+    }
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = raw
+            .chunks(size)
+            .map(|chunk| (chunk, scope.spawn(move || open_chunk(chunk))))
+            .collect();
+        let mut opened = Vec::with_capacity(raw.len());
+        for (chunk, worker) in workers {
+            // A worker can't panic short of a bug; then redo its chunk here.
+            let results = worker.join().unwrap_or_else(|_| open_chunk(chunk));
+            opened.extend(results);
+        }
+        opened
+    })
 }
