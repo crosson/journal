@@ -1,0 +1,251 @@
+//! Live updates (SPEC §14.4). Public journals share `ANNOUNCE` on a gossip
+//! topic; hearing about something new starts a normal sync with the peer
+//! that passed it on, so gossip never brings data in by itself. Every
+//! journal also re-syncs with known peers on a timer, which fills in
+//! missed gossip. Private journals use only the timer: their topic would
+//! show non-members who is active (SPEC §14.7).
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use iroh::{Endpoint, EndpointAddr, EndpointId};
+use iroh_gossip::{Event, Gossip, GossipReceiver, GossipSender, TopicId};
+use journal_core::Id;
+use n0_future::StreamExt;
+use tokio::task::JoinHandle;
+
+use crate::net::{NetError, Shared, sync_with};
+use crate::session::SessionError;
+use crate::wire::{Message, decode_message, encode_frame};
+
+mod schedule;
+
+pub use schedule::{Limits, MAX_TRIES, Peer, Schedule};
+
+/// IDs per gossip message, to stay under gossip's message size.
+const IDS_PER_ANNOUNCE: usize = 100;
+
+#[derive(Debug, Clone, Copy)]
+pub struct LiveConfig {
+    pub limits: Limits,
+    /// How often to re-sync with every known peer.
+    pub resync_every: Duration,
+    /// How often to look for syncs that are due.
+    pub tick: Duration,
+}
+
+impl Default for LiveConfig {
+    fn default() -> Self {
+        LiveConfig {
+            limits: Limits::default(),
+            resync_every: Duration::from_secs(120),
+            tick: Duration::from_secs(1),
+        }
+    }
+}
+
+/// The gossip topic of a public journal.
+pub fn topic_for(journal: &Id) -> TopicId {
+    let mut data = b"jrnl gossip v1\0".to_vec();
+    data.extend_from_slice(&journal.to_bytes());
+    TopicId::from_bytes(*Id::hash_of(&data).digest())
+}
+
+/// One journal, kept up to date. Stops when dropped.
+pub struct Live {
+    sender: Option<GossipSender>,
+    schedule: Arc<Mutex<Schedule>>,
+    tasks: Vec<JoinHandle<()>>,
+}
+
+impl Live {
+    /// Start keeping `local` up to date with these peers, and any others
+    /// we meet on the gossip topic.
+    pub async fn start(
+        endpoint: Endpoint,
+        gossip: &Gossip,
+        local: Shared,
+        peers: &[Peer],
+        config: LiveConfig,
+    ) -> Result<Live, NetError> {
+        let mut schedule = Schedule::new(config.limits);
+        for peer in peers {
+            schedule.add_peer(*peer);
+        }
+        let schedule = Arc::new(Mutex::new(schedule));
+        let (journal, private) = {
+            let local = lock(&local)?;
+            (local.store.id(), local.store.is_private())
+        };
+        let mut tasks = Vec::new();
+        let mut sender = None;
+        if !private {
+            let bootstrap: Vec<EndpointId> = peers
+                .iter()
+                .filter_map(|peer| EndpointId::from_bytes(peer).ok())
+                .collect();
+            let topic = gossip
+                .subscribe(topic_for(&journal), bootstrap)
+                .await
+                .map_err(|e| NetError::Connect(e.to_string()))?;
+            let (gossip_sender, receiver) = topic.split();
+            sender = Some(gossip_sender);
+            tasks.push(tokio::spawn(listen(
+                receiver,
+                local.clone(),
+                schedule.clone(),
+            )));
+        }
+        tasks.push(tokio::spawn(run_syncs(
+            endpoint,
+            local,
+            schedule.clone(),
+            config,
+        )));
+        Ok(Live {
+            sender,
+            schedule,
+            tasks,
+        })
+    }
+
+    /// Tell the topic about new entries we placed.
+    pub async fn announce(&self, ids: &[Id]) -> Result<(), NetError> {
+        let Some(sender) = &self.sender else {
+            return Ok(());
+        };
+        for chunk in ids.chunks(IDS_PER_ANNOUNCE) {
+            let frame = encode_frame(&Message::Announce {
+                ids: chunk.to_vec(),
+            })
+            .map_err(NetError::Wire)?;
+            sender
+                .broadcast(frame[4..].to_vec().into())
+                .await
+                .map_err(|e| NetError::Stream(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// Public journals use gossip; private ones only re-sync on a timer.
+    pub fn uses_gossip(&self) -> bool {
+        self.sender.is_some()
+    }
+
+    /// Are we ignoring this peer for misbehaving?
+    pub fn is_blocked(&self, peer: &Peer) -> bool {
+        self.schedule
+            .lock()
+            .is_ok_and(|s| s.is_blocked(peer, Instant::now()))
+    }
+
+    /// The peers we know of for this journal.
+    pub fn peers(&self) -> Vec<Peer> {
+        self.schedule
+            .lock()
+            .map(|s| s.known().iter().copied().collect())
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
+}
+
+fn lock<T>(shared: &Mutex<T>) -> Result<MutexGuard<'_, T>, NetError> {
+    shared.lock().map_err(|_| NetError::Poisoned)
+}
+
+/// Hear announces and new neighbors on the topic. Anything that isn't a
+/// well-formed `ANNOUNCE` is ignored: the peer that passed it on may not be
+/// the one who made it.
+async fn listen(mut receiver: GossipReceiver, local: Shared, schedule: Arc<Mutex<Schedule>>) {
+    while let Some(event) = receiver.next().await {
+        let Ok(event) = event else {
+            continue;
+        };
+        match event {
+            Event::Received(message) => {
+                let Ok(Message::Announce { ids }) = decode_message(&message.content) else {
+                    continue;
+                };
+                let Ok(missing) = unknown(&local, &ids) else {
+                    return;
+                };
+                let peer = *message.delivered_from.as_bytes();
+                if let Ok(mut schedule) = schedule.lock() {
+                    schedule.announced(peer, &missing, Instant::now());
+                }
+            }
+            Event::NeighborUp(id) => {
+                if let Ok(mut schedule) = schedule.lock() {
+                    schedule.add_peer(*id.as_bytes());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Start whatever syncs are due, every tick; re-sync with all now and then.
+async fn run_syncs(
+    endpoint: Endpoint,
+    local: Shared,
+    schedule: Arc<Mutex<Schedule>>,
+    config: LiveConfig,
+) {
+    let mut tick = tokio::time::interval(config.tick);
+    let mut last_resync = Instant::now();
+    loop {
+        tick.tick().await;
+        let due = {
+            let Ok(mut schedule) = schedule.lock() else {
+                return;
+            };
+            if last_resync.elapsed() >= config.resync_every {
+                schedule.resync_all();
+                last_resync = Instant::now();
+            }
+            schedule.due(Instant::now())
+        };
+        for peer in due {
+            let job = sync_one(endpoint.clone(), local.clone(), schedule.clone(), peer);
+            tokio::spawn(job);
+        }
+    }
+}
+
+async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedule>>, peer: Peer) {
+    let result = match EndpointId::from_bytes(&peer) {
+        Ok(id) => sync_with(&endpoint, EndpointAddr::new(id), &local).await,
+        Err(_) => Err(NetError::Connect("not a node ID".to_string())),
+    };
+    let misbehaved = matches!(
+        result,
+        Err(NetError::Wire(_) | NetError::Session(SessionError::Misbehaved(_)))
+    );
+    let Ok(mut schedule) = schedule.lock() else {
+        return;
+    };
+    let waiting = schedule.waiting_on(&peer);
+    let still_missing: BTreeSet<Id> = unknown(&local, &waiting)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    schedule.finished(peer, &still_missing, misbehaved, Instant::now());
+}
+
+/// Of these IDs, the ones we don't hold yet.
+fn unknown(local: &Shared, ids: &[Id]) -> Result<Vec<Id>, NetError> {
+    let local = lock(local)?;
+    Ok(ids
+        .iter()
+        .filter(|id| !local.store.knows(id))
+        .copied()
+        .collect())
+}
