@@ -1,6 +1,7 @@
 //! Reading a journal's entries in any arrival order (SPEC §9).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::error::JournalError;
 use crate::id::Id;
@@ -16,6 +17,7 @@ use crate::journal::member_rules::{admit_info, revoked_people};
 use crate::journal::past::Past;
 use crate::journal::quorum::quorum_digest;
 use crate::journal::settings::Settings;
+use crate::journal::shared_settings::{SharedSettings, changes_settings};
 use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
 
@@ -194,12 +196,25 @@ fn start_from_genesis(
         pointing_at: BTreeMap::new(),
         by_type: BTreeMap::new(),
         posts_by_author: BTreeMap::new(),
+        settings_after: BTreeMap::new(),
         lanes: BTreeMap::new(),
         lane_ends: Vec::new(),
         needs_newer: false,
     };
     state.index(*journal, founder, &genesis_facts);
     state.place_in_lane(*journal, None, genesis.envelope.seq);
+    let after = state
+        .seen_by(journal)
+        .map(|seen| state.settings_at(&seen))
+        .unwrap_or_else(|| state.settings_at(&Past::nothing()));
+    let made_by = *journal;
+    state.settings_after.insert(
+        made_by,
+        SharedSettings {
+            settings: Arc::new(after),
+            made_by,
+        },
+    );
     Ok(state)
 }
 
@@ -214,77 +229,125 @@ fn read_for_journal(journal: &Id, entry: &SignedEnvelope) -> Result<JournalFacts
     read_journal_facts(&entry.envelope)
 }
 
-/// Judge each entry once all its parents are accepted. A verdict depends only
-/// on the entry and its own causal past, so the order we go in doesn't matter.
+/// Judge each entry once all its parents are placed (accepted, or void
+/// links). A verdict depends only on the entry and its own causal past, so
+/// any such order gives the same answers; going in ID order keeps it steady.
+/// Each entry is judged once, so this takes time in step with the journal.
 fn judge_in_causal_order(
     state: &mut JournalState,
-    mut waiting: Vec<(&SignedEnvelope, JournalFacts)>,
+    waiting: Vec<(&SignedEnvelope, JournalFacts)>,
     voided: &BTreeSet<Id>,
     identities: &Identities,
 ) {
-    loop {
-        let mut progress = false;
-        let mut still_waiting = Vec::new();
-        for (entry, facts) in waiting {
-            let Some(past) = state.past_of(&entry.envelope.parents) else {
-                still_waiting.push((entry, facts));
-                continue;
-            };
-            if voided.contains(&entry.id) {
-                progress = true;
-                state.links.insert(entry.id, past);
-                // A void entry's chain was never checked: it gets its own lane.
-                state.place_in_lane(entry.id, None, 0);
-                continue;
-            }
-            match check_signer(state, identities, entry, &facts) {
-                SignerVerdict::Allowed => {}
-                SignerVerdict::Wait => {
-                    still_waiting.push((entry, facts));
-                    continue;
-                }
-                SignerVerdict::Refused(error) => {
-                    progress = true;
-                    state.rejected.push((entry.id, error));
-                    continue;
-                }
-            }
-            match check_chain(state, entry, &past) {
-                Ok(()) => {}
-                Err(JournalError::PrevVoid) => {
-                    still_waiting.push((entry, facts));
-                    continue;
-                }
-                Err(error) => {
-                    progress = true;
-                    state.rejected.push((entry.id, error));
-                    continue;
-                }
-            }
-            let settings = state.settings_at(&past);
-            // Only a verdict counts as progress; waiting again does not.
-            match check_entry(state, &settings, &past, entry, &facts, identities) {
-                Ok(()) => {
-                    progress = true;
-                    accept(state, &settings, entry, facts, past);
-                }
-                Err(JournalError::ApproverIdentityMissing) => {
-                    still_waiting.push((entry, facts));
-                }
-                Err(error) => {
-                    progress = true;
-                    state.rejected.push((entry.id, error));
-                }
+    let mut unplaced_parents: BTreeMap<Id, usize> = BTreeMap::new();
+    let mut children: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
+    let mut ready: BTreeSet<Id> = BTreeSet::new();
+    for (entry, _) in &waiting {
+        let mut count = 0;
+        for parent in &entry.envelope.parents {
+            if !is_placed(state, parent) {
+                count += 1;
+                children.entry(*parent).or_default().push(entry.id);
             }
         }
-        waiting = still_waiting;
-        if !progress {
-            break;
+        if count == 0 {
+            ready.insert(entry.id);
+        }
+        unplaced_parents.insert(entry.id, count);
+    }
+    let mut left: BTreeMap<Id, (&SignedEnvelope, JournalFacts)> =
+        waiting.into_iter().map(|(e, f)| (e.id, (e, f))).collect();
+    let mut waits: Vec<Id> = Vec::new();
+    while let Some(id) = ready.pop_first() {
+        let Some((entry, facts)) = left.remove(&id) else {
+            continue;
+        };
+        match judge_one(state, entry, facts, voided, identities) {
+            Outcome::Placed => {}
+            Outcome::Refused => continue,
+            Outcome::Waits => {
+                waits.push(id);
+                continue;
+            }
+        }
+        for child in children.get(&id).into_iter().flatten() {
+            if let Some(count) = unplaced_parents.get_mut(child) {
+                *count -= 1;
+                if *count == 0 {
+                    ready.insert(*child);
+                }
+            }
         }
     }
-    state
-        .not_placed
-        .extend(waiting.iter().map(|(entry, _)| entry.id));
+    // No verdict yet: a parent never came, or the entry waits on its own.
+    state.not_placed.extend(waits);
+    state.not_placed.extend(left.into_keys());
+}
+
+/// What judging one entry did.
+enum Outcome {
+    /// Accepted, or kept as a void link.
+    Placed,
+    Refused,
+    /// No verdict yet, e.g. its author's identity log hasn't come.
+    Waits,
+}
+
+/// Accepted, or kept as a void link: either way, later entries can build on it.
+fn is_placed(state: &JournalState, id: &Id) -> bool {
+    state.accepted.contains_key(id) || state.links.contains_key(id)
+}
+
+/// Judge one entry whose parents are all placed.
+fn judge_one(
+    state: &mut JournalState,
+    entry: &SignedEnvelope,
+    facts: JournalFacts,
+    voided: &BTreeSet<Id>,
+    identities: &Identities,
+) -> Outcome {
+    let Some(past) = state.past_of(&entry.envelope.parents) else {
+        return Outcome::Waits;
+    };
+    if voided.contains(&entry.id) {
+        let settings = state.settings_for(entry.id, &entry.envelope.parents, &past);
+        state.links.insert(entry.id, past);
+        // A void entry's chain was never checked: it gets its own lane.
+        state.place_in_lane(entry.id, None, 0);
+        // A void entry has no effect, so it changes nothing.
+        state.note_settings_after(entry.id, false, settings);
+        return Outcome::Placed;
+    }
+    match check_signer(state, identities, entry, &facts) {
+        SignerVerdict::Allowed => {}
+        SignerVerdict::Wait => return Outcome::Waits,
+        SignerVerdict::Refused(error) => return refuse(state, entry, error),
+    }
+    match check_chain(state, entry, &past) {
+        Ok(()) => {}
+        Err(JournalError::PrevVoid) => return Outcome::Waits,
+        Err(error) => return refuse(state, entry, error),
+    }
+    let shared = state.settings_for(entry.id, &entry.envelope.parents, &past);
+    let settings = Arc::clone(&shared.settings);
+    match check_entry(state, &settings, &past, entry, &facts, identities) {
+        Ok(()) => {
+            let changed = entry
+                .envelope
+                .author
+                .is_some_and(|author| changes_settings(&settings, &author, &facts));
+            accept(state, &settings, entry, facts, past);
+            state.note_settings_after(entry.id, changed, shared);
+            Outcome::Placed
+        }
+        Err(JournalError::ApproverIdentityMissing) => Outcome::Waits,
+        Err(error) => refuse(state, entry, error),
+    }
+}
+
+fn refuse(state: &mut JournalState, entry: &SignedEnvelope, error: JournalError) -> Outcome {
+    state.rejected.push((entry.id, error));
+    Outcome::Refused
 }
 
 fn accept(

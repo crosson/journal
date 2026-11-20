@@ -26,6 +26,7 @@ mod reason;
 mod role_facts;
 mod roles;
 mod settings;
+mod shared_settings;
 mod state;
 mod view;
 mod words;
@@ -43,6 +44,7 @@ pub use quorum::quorum_digest;
 pub use reason::{ReasonCode, Sweep};
 pub use role_facts::{Approval, Quorum, Role};
 pub use settings::{Settings, Topic, highest_protocol};
+pub use shared_settings::SharedSettings;
 pub use state::{Accepted, BadBody, ForkProof, JournalState};
 pub use view::{
     CommentView, JournalView, MemberView, ModAction, PostView, Status, TopicView, view_journal,

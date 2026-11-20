@@ -13,6 +13,7 @@ mod common;
 use std::time::Instant;
 
 use common::journal::*;
+use journal_core::identity::build_identity;
 use journal_core::journal::PostRights;
 
 /// A forum where six people write `n` entries, one device each: posts,
@@ -58,6 +59,59 @@ fn full_check_time() {
         assert!(state.rejected.is_empty(), "{:?}", state.rejected.first());
         println!(
             "entries {:>6}: full check {:>9.1} ms",
+            journal.entries.len(),
+            took.as_secs_f64() * 1000.0
+        );
+    }
+}
+
+/// A forum where `people` members each joined by invite, then wrote `n`
+/// entries between them.
+fn big_forum(people: u8, n: usize) -> Journal {
+    let mut journal = Journal::with_knobs({
+        let mut k = knobs();
+        k.probation_posts = 0;
+        k.invite_quota = 255;
+        k
+    });
+    let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    let mut last = topic;
+    let mut members = vec![ALICE, BOB];
+    for k in 0..people {
+        let who = Person(10 + k);
+        journal
+            .identities
+            .insert(who.id(), build_identity(&who.id(), &who.log()).unwrap());
+        let invite = journal.add_with_key(ALICE, &ALICE.key(), &new_invite(k, 1), &[last]);
+        let admit = admit_with(journal.id(), invite, k, who);
+        last = journal.add_with_key(who, &who.key(), &admit, &[invite]);
+        members.push(who);
+    }
+    let mut post = topic;
+    for i in 0..n {
+        let who = members[i % members.len()];
+        last = if i % 5 == 0 {
+            post = journal.add_with_key(who, &who.key(), &new_post(topic), &[last]);
+            post
+        } else {
+            journal.add_with_key(who, &who.key(), &comment(post), &[last])
+        };
+    }
+    journal
+}
+
+#[test]
+#[ignore]
+fn many_members_time() {
+    for n in [1000usize, 2000, 4000] {
+        let journal = big_forum(150, n);
+        let start = Instant::now();
+        let state = journal.build();
+        let took = start.elapsed();
+        assert!(state.rejected.is_empty(), "{:?}", state.rejected.first());
+        assert!(state.not_placed.is_empty());
+        println!(
+            "150 members, entries {:>6}: full check {:>9.1} ms",
             journal.entries.len(),
             took.as_secs_f64() * 1000.0
         );

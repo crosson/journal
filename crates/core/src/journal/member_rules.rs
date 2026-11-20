@@ -294,6 +294,7 @@ mod tests {
             pointing_at: BTreeMap::new(),
             by_type: BTreeMap::new(),
             posts_by_author: BTreeMap::new(),
+            settings_after: BTreeMap::new(),
             lanes: BTreeMap::new(),
             lane_ends: Vec::new(),
             needs_newer: false,

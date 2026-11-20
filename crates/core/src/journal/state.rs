@@ -8,6 +8,7 @@ use crate::journal::facts::JournalFacts;
 use crate::journal::knobs::Knobs;
 use crate::journal::members::AdmitInfo;
 use crate::journal::past::{Lane, Past};
+use crate::journal::shared_settings::SharedSettings;
 use crate::keys::PublicKey;
 
 /// One entry that passed every check.
@@ -50,6 +51,9 @@ pub struct JournalState {
     /// Void entries: links in the history with no effect (SPEC §9.4). Each
     /// maps to its causal past, so later entries can still find theirs.
     pub links: BTreeMap<Id, Past>,
+    /// The settings each placed entry leaves for entries after it, shared
+    /// while nothing changes them (see `shared_settings.rs`).
+    pub settings_after: BTreeMap<Id, SharedSettings>,
     /// The lane and position of every placed entry (see `past.rs`).
     pub lanes: BTreeMap<Id, (Lane, u64)>,
     /// The last entry in each lane, by lane number.
@@ -108,7 +112,7 @@ impl JournalState {
     }
 
     /// What a placed entry had seen, counting itself.
-    fn seen_by(&self, id: &Id) -> Option<Past> {
+    pub(crate) fn seen_by(&self, id: &Id) -> Option<Past> {
         let past = match self.accepted.get(id) {
             Some(entry) => &entry.past,
             None => self.links.get(id)?,
