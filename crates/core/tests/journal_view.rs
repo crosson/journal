@@ -7,7 +7,7 @@ use common::journal::*;
 use journal_core::Id;
 use journal_core::cbor::Value;
 use journal_core::journal::{
-    JournalView, PostRights, PostView, ReasonCode, Role, Status, view_journal,
+    JournalView, PostRights, PostView, ReasonCode, Role, Status, Viewer, view_journal,
 };
 
 /// Alice makes a topic and Carol joins. Returns (journal, topic, Carol's admit).
@@ -221,4 +221,28 @@ fn the_mod_log_names_undo_actions() {
             "mod.unpin"
         ]
     );
+}
+
+#[test]
+fn one_row_at_a_time_matches_the_full_view() {
+    let (mut journal, topic, carol) = forum(Journal::without_probation());
+    let p = journal.add_with_words(CAROL, &new_post(topic), &[carol], "first");
+    let reply = journal.add_with_words(BOB, &comment(p), &[p], "nice");
+    let hidden = journal.add(ALICE, &hide(reply, true), &[reply]);
+    let state = assert_same_in_any_order(&journal);
+    let full = view_journal(&state, &journal.entries, &journal.bodies);
+    let viewer = Viewer::new(&state, &journal.entries, &journal.bodies);
+
+    assert_eq!(viewer.post(&p).as_ref(), Some(post(&full, p)));
+    assert_eq!(viewer.comment(&reply).as_ref(), full.comments.first());
+    assert_eq!(viewer.topic(&topic).as_ref(), full.topics.first());
+    assert_eq!(viewer.mod_action(&hidden).as_ref(), full.mod_log.first());
+    let carol_row = full.members.iter().find(|m| m.identity == CAROL.id());
+    assert_eq!(viewer.member(&CAROL.id()).as_ref(), carol_row);
+
+    assert_eq!(viewer.post(&reply), None);
+    assert_eq!(viewer.comment(&p), None);
+    assert_eq!(viewer.topic(&p), None);
+    assert_eq!(viewer.mod_action(&p), None);
+    assert_eq!(viewer.member(&p), None);
 }

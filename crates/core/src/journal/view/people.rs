@@ -6,77 +6,80 @@ use crate::journal::reason::ReasonCode;
 use crate::journal::role_facts::Role;
 use crate::registry::topic_words_key;
 
-use super::{MemberView, ModAction, Seen, TopicView};
+use super::{MemberView, ModAction, TopicView, Viewer};
 
-pub(super) fn topics(seen: &Seen) -> Vec<TopicView> {
-    let settings = seen.state.settings_at(&seen.all);
-    settings
-        .topics
-        .iter()
-        .map(|topic| TopicView {
+impl Viewer<'_> {
+    /// Every topic the journal has now, in ID order.
+    pub fn topic_ids(&self) -> Vec<Id> {
+        self.settings.topics.iter().map(|topic| topic.id).collect()
+    }
+
+    /// One topic, or None if the journal doesn't have it now.
+    pub fn topic(&self, id: &Id) -> Option<TopicView> {
+        let topic = self.settings.topics.iter().find(|t| t.id == *id)?;
+        Some(TopicView {
             id: topic.id,
-            title: topic_text(seen, &topic.id, topic_words_key::TITLE),
-            description: topic_text(seen, &topic.id, topic_words_key::DESCRIPTION),
+            title: self.topic_text(id, topic_words_key::TITLE),
+            description: self.topic_text(id, topic_words_key::DESCRIPTION),
             post_rights: topic.post_rights,
             archived: topic.archived,
         })
-        .collect()
-}
+    }
 
-/// The latest update that set this field, or what the topic was made with.
-fn topic_text(seen: &Seen, topic: &Id, key: u64) -> String {
-    let updates: Vec<Id> = seen
-        .state
-        .accepted
-        .iter()
-        .filter(|(id, accepted)| {
-            matches!(&accepted.facts, JournalFacts::TopicUpdate { topic: t, .. } if t == topic)
-                && seen.text(id, key).is_some()
-        })
-        .map(|(id, _)| *id)
-        .collect();
-    let from = seen.latest(&updates).unwrap_or(*topic);
-    seen.text(&from, key).unwrap_or_default()
-}
+    /// The latest update that set this field, or what the topic was made with.
+    fn topic_text(&self, topic: &Id, key: u64) -> String {
+        let updates: Vec<Id> = self
+            .pointing(topic, |f| matches!(f, JournalFacts::TopicUpdate { .. }))
+            .into_iter()
+            .filter(|update| self.text(update, key).is_some())
+            .collect();
+        let from = self.latest(&updates).unwrap_or(*topic);
+        self.text(&from, key).unwrap_or_default()
+    }
 
-pub(super) fn members(seen: &Seen) -> Vec<MemberView> {
-    let settings = seen.state.settings_at(&seen.all);
-    settings
-        .members
-        .iter()
-        .map(|member| {
-            let role = if settings.is_admin(&member.identity) {
-                Some(Role::Admin)
-            } else if settings.is_mod(&member.identity) {
-                Some(Role::Mod)
-            } else {
-                None
-            };
-            MemberView {
-                identity: member.identity,
-                role,
-                probation: !member.graduated,
-            }
-        })
-        .collect()
-}
+    /// Every member now, in ID order.
+    pub fn member_ids(&self) -> Vec<Id> {
+        self.settings.members.iter().map(|m| m.identity).collect()
+    }
 
-pub(super) fn mod_log(seen: &Seen) -> Vec<ModAction> {
-    let mut log = Vec::new();
-    for (id, accepted) in &seen.state.accepted {
-        let Some((target, reason)) = mod_target(&accepted.facts) else {
-            continue;
+    /// One member, or None if they aren't a member now.
+    pub fn member(&self, identity: &Id) -> Option<MemberView> {
+        let member = self
+            .settings
+            .members
+            .iter()
+            .find(|m| m.identity == *identity)?;
+        let role = if self.settings.is_admin(identity) {
+            Some(Role::Admin)
+        } else if self.settings.is_mod(identity) {
+            Some(Role::Mod)
+        } else {
+            None
         };
-        log.push(ModAction {
+        Some(MemberView {
+            identity: *identity,
+            role,
+            probation: !member.graduated,
+        })
+    }
+
+    /// One mod log line, or None if `id` isn't an accepted mod action.
+    pub fn mod_action(&self, id: &Id) -> Option<ModAction> {
+        let accepted = self.state.accepted.get(id)?;
+        let (target, reason) = mod_target(&accepted.facts)?;
+        Some(ModAction {
             id: *id,
             who: accepted.author,
             action: action_name(&accepted.facts),
             target: Some(target),
             reason,
-            time: seen.time(id),
-        });
+            time: self.time(id),
+        })
     }
-    log
+}
+
+pub(super) fn is_mod_action(facts: &JournalFacts) -> bool {
+    mod_target(facts).is_some()
 }
 
 /// The entry type, except undo entries say what they undo, so the log

@@ -8,10 +8,12 @@ use crate::cbor::Value;
 use crate::fields::optional_text;
 use crate::id::Id;
 use crate::journal::bodies::Bodies;
+use crate::journal::facts::JournalFacts;
 use crate::journal::genesis::PostRights;
 use crate::journal::past::Past;
 use crate::journal::reason::ReasonCode;
 use crate::journal::role_facts::Role;
+use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
 use crate::signed::SignedEnvelope;
 
@@ -117,33 +119,67 @@ pub fn view_journal(
     entries: &[SignedEnvelope],
     bodies: &Bodies,
 ) -> JournalView {
-    let seen = Seen::new(state, entries, bodies);
-    let comments = content::comments(&seen);
+    let viewer = Viewer::new(state, entries, bodies);
     JournalView {
-        topics: people::topics(&seen),
-        posts: content::posts(&seen, &comments),
-        comments,
-        members: people::members(&seen),
-        mod_log: people::mod_log(&seen),
+        topics: viewer
+            .topic_ids()
+            .iter()
+            .filter_map(|id| viewer.topic(id))
+            .collect(),
+        posts: viewer
+            .ids_of(|f| matches!(f, JournalFacts::PostCreate { .. }))
+            .iter()
+            .filter_map(|id| viewer.post(id))
+            .collect(),
+        comments: viewer
+            .ids_of(|f| matches!(f, JournalFacts::CommentCreate { .. }))
+            .iter()
+            .filter_map(|id| viewer.comment(id))
+            .collect(),
+        members: viewer
+            .member_ids()
+            .iter()
+            .filter_map(|id| viewer.member(id))
+            .collect(),
+        mod_log: viewer
+            .ids_of(people::is_mod_action)
+            .iter()
+            .filter_map(|id| viewer.mod_action(id))
+            .collect(),
     }
 }
 
-/// What every part of the view needs to look things up.
-struct Seen<'a> {
+/// Builds one row of the view at a time, so the index can redo only the
+/// rows a new entry touched.
+pub struct Viewer<'a> {
     state: &'a JournalState,
     all: Past,
+    settings: Settings,
     envelopes: BTreeMap<Id, &'a SignedEnvelope>,
     bodies: &'a Bodies,
 }
 
-impl<'a> Seen<'a> {
-    fn new(state: &'a JournalState, entries: &'a [SignedEnvelope], bodies: &'a Bodies) -> Self {
-        Seen {
+impl<'a> Viewer<'a> {
+    /// `entries` must include every accepted entry.
+    pub fn new(state: &'a JournalState, entries: &'a [SignedEnvelope], bodies: &'a Bodies) -> Self {
+        let all = state.everything();
+        Viewer {
             state,
-            all: state.everything(),
+            settings: state.settings_at(&all),
+            all,
             envelopes: entries.iter().map(|e| (e.id, e)).collect(),
             bodies,
         }
+    }
+
+    /// Accepted entries whose facts match, in ID order.
+    fn ids_of(&self, wanted: impl Fn(&JournalFacts) -> bool) -> Vec<Id> {
+        self.state
+            .accepted
+            .iter()
+            .filter(|(_, accepted)| wanted(&accepted.facts))
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// The author's claimed time. Shown, never trusted (SPEC §11).
@@ -170,5 +206,14 @@ impl<'a> Seen<'a> {
     fn latest(&self, ids: &[Id]) -> Option<Id> {
         let changes: Vec<(Id, Id)> = ids.iter().map(|id| (*id, *id)).collect();
         self.state.latest(&changes)
+    }
+
+    /// Accepted entries pointing at `target` whose facts match, in ID order.
+    fn pointing(&self, target: &Id, wanted: impl Fn(&JournalFacts) -> bool) -> Vec<Id> {
+        self.state
+            .pointing_in(*target, &self.all)
+            .filter(|(_, accepted)| wanted(&accepted.facts))
+            .map(|(id, _)| id)
+            .collect()
     }
 }
