@@ -78,6 +78,17 @@ pub enum Command {
     Import {
         dir: PathBuf,
     },
+    /// Serve every journal here until stopped.
+    Serve {
+        lan: bool,
+        port: u16,
+    },
+    /// Sync one journal with these peers, once.
+    Sync {
+        journal: String,
+        peers: Vec<String>,
+        lan: bool,
+    },
     Approve {
         journal: String,
         target: String,
@@ -140,6 +151,13 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let blank = take_flag(&mut words, "--blank");
     let mods_only = take_flag(&mut words, "--mods-only");
     let reveal = take_flag(&mut words, "--reveal");
+    let lan = take_flag(&mut words, "--lan");
+    let port = match take_value(&mut words, "--port")? {
+        None => 0,
+        Some(n) => n
+            .parse::<u16>()
+            .map_err(|_| CliError::Usage("--port must be a number".to_string()))?,
+    };
     let description = take_value(&mut words, "--description")?.unwrap_or_default();
     let text = take_value(&mut words, "--text")?;
     let title = take_value(&mut words, "--title")?;
@@ -237,6 +255,12 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         ["import", dir] => Command::Import {
             dir: PathBuf::from(dir),
         },
+        ["serve"] => Command::Serve { lan, port },
+        [journal, "sync", peers @ ..] if !peers.is_empty() => Command::Sync {
+            journal: journal.to_string(),
+            peers: peers.iter().map(|p| p.to_string()).collect(),
+            lan,
+        },
         [journal, "approve", target] => Command::Approve {
             journal: journal.to_string(),
             target: target.to_string(),
@@ -318,6 +342,9 @@ not inside a journal:
                         forum (Admin + General topics, pinned Rules) unless --blank
   join LINK DIR         join with an invite link, reading DIR (an export)
   import DIR            take in an export of a journal you are in
+  serve [--lan] [--port N]
+                        share every journal here, live, until Ctrl-C; prints
+                        this machine's node ID and addresses
   help                  show this
 
 inside a journal (JOURNAL is its name, or the start of its ID):
@@ -333,6 +360,8 @@ inside a journal (JOURNAL is its name, or the start of its ID):
   JOURNAL star POST                 (JOURNAL unstar POST takes it back)
   JOURNAL invite [--uses N]         make an invite; prints a link to give someone
   JOURNAL export DIR                write the journal to a folder (say, a USB stick)
+  JOURNAL sync PEER... [--lan]      sync once with these peers (NODE_ID or
+                                    NODE_ID@IP:PORT, as serve prints them)
       Without --text, the words are read from what you pipe in.
 
 moderation (the journal decides who may; REASON is spam, off_topic, rules, other):
@@ -348,6 +377,11 @@ moderation (the journal decides who may; REASON is spam, off_topic, rules, other
   TOPIC is a topic's title or the start of its ID. POST and ID are the start
   of an entry's ID, as shown by list and show (4+ hex digits). MEMBER is a
   ~name or the start of an identity ID.
+
+  --lan uses no relays or lookup: peers need @IP:PORT, and only the local
+  network is reached. Without it, number0's public relays help peers find
+  each other across the internet. While serve runs, other commands can't
+  open its journals; stop it first.
 
 This is a testing tool. It keeps your seed unencrypted in DIR/seed.
 ";

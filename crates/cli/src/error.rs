@@ -41,6 +41,10 @@ pub enum CliError {
     NotAnExport(String),
     Io(io::ErrorKind),
     Store(StoreError),
+    BadNodeKeyFile,
+    /// Not a node ID, or a node ID with a bad `@IP:PORT`.
+    BadPeer(String),
+    Network(String),
 }
 
 impl fmt::Display for CliError {
@@ -72,6 +76,11 @@ impl fmt::Display for CliError {
             CliError::JoinFirst => f.write_str("you are not in this journal; join it first"),
             CliError::NoGenesisInExport => f.write_str("the export is missing the journal's start"),
             CliError::ManyJournalsInExport => f.write_str("the export holds more than one journal"),
+            CliError::BadNodeKeyFile => f.write_str("the node key file is damaged"),
+            CliError::BadPeer(text) => {
+                write!(f, "not a peer: {text} (use NODE_ID or NODE_ID@IP:PORT)")
+            }
+            CliError::Network(why) => write!(f, "{why}"),
             CliError::NotAnExport(dir) => {
                 write!(
                     f,
@@ -95,5 +104,11 @@ impl From<io::Error> for CliError {
 impl From<StoreError> for CliError {
     fn from(error: StoreError) -> Self {
         CliError::Store(error)
+    }
+}
+
+impl From<journal_daemon::NodeError> for CliError {
+    fn from(error: journal_daemon::NodeError) -> Self {
+        CliError::Network(error.to_string())
     }
 }

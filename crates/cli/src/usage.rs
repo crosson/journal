@@ -11,6 +11,7 @@ pub const TOP: &[(&str, &str, Option<Hint>)] = &[
     ("create", "create NAME [--blank]", None),
     ("join", "join LINK DIR", Some(Hint::Link)),
     ("import", "import DIR", Some(Hint::Dir)),
+    ("serve", "serve [--lan] [--port N]", None),
 ];
 
 /// Commands inside a journal. JOURNAL goes first when typed.
@@ -36,6 +37,7 @@ pub const IN_JOURNAL: &[(&str, &str, Option<Hint>)] = &[
     ("unstar", "unstar POST", Some(Hint::Post)),
     ("invite", "invite [--uses N]", None),
     ("export", "export DIR", Some(Hint::Dir)),
+    ("sync", "sync PEER... [--lan]", None),
     ("approve", "approve ID", Some(Hint::Id)),
     (
         "hide",

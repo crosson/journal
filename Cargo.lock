@@ -1453,8 +1453,11 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.4.3",
  "journal-core",
+ "journal-daemon",
  "journal-store",
+ "journal-sync",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1469,6 +1472,15 @@ dependencies = [
 [[package]]
 name = "journal-daemon"
 version = "0.1.0"
+dependencies = [
+ "iroh",
+ "iroh-gossip",
+ "journal-core",
+ "journal-store",
+ "journal-sync",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "journal-store"

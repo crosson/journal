@@ -14,6 +14,8 @@ pub mod home;
 pub mod journals;
 pub mod me;
 pub mod moderation;
+pub mod node_key;
+pub mod peer;
 pub mod read;
 pub mod sharing;
 pub mod sign;

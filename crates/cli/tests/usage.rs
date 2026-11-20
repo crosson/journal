@@ -50,8 +50,13 @@ fn message(words: &[&str]) -> String {
 #[test]
 fn every_journal_command_explains_itself() {
     for (word, usage, _) in IN_JOURNAL {
-        // Too few words for any of them; hide needs its target and reason.
-        let text = message(&["RC", word, "a", "b", "c", "d", "e"]);
+        // Too many words for any of them, except sync, which takes any
+        // number of peers but needs at least one.
+        let text = if *word == "sync" {
+            message(&["RC", word])
+        } else {
+            message(&["RC", word, "a", "b", "c", "d", "e"])
+        };
         assert!(
             text.contains(&format!("usage: journal RC {usage}")),
             "{word}: {text}"
