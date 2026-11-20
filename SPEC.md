@@ -212,6 +212,7 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
 - **Optional timestamp rounding** (to the hour) to hide time zone and routine. Safe because timestamps are display-only.
 - Invites inherently link inviter and invitee (that's how the invite tree works); anonymous users should know this.
 - **IP address masking is the user's job** (VPN, Tor, etc., at their own level). The app does not try to hide IPs.
+- **One node key per client.** The node key is the machine's network address (§14.1), never part of an entry, so identities stay separate in everything stored and shown. But someone who shares two of your journals, or a relay, can see that the same machine syncs both. (Later: an opt-in node key of its own for one journal.)
 - Client disclaimer: *"This hides who you are from other members. It does not make you untraceable."*
 
 ---
@@ -359,9 +360,9 @@ Everything else is community norms, written in the pinned Rules post.
 ### 6.6 Invites & joining
 **Journal link** (QR codes encode the same string):
 ```
-jrnl:<journal-id>?peer=<node-id>&peer=<node-id>[&invite=<secret>]
+jrnl:<journal-id>?peer=<node-id>&peer=<node-id>[&invite=<secret>&entry=<invite-entry-id>]
 ```
-The journal ID (all 33 bytes) and the invite secret are written as lowercase hex. Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" landing page that deep-links to the app or offers web participation.
+The journal ID (all 33 bytes), node IDs, the invite secret, and the invite entry ID are written as lowercase hex. Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" landing page that deep-links to the app or offers web participation.
 
 **Reading vs. posting:** reading a **public** journal requires no membership. Posting depends on admission mode:
 
@@ -375,6 +376,8 @@ The journal ID (all 33 bytes) and the invite secret are written as lowercase hex
 1. `invite.create { invite_pub, uses }` — the inviter makes a random 32-byte secret, turns it into an **invite key** (Ed25519 secret key = `BLAKE3-derive_key("jrnl invite key v1", secret)`), and signs an invite holding only the invite key's public half. They share the link/QR with the secret.
 2. `member.admit { invite, invite_sig }` — the **invitee signs their own admission**, and `invite_sig` is the invite key's signature over the `jrnl invite v1` label with journal ID ‖ the joining identity ID. The inviter need not be online.
 3. Valid if: invite created by a member with seats left in their quota; `invite_sig` checks out against `invite_pub`; uses not exhausted **in the admit's own causal past** (two admits made at the same moment may both get in, like the quota leak below — only people holding the secret can cause it, and nobody's membership ever flips after the fact); invite not revoked (revocation cut). Revoking a member also revokes all of their invites (same cut).
+
+**Joining over the network** (public or private alike): the link names the invite entry, so the joiner can sign their `member.admit` at once, with that entry as its parent, before holding any of the journal. They log in to a listed peer carrying the admit (§14.7), which the peer checks like any synced entry; then they fetch the genesis (its hash is the journal ID, so it checks itself) and the founder's identity log, start their copy, and sync the rest. Until they hold the journal they can't check that the peer is a member, which is harmless: they have nothing to leak yet, and everything they receive is validated.
 
 **Why a signature, not the secret itself:** if the admit showed the secret, anyone who saw it could copy it into their own admit at the same moment and, with a lower hash, take the seat. The signature names the joining identity, so it can't be reused, and the secret is never published.
 
@@ -914,12 +917,14 @@ SQLite and signature verification handle GB-scale journals easily on desktop (Ed
 
 ### 14.2 Peer discovery (in order)
 1. Peers listed in the journal link (bootstrap)
-2. **Peer exchange** — connected peers share known peers per journal
+2. **Peer exchange** — connected peers share known peers per journal (`PEERS`, only inside a subscribed session, so after the login for a private journal; at most 64 at a time). A client remembers at most 64 peers per journal and forgets one it fails to reach a few times, so fake node IDs can't keep it busy.
 3. DHT topic keyed by journal ID
 4. Local-network discovery (iroh) — hostels, field days
 5. File import (USB etc.) — same validation pipeline
 
 Seeds do **not** require an open port: iroh hole-punches and falls back to relays (relays see only encrypted traffic + metadata; self-hostable). Opening a UDP port just improves direct connectivity.
+
+A node ID alone doesn't say where that node is. v1 uses iroh's defaults: number0's public relays, and their DNS lookup from node ID to current address. Those servers see which node IDs are online and traffic metadata, never content. Using your own relay and local-network discovery come later.
 
 ### 14.3 Two-tier sync: envelopes, then bodies
 - **Envelopes sync completely, in causal order** — small (~420 B plus facts); they hold every fact validation needs (10k entries ≈ 4 MB).
