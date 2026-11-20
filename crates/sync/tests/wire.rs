@@ -6,7 +6,7 @@ mod common;
 
 use common::{from_hex, lookup, named_values, to_hex};
 use journal_core::cbor::{Value, encode};
-use journal_core::{CborError, EntryError, Id};
+use journal_core::{CborError, EntryError, Id, SecretKey, Signature};
 use journal_sync::wire::*;
 
 const VECTORS: &str = include_str!("../../../tests/vectors/wire.txt");
@@ -77,7 +77,21 @@ fn samples() -> Vec<(&'static str, Message)> {
                 body: vec![9],
             },
         ),
+        ("challenge", Message::Challenge { nonce: [10; 32] }),
+        ("auth", auth(None)),
+        ("auth_with_admit", auth(Some(vec![13]))),
     ]
+}
+
+fn auth(admit: Option<Vec<u8>>) -> Message {
+    Message::Auth {
+        nonce: [11; 32],
+        device: SecretKey::from_bytes(&[12; 32]).public_key(),
+        sig: Signature::from_bytes(&[14; 64]).unwrap(),
+        identity: id(8),
+        log: vec![vec![15], vec![16]],
+        admit,
+    }
 }
 
 /// Read a whole frame the way a connection would.
@@ -172,6 +186,11 @@ fn bad_messages_are_refused() {
             "empty body",
             raw(vec![(0, Value::Uint(9)), (1, list_of(vec![]))]),
             WireError::TooBig,
+        ),
+        (
+            "short nonce",
+            raw(vec![(0, Value::Uint(16)), (1, Value::Bytes(vec![1; 31]))]),
+            WireError::Field(EntryError::WrongType(1)),
         ),
         (
             "not a map",

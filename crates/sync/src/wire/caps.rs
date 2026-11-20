@@ -26,7 +26,15 @@ pub(crate) fn check_caps(message: &Message) -> Result<(), WireError> {
             size(envelope, MAX_ENVELOPE_BYTES)?;
             size(body, MAX_ENTRY_BYTES)
         }
+        Message::Auth { log, admit, .. } => {
+            items(log, MAX_ENVELOPE_BYTES)?;
+            match admit {
+                Some(entry) => items(std::slice::from_ref(entry), MAX_ENVELOPE_BYTES),
+                None => Ok(()),
+            }
+        }
         Message::Bye
+        | Message::Challenge { .. }
         | Message::Subscribe { .. }
         | Message::Subscribed
         | Message::NoJournal

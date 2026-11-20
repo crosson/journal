@@ -1,11 +1,13 @@
 //! Reading a message a peer sent. Every check runs before we trust it.
 
-use journal_core::EntryError;
 use journal_core::cbor::{Value, decode_prefix};
-use journal_core::fields::{check_known_keys, field, get_bytes, get_id, get_id_list, get_u64};
+use journal_core::fields::{
+    check_known_keys, field, get_bytes, get_id, get_id_list, get_public_key, get_u64,
+};
+use journal_core::{EntryError, Signature};
 
 use super::caps::check_caps;
-use super::{MAX_FRAME_BYTES, Message, NODE_ID_LEN, Part, WireError, key, kind};
+use super::{MAX_FRAME_BYTES, Message, NODE_ID_LEN, NONCE_LEN, Part, WireError, key, kind};
 
 /// The length from a frame's first 4 bytes. Check it before reading more.
 pub fn frame_len(prefix: [u8; 4]) -> Result<usize, WireError> {
@@ -38,7 +40,8 @@ fn read(map: &Value) -> Result<Message, WireError> {
     let fields: &[u64] = match kind {
         kind::BYE | kind::SUBSCRIBED | kind::NO_JOURNAL | kind::UNSUBSCRIBE => &[],
         kind::WANT | kind::LOG | kind::PROOF => &[key::A, key::B],
-        kind::HELLO..=kind::PROOF => &[key::A],
+        kind::AUTH => &[key::A, key::B, key::C, key::D, key::E, key::F],
+        kind::HELLO..=kind::CHALLENGE => &[key::A],
         other => return Err(WireError::UnknownKind(other)),
     };
     let mut known = vec![key::KIND];
@@ -88,9 +91,29 @@ fn read(map: &Value) -> Result<Message, WireError> {
             envelope: get_bytes(map, key::A)?.to_vec(),
             body: get_bytes(map, key::B)?.to_vec(),
         },
+        kind::CHALLENGE => Message::Challenge {
+            nonce: fixed(map, key::A)?,
+        },
+        kind::AUTH => Message::Auth {
+            nonce: fixed(map, key::A)?,
+            device: get_public_key(map, key::B)?,
+            sig: Signature::from_bytes(get_bytes(map, key::C)?)?,
+            identity: get_id(map, key::D)?,
+            log: bytes_list(map, key::E)?,
+            admit: match map.map_get(key::F) {
+                Some(_) => Some(get_bytes(map, key::F)?.to_vec()),
+                None => None,
+            },
+        },
         other => return Err(WireError::UnknownKind(other)),
     };
     Ok(message)
+}
+
+fn fixed(map: &Value, key: u64) -> Result<[u8; NONCE_LEN], WireError> {
+    get_bytes(map, key)?
+        .try_into()
+        .map_err(|_| WireError::Field(EntryError::WrongType(key)))
 }
 
 fn part(map: &Value, key: u64) -> Result<Part, WireError> {

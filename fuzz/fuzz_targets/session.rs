@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock};
 use journal_cli::home::Home;
 use journal_cli::journals;
 use journal_store::IdentityStore;
-use journal_sync::session::{Local, Session};
+use journal_sync::session::{Local, Me, Nodes, Session};
 use journal_sync::wire::{Message, decode_message, frame_len};
 use libfuzzer_sys::fuzz_target;
 
@@ -27,6 +27,10 @@ fn local() -> &'static Mutex<Local> {
             store: open.store,
             identity_store,
             identities: open.identities,
+            me: Some(Me {
+                identity: open.me.id,
+                device: open.me.device,
+            }),
         })
     })
 }
@@ -40,10 +44,14 @@ fuzz_target!(|data: &[u8]| {
     let Some((flags, mut rest)) = data.split_first() else {
         return;
     };
+    let nodes = Nodes {
+        ours: [1; 32],
+        theirs: [2; 32],
+    };
     let mut session = if flags & 1 == 0 {
-        Session::open(local.store.id()).0
+        Session::open(local.store.id(), nodes).0
     } else {
-        Session::answer()
+        Session::answer(nodes)
     };
     // Whatever arrives, in any order, the session answers or ends; it
     // never panics.

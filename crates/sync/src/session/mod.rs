@@ -9,13 +9,24 @@ use journal_core::journal::Identities;
 use journal_store::{IdentityStore, JournalStore, StoreError};
 
 use crate::reconcile::{Initiator, ReconcileError, Responder, Step};
-use crate::wire::{MAX_IDS, Message, VERSIONS};
+use crate::wire::{MAX_IDS, Message, NODE_ID_LEN, VERSIONS};
 
 mod fetch;
+mod login;
 mod order;
+mod private;
 mod serve;
 
 use fetch::Fetch;
+pub use login::Me;
+use private::Login;
+
+/// The iroh node IDs at both ends of the connection, which it proves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Nodes {
+    pub ours: [u8; NODE_ID_LEN],
+    pub theirs: [u8; NODE_ID_LEN],
+}
 
 /// Everything on our side a session reads and writes.
 pub struct Local {
@@ -23,6 +34,8 @@ pub struct Local {
     pub identity_store: IdentityStore,
     /// The identity logs in `identity_store`, read and checked.
     pub identities: Identities,
+    /// Who we are, for private journals. None: we can't log in to any.
+    pub me: Option<Me>,
 }
 
 /// Things no honest peer does. Any of them ends the session (SPEC §14.9).
@@ -42,6 +55,8 @@ pub enum Misbehavior {
     Reconcile(ReconcileError),
     /// More refused entries than an honest peer would ever relay.
     TooManyRefused,
+    /// A login carried an admit that isn't theirs or doesn't pass.
+    BadAdmit,
 }
 
 #[derive(Debug)]
@@ -49,6 +64,8 @@ pub enum SessionError {
     Misbehaved(Misbehavior),
     /// Our own disk or store failed; not the peer's fault.
     Local(StoreError),
+    /// We couldn't get random bytes for a login nonce.
+    NoRandomness,
 }
 
 impl fmt::Display for SessionError {
@@ -56,6 +73,7 @@ impl fmt::Display for SessionError {
         match self {
             SessionError::Misbehaved(what) => write!(f, "the peer misbehaved: {what:?}"),
             SessionError::Local(error) => write!(f, "{error}"),
+            SessionError::NoRandomness => write!(f, "no random bytes for a login"),
         }
     }
 }
@@ -91,6 +109,8 @@ enum Side {
 
 pub struct Session {
     side: Side,
+    nodes: Nodes,
+    login: Login,
     got_hello: bool,
     subscribed: bool,
     closed: bool,
@@ -99,8 +119,8 @@ pub struct Session {
 
 impl Session {
     /// Start syncing a journal with a peer. Send the messages returned.
-    pub fn open(journal: Id) -> (Session, Vec<Message>) {
-        let session = Session::new(Side::Opener { initiator: None });
+    pub fn open(journal: Id, nodes: Nodes) -> (Session, Vec<Message>) {
+        let session = Session::new(Side::Opener { initiator: None }, nodes);
         let hello = Message::Hello {
             versions: VERSIONS.to_vec(),
         };
@@ -108,13 +128,15 @@ impl Session {
     }
 
     /// Wait for a peer to start.
-    pub fn answer() -> Session {
-        Session::new(Side::Answerer { responder: None })
+    pub fn answer(nodes: Nodes) -> Session {
+        Session::new(Side::Answerer { responder: None }, nodes)
     }
 
-    fn new(side: Side) -> Session {
+    fn new(side: Side, nodes: Nodes) -> Session {
         Session {
             side,
+            nodes,
+            login: Login::NotYet,
             got_hello: false,
             subscribed: false,
             closed: false,
@@ -165,12 +187,35 @@ impl Session {
             }
             Message::Subscribe { journal } => self.subscribe(journal, local),
             Message::Subscribed => self.subscribed(local),
+            Message::Challenge { nonce } => self.challenged(&nonce, local),
+            Message::Auth {
+                nonce,
+                device,
+                sig,
+                identity,
+                log,
+                admit,
+            } => {
+                let auth = login::Auth {
+                    nonce: &nonce,
+                    device: &device,
+                    sig: &sig,
+                    identity: &identity,
+                    log: &log,
+                    admit: admit.as_deref(),
+                };
+                self.authed(&auth, local)
+            }
             _ if !self.subscribed => Err(Misbehavior::OutOfOrder.into()),
+            _ if !self.still_allowed(local) => Ok(self.shut_out()),
             Message::Reconcile { data } => self.reconcile(&data, local),
             Message::Want { part, ids } => Ok(serve::want(part, &ids, local)?),
             Message::WantLog { identities } => Ok(serve::logs(&identities, local)?),
             Message::Entries { envelopes } => {
                 self.fetch.take_entries(&envelopes, local)?;
+                if !self.still_allowed(local) {
+                    return Ok(self.shut_out());
+                }
                 self.fetch.next_wants(local)
             }
             Message::Bodies { bodies } => {
@@ -179,6 +224,9 @@ impl Session {
             }
             Message::Log { identity, entries } => {
                 self.fetch.take_log(identity, &entries, local)?;
+                if !self.still_allowed(local) {
+                    return Ok(self.shut_out());
+                }
                 self.fetch.next_wants(local)
             }
             Message::Gone { ids } => {
@@ -214,27 +262,37 @@ impl Session {
     }
 
     fn subscribe(&mut self, journal: Id, local: &Local) -> Result<Vec<Message>, SessionError> {
-        let Side::Answerer { responder } = &mut self.side else {
-            return Err(Misbehavior::OutOfOrder.into());
-        };
-        if self.subscribed {
+        let asked_before = !matches!(self.login, Login::NotYet);
+        if self.subscribed || asked_before || !matches!(self.side, Side::Answerer { .. }) {
             return Err(Misbehavior::OutOfOrder.into());
         }
-        // Private journals wait for the membership check (SPEC §14.7).
-        if journal != local.store.id() || local.store.is_private() {
+        if journal != local.store.id() {
             self.closed = true;
             return Ok(vec![Message::NoJournal]);
         }
+        if local.store.is_private() {
+            return self.challenge(local);
+        }
+        Ok(vec![self.accept(local)?])
+    }
+
+    /// Let the peer in: start answering its reconciliation.
+    fn accept(&mut self, local: &Local) -> Result<Message, SessionError> {
+        let Side::Answerer { responder } = &mut self.side else {
+            return Err(Misbehavior::OutOfOrder.into());
+        };
         *responder = Some(Responder::new(&local.store.sync_items())?);
         self.subscribed = true;
-        Ok(vec![Message::Subscribed])
+        Ok(Message::Subscribed)
     }
 
     fn subscribed(&mut self, local: &Local) -> Result<Vec<Message>, SessionError> {
         let Side::Opener { initiator } = &mut self.side else {
             return Err(Misbehavior::OutOfOrder.into());
         };
-        if self.subscribed {
+        // A private journal's peer must have logged in first (SPEC §14.7).
+        let logged_in = matches!(self.login, Login::Member { .. });
+        if self.subscribed || (local.store.is_private() && !logged_in) {
             return Err(Misbehavior::OutOfOrder.into());
         }
         self.subscribed = true;

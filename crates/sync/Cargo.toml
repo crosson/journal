@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 journal-core = { version = "0.1.0", path = "../core" }
 journal-store = { version = "0.1.0", path = "../store" }
+getrandom = "0.4.3"
 negentropy = "0.5.3"
 
 [dev-dependencies]

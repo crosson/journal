@@ -267,6 +267,7 @@ dependencies = [
 name = "journal-sync"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "journal-core",
  "journal-store",
  "negentropy",

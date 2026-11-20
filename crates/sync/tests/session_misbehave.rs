@@ -17,19 +17,6 @@ use journal_sync::session::{Local, Misbehavior, Session, SessionError};
 use journal_sync::wire::{Message, Part};
 use peers::*;
 
-/// Feed messages to one session; return what it says back, or its error.
-fn talk(
-    session: &mut Session,
-    local: &mut Local,
-    messages: Vec<Message>,
-) -> Result<Vec<Message>, SessionError> {
-    let mut out = Vec::new();
-    for message in messages {
-        out.extend(session.handle(over_the_wire(&message), local)?);
-    }
-    Ok(out)
-}
-
 fn hello() -> Message {
     Message::Hello { versions: vec![1] }
 }
@@ -171,7 +158,7 @@ fn messages_out_of_order_drop_the_peer() {
         vec![hello(), Message::Subscribed],
     ];
     for (n, messages) in cases.into_iter().enumerate() {
-        let mut session = Session::answer();
+        let mut session = Session::answer(nodes(ANSWERER_NODE, OPENER_NODE));
         let result = talk(&mut session, &mut b, messages);
         assert!(
             matches!(
@@ -188,7 +175,7 @@ fn messages_out_of_order_drop_the_peer() {
 fn an_unknown_journal_gets_no_journal() {
     let dir = tempfile::tempdir().unwrap();
     let (_, _, mut b) = half_and_full(&dir);
-    let mut session = Session::answer();
+    let mut session = Session::answer(nodes(ANSWERER_NODE, OPENER_NODE));
     let other = Message::Subscribe {
         journal: Id::hash_of(b"some other journal"),
     };
@@ -201,7 +188,7 @@ fn an_unknown_journal_gets_no_journal() {
 fn no_shared_version_says_bye() {
     let dir = tempfile::tempdir().unwrap();
     let (_, _, mut b) = half_and_full(&dir);
-    let mut session = Session::answer();
+    let mut session = Session::answer(nodes(ANSWERER_NODE, OPENER_NODE));
     let newer = Message::Hello { versions: vec![99] };
     assert_eq!(
         talk(&mut session, &mut b, vec![newer]).unwrap(),
@@ -211,7 +198,9 @@ fn no_shared_version_says_bye() {
 }
 
 #[test]
-fn a_private_journal_sends_nothing_yet() {
+/// Without an identity of our own we can't prove we belong, so we share
+/// nothing.
+fn a_private_journal_we_cannot_log_in_to_shares_nothing() {
     let mut knobs = knobs();
     knobs.visibility = Visibility::Private;
     knobs.admission = Admission::Invite;
@@ -220,7 +209,7 @@ fn a_private_journal_sends_nothing_yet() {
     journal.add_with_words(ALICE, &new_post(topic), &[topic], "members only");
     let dir = tempfile::tempdir().unwrap();
     let mut b = peer(&journal, &journal.entries[1..], &EVERYONE, dir.path());
-    let mut session = Session::answer();
+    let mut session = Session::answer(nodes(ANSWERER_NODE, OPENER_NODE));
     let ask = vec![
         hello(),
         Message::Subscribe {
@@ -257,7 +246,7 @@ fn too_many_refused_entries_drop_the_peer() {
     let bad = &journal.entries[start..];
     let dir = tempfile::tempdir().unwrap();
     let mut b = peer(&journal, &journal.entries[1..start], &EVERYONE, dir.path());
-    let mut session = Session::answer();
+    let mut session = Session::answer(nodes(ANSWERER_NODE, OPENER_NODE));
     let subscribe = Message::Subscribe {
         journal: journal.id(),
     };

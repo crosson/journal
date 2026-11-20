@@ -53,6 +53,27 @@ fn to_value(message: &Message) -> Value {
             kind::PROOF,
             vec![(key::A, bytes(envelope)), (key::B, bytes(body))],
         ),
+        Message::Challenge { nonce } => (kind::CHALLENGE, vec![(key::A, bytes(nonce))]),
+        Message::Auth {
+            nonce,
+            device,
+            sig,
+            identity,
+            log,
+            admit,
+        } => {
+            let mut fields = vec![
+                (key::A, bytes(nonce)),
+                (key::B, bytes(device.as_bytes())),
+                (key::C, bytes(sig.as_bytes())),
+                (key::D, id_value(identity)),
+                (key::E, bytes_list(log)),
+            ];
+            if let Some(admit) = admit {
+                fields.push((key::F, bytes(admit)));
+            }
+            (kind::AUTH, fields)
+        }
     };
     let mut map = vec![(Value::Uint(key::KIND), Value::Uint(kind))];
     map.extend(fields.into_iter().map(|(k, v)| (Value::Uint(k), v)));

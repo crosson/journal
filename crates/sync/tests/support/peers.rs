@@ -1,12 +1,13 @@
 //! Two peers in memory, and a link between them that carries every
 //! message through real wire frames.
+#![allow(dead_code)]
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::Path;
 
 use journal_core::SignedEnvelope;
 use journal_store::{IdentityStore, JournalStore};
-use journal_sync::session::{Local, Session, SessionError};
+use journal_sync::session::{Local, Me, Nodes, Session, SessionError};
 use journal_sync::wire::{Message, decode_message, encode_frame};
 
 use crate::common::journal::*;
@@ -40,7 +41,24 @@ pub fn peer(journal: &Journal, entries: &[SignedEnvelope], logs: &[Person], dir:
         store,
         identity_store,
         identities,
+        me: None,
     }
+}
+
+/// The same peer, run by this person with their first device.
+pub fn run_by(mut local: Local, who: Person) -> Local {
+    local.me = Some(Me {
+        identity: who.id(),
+        device: who.device(0),
+    });
+    local
+}
+
+pub const OPENER_NODE: [u8; 32] = [0xa0; 32];
+pub const ANSWERER_NODE: [u8; 32] = [0xb0; 32];
+
+pub fn nodes(ours: [u8; 32], theirs: [u8; 32]) -> Nodes {
+    Nodes { ours, theirs }
 }
 
 /// Send a message through a real frame, as a connection would.
@@ -64,8 +82,9 @@ pub fn run(
     answerer: &mut Local,
     mut watch: impl FnMut(To, &mut Message),
 ) -> Result<(), (To, SessionError)> {
-    let (mut open_side, first) = Session::open(opener.store.id());
-    let mut answer_side = Session::answer();
+    let (mut open_side, first) =
+        Session::open(opener.store.id(), nodes(OPENER_NODE, ANSWERER_NODE));
+    let mut answer_side = Session::answer(nodes(ANSWERER_NODE, OPENER_NODE));
     let mut queue: VecDeque<(To, Message)> = first.into_iter().map(|m| (To::Answerer, m)).collect();
     let mut steps = 0;
     while let Some((to, mut message)) = queue.pop_front() {
@@ -82,4 +101,17 @@ pub fn run(
     }
     assert!(open_side.is_idle() && answer_side.is_idle());
     Ok(())
+}
+
+/// Feed messages to one session; return what it says back, or its error.
+pub fn talk(
+    session: &mut Session,
+    local: &mut Local,
+    messages: Vec<Message>,
+) -> Result<Vec<Message>, SessionError> {
+    let mut out = Vec::new();
+    for message in messages {
+        out.extend(session.handle(over_the_wire(&message), local)?);
+    }
+    Ok(out)
 }

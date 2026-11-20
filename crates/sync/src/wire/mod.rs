@@ -1,7 +1,7 @@
 //! The messages peers send each other (SPEC §14.11). Each is a 4-byte
 //! length, then one canonical CBOR map. Every list has a cap.
 
-use journal_core::Id;
+use journal_core::{Id, PublicKey, Signature};
 
 mod caps;
 mod decode;
@@ -31,6 +31,8 @@ pub const MAX_VERSIONS: usize = 16;
 pub const MAX_RECONCILE_BYTES: usize = 512 * 1024;
 /// An iroh node ID is an Ed25519 public key.
 pub const NODE_ID_LEN: usize = 32;
+/// Login nonces (SPEC §14.7).
+pub const NONCE_LEN: usize = 32;
 
 /// Which half of an entry a `WANT` asks for (SPEC §14.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +96,20 @@ pub enum Message {
         envelope: Vec<u8>,
         body: Vec<u8>,
     },
+    /// Prove you are a member of this private journal (SPEC §14.7).
+    Challenge {
+        nonce: [u8; NONCE_LEN],
+    },
+    /// A login answer: our nonce, the device that signed, the signature,
+    /// who we are, our whole identity log, and maybe our own new admit.
+    Auth {
+        nonce: [u8; NONCE_LEN],
+        device: PublicKey,
+        sig: Signature,
+        identity: Id,
+        log: Vec<Vec<u8>>,
+        admit: Option<Vec<u8>>,
+    },
 }
 
 /// Message kinds on the wire. Never reuse a number.
@@ -114,6 +130,8 @@ pub(crate) mod kind {
     pub const ANNOUNCE: u64 = 13;
     pub const PEERS: u64 = 14;
     pub const PROOF: u64 = 15;
+    pub const CHALLENGE: u64 = 16;
+    pub const AUTH: u64 = 17;
 }
 
 /// Map keys inside a message. Key 0 is always the kind.
@@ -121,4 +139,8 @@ pub(crate) mod key {
     pub const KIND: u64 = 0;
     pub const A: u64 = 1;
     pub const B: u64 = 2;
+    pub const C: u64 = 3;
+    pub const D: u64 = 4;
+    pub const E: u64 = 5;
+    pub const F: u64 = 6;
 }
