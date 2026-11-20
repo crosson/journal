@@ -2,6 +2,7 @@
 
 pub mod identity;
 pub mod journal;
+pub mod same;
 
 use journal_core::cbor::Value;
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};

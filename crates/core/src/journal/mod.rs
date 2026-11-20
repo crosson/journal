@@ -3,6 +3,7 @@
 mod bodies;
 mod build;
 mod chain;
+mod checker;
 mod content_facts;
 mod content_rules;
 mod cuts;
@@ -34,6 +35,7 @@ mod words;
 
 pub use bodies::{Bodies, Removal, removal};
 pub use build::build_journal;
+pub use checker::JournalChecker;
 pub use device::Identities;
 pub use facts::{JournalFacts, read_journal_facts};
 pub use genesis::{Parent, ParentKind, PostRights};

@@ -46,6 +46,7 @@ pub struct Bans {
 struct Run {
     state: JournalState,
     failed: BTreeMap<Id, BodyFault>,
+    voided: BTreeSet<Id>,
     cuts: BTreeMap<Id, BTreeSet<Id>>,
     forks: Vec<ForkProof>,
 }
@@ -57,7 +58,15 @@ enum Broken {
     Fork(PublicKey, u64),
 }
 
-pub(crate) fn settle(inputs: &Inputs) -> Result<JournalState, JournalError> {
+/// The settled journal, plus what a checker needs to judge new entries on
+/// top of it: the entries set aside as void, and those whose body failed.
+pub(crate) struct Settled {
+    pub state: JournalState,
+    pub voided: BTreeSet<Id>,
+    pub failed: BTreeMap<Id, BodyFault>,
+}
+
+pub(crate) fn settle(inputs: &Inputs) -> Result<Settled, JournalError> {
     let order = causal_order(inputs.list);
     let mut bans = Bans::default();
     let mut run = run_rounds(inputs, &bans)?;
@@ -109,29 +118,40 @@ fn settle_cuts_from(
         .collect();
     later.sort_by_key(|id| (position(id, order), *id));
     bans.revocations.extend(later.iter().copied());
+    let mut current = run_rounds(inputs, &bans)?;
     for revocation in later {
         bans.revocations.remove(&revocation);
         let trial = run_rounds(inputs, &bans)?;
-        if undoes_nothing(&trial, order, revocation) {
+        if undoes_nothing(&current, &trial, order, revocation) {
+            current = trial;
             continue;
         }
         bans.revocations.insert(revocation);
-        let without = run_rounds(inputs, &bans)?;
-        if without.state.accepted.contains_key(&revocation) {
+        if current.state.accepted.contains_key(&revocation) {
             // Its cuts undo something: keep only those that don't.
             bans.revocations.remove(&revocation);
             let targets = trial.cuts.get(&revocation).cloned().unwrap_or_default();
-            bans = keep_harmless_cuts(inputs, bans, revocation, &targets, order)?;
+            (bans, current) =
+                keep_harmless_cuts(inputs, bans, current, revocation, &targets, order)?;
         }
         // Otherwise it is out of the result even with no cuts: none count.
     }
     Ok(bans)
 }
 
-/// Is this revocation in the result, with nothing at or before it broken?
-fn undoes_nothing(run: &Run, order: &BTreeMap<Id, usize>, revocation: Id) -> bool {
-    run.state.accepted.contains_key(&revocation)
-        && !broken_at_or_before(run, order, position(&revocation, order))
+/// With its cuts (`after`), is this revocation in the result, and is
+/// nothing at or before it broken that wasn't broken without them (`before`)?
+fn undoes_nothing(before: &Run, after: &Run, order: &BTreeMap<Id, usize>, revocation: Id) -> bool {
+    let at = position(&revocation, order);
+    let broken_up_to = |run: &Run| -> BTreeSet<Broken> {
+        broken(run, order)
+            .into_iter()
+            .filter(|(place, _)| *place <= at)
+            .map(|(_, cause)| cause)
+            .collect()
+    };
+    after.state.accepted.contains_key(&revocation)
+        && broken_up_to(after).is_subset(&broken_up_to(before))
 }
 
 /// Judge, set aside what fails or is cut or forked, and judge again, until
@@ -174,6 +194,7 @@ fn run_rounds(inputs: &Inputs, bans: &Bans) -> Result<Run, JournalError> {
             return Ok(Run {
                 state,
                 failed,
+                voided,
                 cuts,
                 forks,
             });
@@ -207,14 +228,15 @@ fn broken(run: &Run, order: &BTreeMap<Id, usize>) -> Vec<(usize, Broken)> {
 
 /// Ban all of a revocation's cuts, then bring them back one at a time in
 /// causal order, keeping each one unless it undoes the revocation or
-/// anything settled before it.
+/// anything settled before it. `current` is the run with none of them.
 fn keep_harmless_cuts(
     inputs: &Inputs,
     mut bans: Bans,
+    mut current: Run,
     revocation: Id,
     targets: &BTreeSet<Id>,
     order: &BTreeMap<Id, usize>,
-) -> Result<Bans, JournalError> {
+) -> Result<(Bans, Run), JournalError> {
     let mut in_order: Vec<Id> = targets.iter().copied().collect();
     in_order.sort_by_key(|id| (position(id, order), *id));
     for target in &in_order {
@@ -223,16 +245,13 @@ fn keep_harmless_cuts(
     for target in in_order {
         bans.cuts.remove(&(revocation, target));
         let trial = run_rounds(inputs, &bans)?;
-        if !undoes_nothing(&trial, order, revocation) {
+        if undoes_nothing(&current, &trial, order, revocation) {
+            current = trial;
+        } else {
             bans.cuts.insert((revocation, target));
         }
     }
-    Ok(bans)
-}
-
-/// Is any cause at or before this place in causal order broken?
-fn broken_at_or_before(run: &Run, order: &BTreeMap<Id, usize>, at: usize) -> bool {
-    broken(run, order).iter().any(|(place, _)| *place <= at)
+    Ok((bans, current))
 }
 
 /// Entries whose parents never came have no place; they count as last.
@@ -279,11 +298,21 @@ fn causal_order(list: &[&SignedEnvelope]) -> BTreeMap<Id, usize> {
 }
 
 /// Record failures, bad-body proofs, and forks in the final state.
-fn finish(inputs: &Inputs, run: Run) -> JournalState {
+fn finish(inputs: &Inputs, mut run: Run) -> Settled {
     let mut state = run.state;
+    // An entry set aside for its body, but rejected or waiting anyway, is
+    // just that: only one whose envelope passed waits for its body.
+    let rejected: BTreeSet<Id> = state.rejected.iter().map(|(id, _)| *id).collect();
+    let waiting: BTreeSet<Id> = state.not_placed.iter().copied().collect();
+    run.failed
+        .retain(|id, _| !rejected.contains(id) && !waiting.contains(id));
     record_failures(&mut state, &run.failed);
     let facts = readable_facts(inputs.list);
     state.bad_bodies = bad_body_proofs(&state, inputs.by_id, &facts, inputs.bodies);
     state.forks = run.forks;
-    state
+    Settled {
+        state,
+        voided: run.voided,
+        failed: run.failed,
+    }
 }

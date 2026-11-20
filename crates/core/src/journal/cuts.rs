@@ -52,7 +52,7 @@ pub fn find_cuts(
     found
 }
 
-fn is_revocation(facts: &JournalFacts) -> bool {
+pub(crate) fn is_revocation(facts: &JournalFacts) -> bool {
     matches!(
         facts,
         JournalFacts::MemberRevoke { .. }
@@ -92,7 +92,7 @@ fn concurrent(state: &JournalState, a: &Id, b: &Id) -> bool {
 
 /// The entries one revocation voids: those it didn't see, that didn't see
 /// it, and that needed what it took away.
-fn voided_by(
+pub(crate) fn voided_by(
     state: &JournalState,
     entries: &BTreeMap<Id, &SignedEnvelope>,
     identities: &Identities,
@@ -194,19 +194,29 @@ fn identity_cuts(
 ) -> Vec<Id> {
     let mut voided = Vec::new();
     for (id, accepted) in &state.accepted {
-        let Some(entry) = entries.get(id) else {
-            continue;
-        };
-        let Ok(permission) = signer_permission(state, identities, entry, &accepted.facts) else {
-            continue;
-        };
-        let cuts = [permission.revoked_cut, permission.retired_cut];
-        let outside = cuts.iter().flatten().any(|cut| !within_cut(state, id, cut));
-        if outside {
+        if let Some(entry) = entries.get(id)
+            && identity_cut_applies(state, identities, entry, &accepted.facts)
+        {
             voided.push(*id);
         }
     }
     voided
+}
+
+/// Is this accepted entry outside a device revoke or retire cut?
+pub(crate) fn identity_cut_applies(
+    state: &JournalState,
+    identities: &Identities,
+    entry: &SignedEnvelope,
+    facts: &JournalFacts,
+) -> bool {
+    let Ok(permission) = signer_permission(state, identities, entry, facts) else {
+        return false;
+    };
+    let cuts = [permission.revoked_cut, permission.retired_cut];
+    cuts.iter()
+        .flatten()
+        .any(|cut| !within_cut(state, &entry.id, cut))
 }
 
 fn within_cut(state: &JournalState, id: &Id, cut: &[Id]) -> bool {

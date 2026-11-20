@@ -564,6 +564,12 @@ pub fn assert_same_in_any_order(journal: &Journal) -> JournalState {
             build_journal(&journal.id(), &order, &journal.bodies, &journal.identities).unwrap();
         assert_eq!(state, want, "seed {seed}");
     }
+    // The incremental checker must agree, whatever order entries come in.
+    for seed in [7, 8] {
+        let order = shuffled(&journal.entries, seed);
+        let fast = super::same::checker_fed(journal, &order);
+        super::same::assert_same_meaning(&fast, &want, &format!("checker, seed {seed}"));
+    }
     let mut doubled = journal.entries.clone();
     doubled.extend(shuffled(&journal.entries, 99));
     assert_eq!(

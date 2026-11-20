@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use common::journal::*;
 use journal_core::identity::build_identity;
-use journal_core::journal::PostRights;
+use journal_core::journal::{JournalChecker, PostRights};
 
 /// A forum where six people write `n` entries, one device each: posts,
 /// comments on the latest post, some stars, and now and then a hide.
@@ -116,4 +116,43 @@ fn many_members_time() {
             took.as_secs_f64() * 1000.0
         );
     }
+}
+
+/// PLAN.md Step 5b goal: a big journal opens in seconds and takes a new
+/// entry in milliseconds.
+#[test]
+#[ignore]
+fn new_entry_time() {
+    let mut journal = forum(100_000);
+    let start = Instant::now();
+    let mut checker = JournalChecker::new(
+        &journal.id(),
+        &journal.entries,
+        &journal.bodies,
+        &journal.identities,
+    )
+    .unwrap();
+    println!(
+        "entries {:>6}: open {:>7.0} ms",
+        journal.entries.len(),
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    let topic = journal.entries[1].id;
+    let mut last = journal.entries.last().unwrap().id;
+    let rounds = 200;
+    let start = Instant::now();
+    for i in 0..rounds {
+        let who = [ALICE, BOB, CAROL, DAVE][i % 4];
+        last = journal.add_with_key(who, &who.key(), &new_post(topic), &[last]);
+        let entry = journal.entries.last().unwrap().clone();
+        checker
+            .add(&[entry], &[], &journal.bodies, &journal.identities)
+            .unwrap();
+    }
+    let each = start.elapsed().as_secs_f64() * 1000.0 / rounds as f64;
+    println!(
+        "one new entry: {each:.2} ms, full checks {}",
+        checker.full_checks()
+    );
+    assert_eq!(checker.full_checks(), 1);
 }
