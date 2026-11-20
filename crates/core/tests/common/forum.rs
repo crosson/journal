@@ -1,6 +1,6 @@
 //! A busy random forum for tests that compare quick checks with full ones.
 
-use journal_core::journal::PostRights;
+use journal_core::journal::{PostRights, Sweep};
 use journal_core::{Id, SignedEnvelope};
 
 use super::journal::*;
@@ -111,4 +111,93 @@ fn fork(journal: &mut Journal, dice: &mut Dice, parents: &[Id], i: usize) -> Id 
     let facts = new_post(topic);
     let content = words_for(&facts, &words);
     journal.add_custom_with_content(DAVE, &key, &facts, &with_prev, (seq, Some(prev)), content)
+}
+
+/// Like `busy_forum`, but with probation on and every kind of row change:
+/// edits, approvals, pins, locks, moves, topic updates, role changes,
+/// sweeps, and knob changes.
+#[allow(dead_code)]
+pub fn mixed_forum(seed: u64, n: usize) -> Journal {
+    let mut journal = Journal::new();
+    let first = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    let second = journal.add(ALICE, &new_topic(PostRights::Members), &[first]);
+    let topics = [first, second];
+    let mut last = second;
+    for (i, who) in [CAROL, DAVE, ERIN, MALLORY].iter().enumerate() {
+        let k = i as u8 + 1;
+        let invite = journal.add(ALICE, &new_invite(k, 1), &[last]);
+        last = journal.add(*who, &admit_with(journal.id(), invite, k, *who), &[invite]);
+    }
+    last = journal.add(ALICE, &grant_mod(CAROL), &[last]);
+    let everyone = [ALICE, BOB, CAROL, DAVE, ERIN, MALLORY];
+    let mods = [ALICE, BOB, CAROL];
+    let mut dice = Dice(seed);
+    let mut placed = vec![last];
+    let mut posts: Vec<(Id, Person)> = vec![];
+    for i in 0..n {
+        let who = everyone[dice.roll(everyone.len())];
+        let boss = mods[dice.roll(mods.len())];
+        let admin = [ALICE, BOB][dice.roll(2)];
+        let back = placed.len().min(6);
+        let mut parents = vec![placed[placed.len() - 1 - dice.roll(back)]];
+        let post = (!posts.is_empty()).then(|| posts[dice.roll(posts.len())]);
+        if let Some((post, _)) = post
+            && !parents.contains(&post)
+        {
+            parents.push(post);
+        }
+        let topic = topics[dice.roll(2)];
+        let someone = everyone[2 + dice.roll(4)];
+        let id = match (dice.roll(50), post) {
+            (0, _) => journal.add(
+                admin,
+                &revoke_with_sweep(someone, Sweep::Hide, false),
+                &parents,
+            ),
+            (1, _) => journal.add(BOB, &remove_mod(CAROL), &parents),
+            (2, _) => journal.add(someone, &leave_and_delete(), &parents),
+            (3, _) => journal.add(admin, &grant_mod(someone), &parents),
+            (4, _) => journal.add(boss, &approve(someone.id()), &parents),
+            (5, _) => journal.add(admin, &set_probation(dice.roll(3) as u16), &parents),
+            (6, _) => journal.add(
+                admin,
+                &update_topic(topic, Some(PostRights::Members), Some(dice.roll(2) == 0)),
+                &parents,
+            ),
+            (7..=9, Some((post, _))) => journal.add(boss, &approve(post), &parents),
+            (10..=11, Some((post, _))) => {
+                journal.add(boss, &hide(post, dice.roll(2) == 0), &parents)
+            }
+            (12, Some((post, _))) => journal.add(admin, &prune(post), &parents),
+            (13, Some((post, _))) => journal.add(boss, &pin(post, Some(1)), &parents),
+            (14, Some((post, _))) => journal.add(boss, &lock(post, true), &parents),
+            (15, Some((post, _))) => journal.add(boss, &move_post(post, topic), &parents),
+            (16..=18, Some((post, author))) => {
+                journal.add_with_words(author, &edit(post), &parents, &format!("edit {i}"))
+            }
+            (19, Some((post, author))) => journal.add(author, &delete(post), &parents),
+            (20..=24, Some((post, _))) => {
+                journal.add(who, &star(post, dice.roll(3) != 0), &parents)
+            }
+            (25..=34, Some((post, _))) => {
+                journal.add_with_words(who, &comment(post), &parents, &i.to_string())
+            }
+            _ => {
+                let id = journal.add_with_words(who, &new_post(topic), &parents, &i.to_string());
+                posts.push((id, who));
+                id
+            }
+        };
+        // Many of these may be refused, and whatever builds on a refused
+        // entry waits forever; so only posts and half the rest get built on.
+        if dice.roll(2) == 0
+            || journal
+                .entries
+                .last()
+                .is_some_and(|e| e.envelope.entry_type == "post.create")
+        {
+            placed.push(id);
+        }
+    }
+    journal
 }

@@ -52,7 +52,7 @@ impl JournalState {
 }
 
 /// The one thing an entry acts on, if it has one.
-fn points_at(facts: &JournalFacts) -> Option<Id> {
+pub(crate) fn points_at(facts: &JournalFacts) -> Option<Id> {
     match facts {
         JournalFacts::ModApprove { target }
         | JournalFacts::MemberRevoke { target, .. }

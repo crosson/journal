@@ -35,7 +35,7 @@ mod words;
 
 pub use bodies::{Bodies, Removal, removal};
 pub use build::build_journal;
-pub use checker::JournalChecker;
+pub use checker::{Changes, JournalChecker};
 pub use device::Identities;
 pub use facts::{JournalFacts, read_journal_facts};
 pub use genesis::{Parent, ParentKind, PostRights};
@@ -50,7 +50,7 @@ pub use settings::{Settings, Topic, highest_protocol};
 pub use shared_settings::SharedSettings;
 pub use state::{Accepted, BadBody, ForkProof, JournalState};
 pub use view::{
-    CommentView, JournalView, MemberView, ModAction, PostView, Status, TopicView, Viewer,
+    CommentView, JournalView, MemberView, ModAction, PostView, Status, TopicView, Touched, Viewer,
     view_journal,
 };
 pub use words::{check_journal_words, edit_has_title};

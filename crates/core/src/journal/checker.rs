@@ -33,6 +33,16 @@ pub struct JournalChecker {
     /// The entries naming each body, by body hash.
     by_body: BTreeMap<Id, Vec<Id>>,
     full_checks: u64,
+    changes: Changes,
+}
+
+/// What changed since the last `take_changes`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Changes {
+    /// Everything was checked again, so anything may have changed.
+    Everything,
+    /// Only these entries were newly accepted; nothing else changed.
+    Added(BTreeSet<Id>),
 }
 
 /// Why the quick way can't be used; everything is checked again instead.
@@ -59,6 +69,7 @@ impl JournalChecker {
             slots: BTreeMap::new(),
             by_body: BTreeMap::new(),
             full_checks: 1,
+            changes: Changes::Everything,
         };
         let all: Vec<Id> = checker.entries.keys().copied().collect();
         checker.note_bodies(&all);
@@ -116,6 +127,11 @@ impl JournalChecker {
         self.state.not_placed.retain(|id| !gone.contains(id));
     }
 
+    /// What changed since the last call, and start counting afresh.
+    pub fn take_changes(&mut self) -> Changes {
+        std::mem::replace(&mut self.changes, Changes::Added(BTreeSet::new()))
+    }
+
     /// How many times everything was checked, counting the first.
     pub fn full_checks(&self) -> u64 {
         self.full_checks
@@ -147,10 +163,18 @@ impl JournalChecker {
         if fresh.is_empty() && named.is_empty() {
             return Ok(());
         }
-        if self.judge_new(&fresh, &named, bodies, identities).is_err() {
-            self.check_all(bodies, identities)?;
+        match self.judge_new(&fresh, &named, bodies, identities) {
+            Ok(judged) => self.note_added(&judged),
+            Err(NeedsFullCheck) => self.check_all(bodies, identities)?,
         }
         Ok(())
+    }
+
+    fn note_added(&mut self, judged: &[Id]) {
+        if let Changes::Added(added) = &mut self.changes {
+            let accepted = &self.state.accepted;
+            added.extend(judged.iter().filter(|id| accepted.contains_key(id)));
+        }
     }
 
     fn note_bodies(&mut self, ids: &[Id]) {
@@ -177,6 +201,7 @@ impl JournalChecker {
         self.voided = settled.voided;
         self.failed = settled.failed;
         self.full_checks += 1;
+        self.changes = Changes::Everything;
         self.note_placed();
         Ok(())
     }
@@ -232,7 +257,7 @@ impl JournalChecker {
         named: &[Id],
         bodies: &Bodies,
         identities: &Identities,
-    ) -> Result<(), NeedsFullCheck> {
+    ) -> Result<Vec<Id>, NeedsFullCheck> {
         self.take_bodies(named, bodies)?;
         // Everything without a verdict gets another look.
         let failed = &self.failed;
@@ -288,7 +313,7 @@ impl JournalChecker {
         for id in again.iter().chain(named) {
             self.note_bad_body(id, bodies);
         }
-        Ok(())
+        Ok(again)
     }
 
     /// Bodies came for these entries. One set aside for its body is judged

@@ -19,6 +19,9 @@ use crate::signed::SignedEnvelope;
 
 mod content;
 mod people;
+mod touched;
+
+pub use touched::Touched;
 
 /// How a post or comment is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
