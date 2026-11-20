@@ -38,7 +38,7 @@ fn read(map: &Value) -> Result<Message, WireError> {
     }
     let kind = get_u64(map, key::KIND)?;
     let fields: &[u64] = match kind {
-        kind::BYE | kind::SUBSCRIBED | kind::NO_JOURNAL | kind::UNSUBSCRIBE => &[],
+        kind::BYE | kind::SUBSCRIBED | kind::NO_JOURNAL | kind::UNSUBSCRIBE | kind::DONE => &[],
         kind::WANT | kind::LOG | kind::PROOF => &[key::A, key::B],
         kind::AUTH => &[key::A, key::B, key::C, key::D, key::E, key::F],
         kind::HELLO..=kind::CHALLENGE => &[key::A],
@@ -91,6 +91,7 @@ fn read(map: &Value) -> Result<Message, WireError> {
             envelope: get_bytes(map, key::A)?.to_vec(),
             body: get_bytes(map, key::B)?.to_vec(),
         },
+        kind::DONE => Message::Done,
         kind::CHALLENGE => Message::Challenge {
             nonce: fixed(map, key::A)?,
         },

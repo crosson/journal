@@ -156,6 +156,7 @@ fn messages_out_of_order_drop_the_peer() {
         vec![hello(), subscribe.clone(), subscribe.clone()],
         vec![hello(), subscribe.clone(), hello()],
         vec![hello(), Message::Subscribed],
+        vec![hello(), subscribe.clone(), Message::Done, Message::Done],
     ];
     for (n, messages) in cases.into_iter().enumerate() {
         let mut session = Session::answer(nodes(ANSWERER_NODE, OPENER_NODE));
@@ -270,6 +271,27 @@ fn too_many_refused_entries_drop_the_peer() {
         matches!(
             result,
             Err(SessionError::Misbehaved(Misbehavior::TooManyRefused))
+        ),
+        "{result:?}"
+    );
+}
+
+/// The opener says DONE first, after reconciling; an answerer that jumps in
+/// first is out of order.
+#[test]
+fn done_before_the_opener_is_out_of_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let (journal, mut a, _) = half_and_full(&dir);
+    let (mut session, _) = Session::open(journal.id(), nodes(OPENER_NODE, ANSWERER_NODE));
+    let result = talk(
+        &mut session,
+        &mut a,
+        vec![hello(), Message::Subscribed, Message::Done],
+    );
+    assert!(
+        matches!(
+            result,
+            Err(SessionError::Misbehaved(Misbehavior::OutOfOrder))
         ),
         "{result:?}"
     );

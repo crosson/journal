@@ -78,6 +78,7 @@ fn samples() -> Vec<(&'static str, Message)> {
             },
         ),
         ("challenge", Message::Challenge { nonce: [10; 32] }),
+        ("done", Message::Done),
         ("auth", auth(None)),
         ("auth_with_admit", auth(Some(vec![13]))),
     ]

@@ -100,6 +100,9 @@ pub fn run(
         queue.extend(replies.into_iter().map(|m| (back, m)));
     }
     assert!(open_side.is_idle() && answer_side.is_idle());
+    if !open_side.is_closed() && !answer_side.is_closed() {
+        assert!(open_side.is_finished(), "both sides said DONE");
+    }
     Ok(())
 }
 

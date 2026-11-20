@@ -115,6 +115,9 @@ pub struct Session {
     subscribed: bool,
     closed: bool,
     fetch: Fetch,
+    /// We said DONE, and they did (see `Message::Done`).
+    told_done: bool,
+    heard_done: bool,
 }
 
 impl Session {
@@ -141,6 +144,8 @@ impl Session {
             subscribed: false,
             closed: false,
             fetch: Fetch::default(),
+            told_done: false,
+            heard_done: false,
         }
     }
 
@@ -155,6 +160,15 @@ impl Session {
         self.fetch.is_idle()
     }
 
+    /// Opener only: both sides have everything the other offered, so a
+    /// one-shot sync can say BYE.
+    pub fn is_finished(&self) -> bool {
+        matches!(self.side, Side::Opener { .. })
+            && self.told_done
+            && self.heard_done
+            && self.fetch.is_idle()
+    }
+
     /// Take one message from the peer and get the messages to send back.
     /// An error ends the session.
     pub fn handle(
@@ -166,10 +180,37 @@ impl Session {
             return Ok(Vec::new());
         }
         let result = self.dispatch(message, local);
-        if result.is_err() {
-            self.closed = true;
+        match result {
+            Ok(mut out) => {
+                out.extend(self.answer_done());
+                Ok(out)
+            }
+            Err(error) => {
+                self.closed = true;
+                Err(error)
+            }
         }
-        result
+    }
+
+    /// Answerer: once the opener said DONE and we have nothing left to ask,
+    /// say DONE back.
+    fn answer_done(&mut self) -> Option<Message> {
+        let answering = matches!(self.side, Side::Answerer { .. });
+        if answering && self.heard_done && !self.told_done && self.fetch.is_idle() && !self.closed {
+            self.told_done = true;
+            return Some(Message::Done);
+        }
+        None
+    }
+
+    fn heard_done(&mut self) -> Result<Vec<Message>, SessionError> {
+        // The opener speaks first; each side says it once.
+        let opener_first = matches!(self.side, Side::Answerer { .. }) || self.told_done;
+        if self.heard_done || !opener_first {
+            return Err(Misbehavior::OutOfOrder.into());
+        }
+        self.heard_done = true;
+        Ok(Vec::new())
     }
 
     fn dispatch(
@@ -239,6 +280,7 @@ impl Session {
             }
             // Peer exchange and proofs come in later pieces.
             Message::Peers { .. } | Message::Proof { .. } => Ok(Vec::new()),
+            Message::Done => self.heard_done(),
             Message::Hello { .. } => Err(Misbehavior::OutOfOrder.into()),
         }
     }
@@ -323,6 +365,9 @@ impl Session {
                     .collect();
                 self.fetch.queue_envelopes(&need);
                 out.extend(self.fetch.next_wants(local)?);
+                // That is all we have to offer.
+                out.push(Message::Done);
+                self.told_done = true;
                 Ok(out)
             }
         }

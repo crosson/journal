@@ -34,6 +34,7 @@ pub(crate) fn check_caps(message: &Message) -> Result<(), WireError> {
             }
         }
         Message::Bye
+        | Message::Done
         | Message::Challenge { .. }
         | Message::Subscribe { .. }
         | Message::Subscribed

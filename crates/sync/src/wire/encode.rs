@@ -53,6 +53,7 @@ fn to_value(message: &Message) -> Value {
             kind::PROOF,
             vec![(key::A, bytes(envelope)), (key::B, bytes(body))],
         ),
+        Message::Done => (kind::DONE, vec![]),
         Message::Challenge { nonce } => (kind::CHALLENGE, vec![(key::A, bytes(nonce))]),
         Message::Auth {
             nonce,

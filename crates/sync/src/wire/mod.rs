@@ -96,6 +96,9 @@ pub enum Message {
         envelope: Vec<u8>,
         body: Vec<u8>,
     },
+    /// Nothing more to ask, and all we have was offered. A one-shot sync
+    /// ends when both sides have said it.
+    Done,
     /// Prove you are a member of this private journal (SPEC §14.7).
     Challenge {
         nonce: [u8; NONCE_LEN],
@@ -132,6 +135,7 @@ pub(crate) mod kind {
     pub const PROOF: u64 = 15;
     pub const CHALLENGE: u64 = 16;
     pub const AUTH: u64 = 17;
+    pub const DONE: u64 = 18;
 }
 
 /// Map keys inside a message. Key 0 is always the kind.
