@@ -221,7 +221,15 @@ name = "journal-fuzz"
 version = "0.0.0"
 dependencies = [
  "journal-core",
+ "journal-sync",
  "libfuzzer-sys",
+]
+
+[[package]]
+name = "journal-sync"
+version = "0.1.0"
+dependencies = [
+ "journal-core",
 ]
 
 [[package]]

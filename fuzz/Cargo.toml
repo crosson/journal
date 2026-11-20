@@ -10,6 +10,7 @@ cargo-fuzz = true
 
 [dependencies]
 journal-core = { path = "../crates/core" }
+journal-sync = { path = "../crates/sync" }
 libfuzzer-sys = "0.4.13"
 
 # Kept out of the main workspace: fuzzing needs nightly Rust.
@@ -18,6 +19,13 @@ libfuzzer-sys = "0.4.13"
 [[bin]]
 name = "decode"
 path = "fuzz_targets/decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wire"
+path = "fuzz_targets/wire.rs"
 test = false
 doc = false
 bench = false

@@ -6,7 +6,7 @@ pub mod derive;
 pub mod display;
 pub mod envelope;
 pub mod error;
-mod fields;
+pub mod fields;
 pub mod id;
 pub mod identity;
 pub mod journal;

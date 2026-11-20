@@ -275,6 +275,9 @@ dependencies = [
 [[package]]
 name = "journal-sync"
 version = "0.1.0"
+dependencies = [
+ "journal-core",
+]
 
 [[package]]
 name = "libc"

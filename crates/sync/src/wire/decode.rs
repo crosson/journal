@@ -1,0 +1,142 @@
+//! Reading a message a peer sent. Every check runs before we trust it.
+
+use journal_core::EntryError;
+use journal_core::cbor::{Value, decode_prefix};
+use journal_core::fields::{check_known_keys, field, get_bytes, get_id, get_id_list, get_u64};
+
+use super::caps::check_caps;
+use super::{MAX_FRAME_BYTES, Message, NODE_ID_LEN, Part, WireError, key, kind};
+
+/// The length from a frame's first 4 bytes. Check it before reading more.
+pub fn frame_len(prefix: [u8; 4]) -> Result<usize, WireError> {
+    let len = u32::from_be_bytes(prefix) as usize;
+    if len == 0 || len > MAX_FRAME_BYTES {
+        return Err(WireError::TooBig);
+    }
+    Ok(len)
+}
+
+/// Read one message: the bytes after the length prefix.
+pub fn decode_message(bytes: &[u8]) -> Result<Message, WireError> {
+    if bytes.len() > MAX_FRAME_BYTES {
+        return Err(WireError::TooBig);
+    }
+    let (map, used) = decode_prefix(bytes)?;
+    if used != bytes.len() {
+        return Err(WireError::Cbor(journal_core::CborError::TrailingBytes));
+    }
+    let message = read(&map)?;
+    check_caps(&message)?;
+    Ok(message)
+}
+
+fn read(map: &Value) -> Result<Message, WireError> {
+    if !matches!(map, Value::Map(_)) {
+        return Err(WireError::Field(EntryError::NotAMap));
+    }
+    let kind = get_u64(map, key::KIND)?;
+    let fields: &[u64] = match kind {
+        kind::BYE | kind::SUBSCRIBED | kind::NO_JOURNAL | kind::UNSUBSCRIBE => &[],
+        kind::WANT | kind::LOG | kind::PROOF => &[key::A, key::B],
+        kind::HELLO..=kind::PROOF => &[key::A],
+        other => return Err(WireError::UnknownKind(other)),
+    };
+    let mut known = vec![key::KIND];
+    known.extend_from_slice(fields);
+    check_known_keys(map, &known)?;
+    let message = match kind {
+        kind::HELLO => Message::Hello {
+            versions: uint_list(map, key::A)?,
+        },
+        kind::BYE => Message::Bye,
+        kind::SUBSCRIBE => Message::Subscribe {
+            journal: get_id(map, key::A)?,
+        },
+        kind::SUBSCRIBED => Message::Subscribed,
+        kind::NO_JOURNAL => Message::NoJournal,
+        kind::UNSUBSCRIBE => Message::Unsubscribe,
+        kind::RECONCILE => Message::Reconcile {
+            data: get_bytes(map, key::A)?.to_vec(),
+        },
+        kind::WANT => Message::Want {
+            part: part(map, key::A)?,
+            ids: get_id_list(map, key::B)?,
+        },
+        kind::ENTRIES => Message::Entries {
+            envelopes: bytes_list(map, key::A)?,
+        },
+        kind::BODIES => Message::Bodies {
+            bodies: bytes_list(map, key::A)?,
+        },
+        kind::GONE => Message::Gone {
+            ids: get_id_list(map, key::A)?,
+        },
+        kind::WANT_LOG => Message::WantLog {
+            identities: get_id_list(map, key::A)?,
+        },
+        kind::LOG => Message::Log {
+            identity: get_id(map, key::A)?,
+            entries: bytes_list(map, key::B)?,
+        },
+        kind::ANNOUNCE => Message::Announce {
+            ids: get_id_list(map, key::A)?,
+        },
+        kind::PEERS => Message::Peers {
+            nodes: node_list(map, key::A)?,
+        },
+        kind::PROOF => Message::Proof {
+            envelope: get_bytes(map, key::A)?.to_vec(),
+            body: get_bytes(map, key::B)?.to_vec(),
+        },
+        other => return Err(WireError::UnknownKind(other)),
+    };
+    Ok(message)
+}
+
+fn part(map: &Value, key: u64) -> Result<Part, WireError> {
+    match get_u64(map, key)? {
+        0 => Ok(Part::Envelope),
+        1 => Ok(Part::Body),
+        _ => Err(WireError::Field(EntryError::WrongType(key))),
+    }
+}
+
+fn array(map: &Value, key: u64) -> Result<&[Value], WireError> {
+    match field(map, key)? {
+        Value::Array(items) => Ok(items),
+        _ => Err(WireError::Field(EntryError::WrongType(key))),
+    }
+}
+
+fn uint_list(map: &Value, key: u64) -> Result<Vec<u64>, WireError> {
+    let mut list = Vec::new();
+    for item in array(map, key)? {
+        let Value::Uint(n) = item else {
+            return Err(WireError::Field(EntryError::WrongType(key)));
+        };
+        list.push(*n);
+    }
+    Ok(list)
+}
+
+fn bytes_list(map: &Value, key: u64) -> Result<Vec<Vec<u8>>, WireError> {
+    let mut list = Vec::new();
+    for item in array(map, key)? {
+        let Value::Bytes(bytes) = item else {
+            return Err(WireError::Field(EntryError::WrongType(key)));
+        };
+        list.push(bytes.clone());
+    }
+    Ok(list)
+}
+
+fn node_list(map: &Value, key: u64) -> Result<Vec<[u8; NODE_ID_LEN]>, WireError> {
+    let mut list = Vec::new();
+    for bytes in bytes_list(map, key)? {
+        let node: [u8; NODE_ID_LEN] = bytes
+            .try_into()
+            .map_err(|_| WireError::Field(EntryError::WrongType(key)))?;
+        list.push(node);
+    }
+    Ok(list)
+}
