@@ -5,11 +5,8 @@ use std::sync::Arc;
 
 use crate::error::JournalError;
 use crate::id::Id;
-use crate::journal::bodies::{
-    Bodies, BodyFault, bad_body_proofs, body_verdict, record_failures, uncovered_failures,
-};
-use crate::journal::chain::{check_chain, find_forks, forked_entries};
-use crate::journal::cuts::find_cuts;
+use crate::journal::bodies::{Bodies, BodyFault, body_verdict};
+use crate::journal::chain::check_chain;
 use crate::journal::device::{Identities, SignerVerdict, check_signer};
 use crate::journal::entry_rules::check_entry;
 use crate::journal::facts::{JournalFacts, read_journal_facts};
@@ -17,6 +14,7 @@ use crate::journal::member_rules::{admit_info, revoked_people};
 use crate::journal::past::Past;
 use crate::journal::quorum::quorum_digest;
 use crate::journal::settings::Settings;
+use crate::journal::settle::{Inputs, settle};
 use crate::journal::shared_settings::{SharedSettings, changes_settings};
 use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
@@ -36,47 +34,20 @@ pub fn build_journal(
     let by_id: BTreeMap<Id, &SignedEnvelope> = list.iter().map(|e| (e.id, *e)).collect();
     check_genesis(journal, &list, bodies, identities)?;
 
-    // Judge envelopes, then drop what fails late: bodies that fail and aren't
-    // covered, entries a revocation cuts, and forks among placed entries.
-    // Judge again, since dropping one entry can change another. These sets
-    // only grow, so this always stops.
-    let mut failed: BTreeMap<Id, BodyFault> = BTreeMap::new();
-    let mut voided: BTreeSet<Id> = BTreeSet::new();
-    let mut forked: BTreeSet<Id> = BTreeSet::new();
-    loop {
-        let skip: BTreeSet<Id> = failed.keys().copied().collect();
-        let mut state = judge_envelopes(journal, &list, &skip, &voided, identities)?;
-        let new_failures = uncovered_failures(&state, &by_id, bodies);
-        let new_cuts: BTreeSet<Id> = find_cuts(&state, &by_id, identities)
-            .difference(&voided)
-            .copied()
-            .collect();
-        let forks = find_forks(journal, &fork_candidates(&state, &list, &forked));
-        let new_forked: BTreeSet<Id> = forked_entries(journal, &forks)
-            .difference(&forked)
-            .copied()
-            .collect();
-        if new_failures.is_empty() && new_cuts.is_empty() && new_forked.is_empty() {
-            record_failures(&mut state, &failed);
-            let facts = readable_facts(&list);
-            state.bad_bodies = bad_body_proofs(&state, &by_id, &facts, bodies);
-            state.forks = forks;
-            return Ok(state);
-        }
-        failed.extend(new_failures);
-        voided.extend(new_cuts);
-        voided.extend(new_forked.iter().copied());
-        forked.extend(new_forked);
-        // A void entry needs no body (SPEC §9.4), so its body can't fail it.
-        failed.retain(|id, _| !voided.contains(id));
-    }
+    settle(&Inputs {
+        journal,
+        list: &list,
+        by_id: &by_id,
+        bodies,
+        identities,
+    })
 }
 
 /// Entries that count toward a fork: placed ones, plus any already in a
 /// fork. Entries rejected for their envelope never count (SPEC §9.2). Bodies
 /// don't matter: the first round judges envelopes alone, so a clash is found
 /// before any body failure is set aside.
-fn fork_candidates<'a>(
+pub(crate) fn fork_candidates<'a>(
     state: &JournalState,
     list: &[&'a SignedEnvelope],
     forked: &BTreeSet<Id>,
@@ -116,14 +87,14 @@ fn check_genesis(
     }
 }
 
-fn readable_facts(list: &[&SignedEnvelope]) -> BTreeMap<Id, JournalFacts> {
+pub(crate) fn readable_facts(list: &[&SignedEnvelope]) -> BTreeMap<Id, JournalFacts> {
     list.iter()
         .filter_map(|e| read_journal_facts(&e.envelope).ok().map(|f| (e.id, f)))
         .collect()
 }
 
 /// Judge every envelope except those in `skip`, as if each body were fine.
-fn judge_envelopes(
+pub(crate) fn judge_envelopes(
     journal: &Id,
     list: &[&SignedEnvelope],
     skip: &BTreeSet<Id>,

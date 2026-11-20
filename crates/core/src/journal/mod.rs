@@ -26,6 +26,7 @@ mod reason;
 mod role_facts;
 mod roles;
 mod settings;
+mod settle;
 mod shared_settings;
 mod state;
 mod view;

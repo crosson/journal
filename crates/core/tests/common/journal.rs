@@ -171,6 +171,7 @@ pub fn knobs() -> Knobs {
 }
 
 /// Builds a journal like honest clients would, keeping each signer's chain.
+#[derive(Clone)]
 pub struct Journal {
     pub entries: Vec<SignedEnvelope>,
     pub bodies: Bodies,

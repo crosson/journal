@@ -8,27 +8,48 @@ use crate::journal::device::{Identities, signer_permission};
 use crate::journal::entry_rules::check_entry;
 use crate::journal::facts::JournalFacts;
 use crate::journal::role_facts::Role;
+use crate::journal::settle::Bans;
 use crate::journal::state::JournalState;
 use crate::signed::SignedEnvelope;
 
-/// Everything the accepted revocations and identity cuts void. Genesis is
-/// never voided.
+/// What the accepted revocations and identity cuts void, and why.
+#[derive(Debug, Default)]
+pub struct FoundCuts {
+    /// Each revocation's cuts, so a cut can be dropped if its revocation
+    /// isn't in the final result (SPEC §9.4).
+    pub by_revocation: BTreeMap<Id, BTreeSet<Id>>,
+    /// Cuts from identity logs (device revokes and retires).
+    pub by_identity: BTreeSet<Id>,
+}
+
+/// Find every cut, skipping banned ones. Genesis is never voided.
 pub fn find_cuts(
     state: &JournalState,
     entries: &BTreeMap<Id, &SignedEnvelope>,
     identities: &Identities,
-) -> BTreeSet<Id> {
+    bans: &Bans,
+) -> FoundCuts {
+    let mut found = FoundCuts::default();
     let mut voided = BTreeSet::new();
     for revocation in revocation_order(state) {
         // A revocation voided by one ahead of it never takes effect.
-        if !voided.contains(&revocation) {
-            let cut = voided_by(state, entries, identities, &revocation);
-            voided.extend(cut);
+        if voided.contains(&revocation) || bans.revocations.contains(&revocation) {
+            continue;
+        }
+        let cut: BTreeSet<Id> = voided_by(state, entries, identities, &revocation)
+            .into_iter()
+            .filter(|id| *id != state.id && !bans.cuts.contains(&(revocation, *id)))
+            .collect();
+        if !cut.is_empty() {
+            voided.extend(cut.iter().copied());
+            found.by_revocation.insert(revocation, cut);
         }
     }
-    voided.extend(identity_cuts(state, entries, identities));
-    voided.remove(&state.id);
-    voided
+    found.by_identity = identity_cuts(state, entries, identities)
+        .into_iter()
+        .filter(|id| *id != state.id)
+        .collect();
+    found
 }
 
 fn is_revocation(facts: &JournalFacts) -> bool {
