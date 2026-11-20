@@ -108,11 +108,11 @@ fn entries_survive_a_restart() {
     let journal = busy_forum();
     let mut store = start(&journal, &dir);
     give_all(&mut store, &journal);
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
     drop(store);
 
     let store = reopen(&journal, &dir);
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
     let mut placed: Vec<Id> = store.placed().iter().map(|e| e.id).collect();
     let mut all: Vec<Id> = journal.entries.iter().map(|e| e.id).collect();
     placed.sort();
@@ -139,7 +139,7 @@ fn any_arrival_order_gives_the_same_state() {
                 store.add_body(&body, &journal.identities).unwrap();
             }
         }
-        assert_eq!(store.state(), &want, "seed {seed}");
+        common::same::assert_same_meaning(store.state(), &want, &format!("seed {seed}"));
         assert!(store.waiting().is_empty(), "seed {seed}");
     }
 }
@@ -164,7 +164,7 @@ fn a_restart_part_way_changes_nothing() {
             store.add_body(&body, &journal.identities).unwrap();
         }
     }
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
 }
 
 #[test]
@@ -304,6 +304,10 @@ fn a_full_pending_file_drops_new_waiting_entries() {
         store.state().accepted.contains_key(&second),
         "sync brings it again"
     );
+    assert!(
+        store.placed().iter().any(|e| e.id == second),
+        "and it is saved"
+    );
 }
 
 #[test]
@@ -332,7 +336,7 @@ fn entries_waiting_for_bodies_never_fill_pending() {
             .add_body(&body_of(&journal, *post).unwrap(), &journal.identities)
             .unwrap();
     }
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
 }
 
 #[test]
@@ -357,11 +361,11 @@ fn a_bad_body_is_kept_as_proof() {
         store.body(&hash).unwrap().is_some(),
         "the body is the proof"
     );
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
 
     drop(store);
     let store = reopen(&journal, &dir);
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
     assert_eq!(store.state().bad_bodies.len(), 1);
 }
 
@@ -399,7 +403,7 @@ fn a_fork_keeps_both_entries_as_links() {
     let mut store = start(&journal, &dir);
     give_all(&mut store, &journal);
 
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
     for id in [one, other] {
         assert!(store.state().links.contains_key(&id));
         assert!(store.placed().iter().any(|e| e.id == id));

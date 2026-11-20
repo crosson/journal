@@ -1,54 +1,78 @@
 //! Which bodies a journal keeps, and dropping deleted or pruned ones
 //! (SPEC §9.5, §9.6, §13.7).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use journal_core::journal::{Bodies, Removal, removal};
+use journal_core::registry::{CONTENT_DELETE, MEMBER_LEAVE, MEMBER_REVOKE, MOD_PRUNE};
 use journal_core::{Id, SignedEnvelope};
 
 use super::JournalStore;
 use crate::body_store::BodyStore;
 use crate::error::StoreError;
 
+/// Entry types that can remove bodies (SPEC §9.5, §9.6).
+const REMOVERS: [&str; 4] = [CONTENT_DELETE, MOD_PRUNE, MEMBER_REVOKE, MEMBER_LEAVE];
+
 impl JournalStore {
-    /// Why each entry naming a body was removed (None if it wasn't), by hash.
-    fn removals_by_body(&self) -> BTreeMap<Id, Vec<(&SignedEnvelope, Option<Removal>)>> {
-        let all = self.state.everything();
-        let mut by_hash: BTreeMap<Id, Vec<_>> = BTreeMap::new();
-        for entry in self.placed.iter().chain(&self.waiting) {
-            if let Some(hash) = entry.envelope.body_hash {
-                let why = removal(&self.state, &entry.id, &all);
-                by_hash.entry(hash).or_default().push((entry, why));
-            }
-        }
-        by_hash
+    /// The entries naming this body, each with why it was removed (None if
+    /// it wasn't).
+    fn removals_of(&self, hash: &Id) -> Vec<(Id, Option<Removal>)> {
+        let state = self.checker.state();
+        let all = state.everything();
+        self.checker
+            .named_by(hash)
+            .iter()
+            .map(|id| (*id, removal(state, id, &all)))
+            .collect()
     }
 
     /// Is some entry we keep still in need of this body?
     pub(super) fn body_wanted(&self, hash: &Id) -> bool {
-        self.removals_by_body()
-            .get(hash)
-            .is_some_and(|list| list.iter().any(|(_, why)| why.is_none()))
+        self.removals_of(hash).iter().any(|(_, why)| why.is_none())
+    }
+
+    /// How many accepted entries could remove bodies. When it grows, every
+    /// body is looked at again.
+    fn removers_count(&self) -> usize {
+        let by_type = &self.checker.state().by_type;
+        REMOVERS
+            .iter()
+            .map(|name| by_type.get(name).map_or(0, |ids| ids.len()))
+            .sum()
     }
 
     /// Drop each body whose entries were all deleted or pruned (SPEC §9.6).
-    /// Our own pruned bodies move to `kept/`. Returns true if any went.
-    pub(super) fn drop_removed_bodies(&mut self) -> Result<bool, StoreError> {
+    /// Our own pruned bodies move to `kept/`. Looks at every body, or only
+    /// those of `new` entries if nothing new could remove bodies. Returns
+    /// true if any went.
+    pub(super) fn drop_removed_bodies(&mut self, new: Option<&[Id]>) -> Result<bool, StoreError> {
+        let removers = self.removers_count();
+        let hashes: BTreeSet<Id> = match new {
+            Some(new) if removers == self.removers_seen => new
+                .iter()
+                .flat_map(|id| self.checker.entry(id))
+                .filter_map(|e| e.envelope.body_hash)
+                .collect(),
+            _ => self.checker.body_hashes().copied().collect(),
+        };
+        self.removers_seen = removers;
         let mut gone = Vec::new();
-        for (hash, list) in self.removals_by_body() {
-            if list.iter().any(|(_, why)| why.is_none()) {
+        for hash in hashes {
+            let list = self.removals_of(&hash);
+            if list.is_empty() || list.iter().any(|(_, why)| why.is_none()) {
                 continue;
             }
-            let is_ours = |entry: &SignedEnvelope| {
-                entry
-                    .envelope
-                    .author
+            let is_ours = |id: &Id| {
+                self.checker
+                    .entry(id)
+                    .and_then(|e| e.envelope.author)
                     .is_some_and(|a| self.owners.contains(&a))
             };
-            let ours = list.iter().any(|(entry, _)| is_ours(entry));
+            let ours = list.iter().any(|(id, _)| is_ours(id));
             let ours_pruned = list
                 .iter()
-                .any(|(entry, why)| *why == Some(Removal::Pruned) && is_ours(entry));
+                .any(|(id, why)| *why == Some(Removal::Pruned) && is_ours(id));
             // `removal` already says Deleted when the author deleted it too.
             gone.push((hash, ours, ours_pruned));
         }

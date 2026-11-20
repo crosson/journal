@@ -84,7 +84,7 @@ fn a_delete_drops_the_body() {
         !has_kept(&store, hash),
         "the author chose to delete: no copy"
     );
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
 }
 
 #[test]
@@ -198,5 +198,5 @@ fn removal_survives_a_restart() {
     drop(store_with_all(&journal, &dir, &[]));
     let store = reopen_as(&journal, &dir, &[]);
     assert!(!has_body(&store, hash_of(&journal, post)));
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
 }

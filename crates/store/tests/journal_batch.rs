@@ -7,9 +7,10 @@ mod common;
 
 use std::collections::BTreeSet;
 
+use common::forum::*;
 use common::identity::shuffled;
 use common::journal::*;
-use journal_core::journal::PostRights;
+use journal_core::journal::{Bodies, PostRights, build_journal};
 use journal_core::{Id, SignedEnvelope};
 use journal_store::{BodyVerdict, Caps, JournalStore, StoreError, Verdict};
 
@@ -77,7 +78,7 @@ fn a_whole_journal_in_one_batch_matches_a_full_build() {
         let batch = store
             .add_batch(&rest, &bodies, &journal.identities)
             .unwrap();
-        assert_eq!(store.state(), &journal.build(), "seed {seed}");
+        common::same::assert_same_meaning(store.state(), &journal.build(), &format!("seed {seed}"));
         assert!(batch.entries.iter().all(|v| *v == Verdict::Accepted));
         assert!(batch.bodies.iter().all(|v| *v == BodyVerdict::Kept));
         assert!(store.waiting().is_empty());
@@ -171,7 +172,7 @@ fn entries_placed_in_the_same_batch_never_count_as_orphans() {
         .add_batch(&rest, &bodies, &journal.identities)
         .unwrap();
     assert!(!batch.entries.contains(&Verdict::PendingFull));
-    assert_eq!(store.state(), &journal.build());
+    common::same::assert_same_meaning(store.state(), &journal.build(), "store");
 }
 
 #[test]
@@ -200,4 +201,79 @@ fn a_new_entry_twice_in_one_batch_is_judged_once() {
         .unwrap();
     assert_eq!(batch.entries, vec![Verdict::Accepted, Verdict::Known]);
     assert_eq!(store.placed().len(), 2, "genesis and the topic, once");
+}
+
+/// What the store keeps on disk: its entries and the bodies it holds.
+fn on_disk(journal: &Journal, store: &JournalStore) -> (Vec<SignedEnvelope>, Bodies) {
+    let kept: Vec<SignedEnvelope> = store
+        .placed()
+        .iter()
+        .chain(store.waiting())
+        .cloned()
+        .collect();
+    let mut bodies = Bodies::new();
+    for hash in journal.bodies.keys() {
+        if let Some(bytes) = store.body(hash).unwrap() {
+            bodies.insert(*hash, bytes);
+        }
+    }
+    (kept, bodies)
+}
+
+/// The store judges only what is new. After every batch it must mean the
+/// same as a full check of what it keeps, and the same again when reopened.
+#[test]
+fn store_matches_a_full_check_after_every_batch() {
+    let seeds = if cfg!(debug_assertions) { 0..3 } else { 0..40 };
+    for seed in seeds {
+        let journal = busy_forum(seed, 80);
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = start(&journal, &dir);
+        let mut dice = Dice(seed ^ 0xb0d1e5);
+        let mut rest: Vec<SignedEnvelope> = journal.entries[1..].to_vec();
+        for i in (1..rest.len()).rev() {
+            rest.swap(i, dice.roll(i + 1));
+        }
+        let mut held: Vec<Vec<u8>> = bodies_of(&journal, &rest);
+        let mut step = 0;
+        while !rest.is_empty() {
+            step += 1;
+            let take = (1 + dice.roll(6)).min(rest.len());
+            let batch: Vec<SignedEnvelope> = rest.drain(..take).collect();
+            let mut bodies = Vec::new();
+            for _ in 0..dice.roll(4) {
+                if !held.is_empty() {
+                    bodies.push(held.swap_remove(dice.roll(held.len())));
+                }
+            }
+            let result = store
+                .add_batch(&batch, &bodies, &journal.identities)
+                .unwrap();
+            // Bodies nobody wanted yet come again later, as sync would.
+            for (bytes, verdict) in bodies.into_iter().zip(result.bodies) {
+                if verdict == BodyVerdict::Unwanted {
+                    held.push(bytes);
+                }
+            }
+            let (kept, have) = on_disk(&journal, &store);
+            let full = build_journal(&journal.id(), &kept, &have, &journal.identities).unwrap();
+            common::same::assert_same_meaning(
+                store.state(),
+                &full,
+                &format!("seed {seed} step {step}"),
+            );
+        }
+        let (kept, have) = on_disk(&journal, &store);
+        let full = build_journal(&journal.id(), &kept, &have, &journal.identities).unwrap();
+        drop(store);
+        let folder = dir.path().join("journal");
+        let again = JournalStore::open(
+            &folder,
+            &journal.id(),
+            &journal.identities,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        common::same::assert_same_meaning(again.state(), &full, &format!("seed {seed} reopened"));
+    }
 }

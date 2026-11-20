@@ -1,12 +1,13 @@
 //! One journal's folder: placed, pending, and refused entries, plus bodies
-//! (SPEC §13.7). Every change judges all entries again with `build_journal`.
+//! (SPEC §13.7). A `JournalChecker` judges what is new; it checks
+//! everything again only when it must.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use journal_core::journal::{
-    Bodies, Identities, JournalState, JournalView, build_journal, view_journal,
+    Bodies, Identities, JournalChecker, JournalState, JournalView, view_journal,
 };
 use journal_core::{Id, JournalError, SignedEnvelope};
 
@@ -36,7 +37,9 @@ pub struct JournalStore {
     waiting: Vec<SignedEnvelope>,
     refused: Vec<SignedEnvelope>,
     bodies: Bodies,
-    state: JournalState,
+    checker: JournalChecker,
+    /// How many body-removing entries the last full body sweep saw.
+    removers_seen: usize,
     index: Index,
 }
 
@@ -60,7 +63,7 @@ impl JournalStore {
     ) -> Result<JournalStore, StoreError> {
         let mut bodies = Bodies::new();
         bodies.insert(Id::hash_of(genesis_body), genesis_body.to_vec());
-        let state = build_journal(
+        let checker = JournalChecker::new(
             &genesis.id,
             std::slice::from_ref(genesis),
             &bodies,
@@ -89,7 +92,8 @@ impl JournalStore {
             waiting: Vec::new(),
             refused: Vec::new(),
             bodies,
-            state,
+            checker,
+            removers_seen: 0,
             index,
         };
         store.refresh_index()?;
@@ -115,7 +119,8 @@ impl JournalStore {
             .cloned()
             .collect();
         let bodies = load_bodies(&body_store, &all)?;
-        let state = build_journal(id, &all, &bodies, identities).map_err(StoreError::Journal)?;
+        let checker =
+            JournalChecker::new(id, &all, &bodies, identities).map_err(StoreError::Journal)?;
         let mut store = JournalStore {
             id: *id,
             caps: Caps::default(),
@@ -129,11 +134,13 @@ impl JournalStore {
             waiting: pending.entries,
             refused: refused.entries,
             bodies,
-            state,
+            checker,
+            removers_seen: 0,
             index: Index::create(&dir.join(INDEX_FILE))?,
         };
-        // Identity logs may have changed while we were closed.
-        store.judge(identities)?;
+        if store.drop_removed_bodies(None)? {
+            store.check_all(identities)?;
+        }
         store.settle()?;
         store.refresh_index()?;
         Ok(store)
@@ -149,12 +156,12 @@ impl JournalStore {
     }
 
     pub fn state(&self) -> &JournalState {
-        &self.state
+        self.checker.state()
     }
 
     /// The journal as it looks now, words included (even hidden ones).
     pub fn view(&self) -> JournalView {
-        view_journal(&self.state, &self.placed, &self.bodies)
+        view_journal(self.checker.state(), &self.placed, &self.bodies)
     }
 
     pub fn index(&self) -> &Index {
@@ -220,23 +227,39 @@ impl JournalStore {
             return Err(StoreError::WrongJournal);
         }
         let mut new = Vec::new();
+        let mut seen = BTreeSet::new();
         for entry in entries {
-            if !self.knows(&entry.id) {
+            if !self.knows(&entry.id) && seen.insert(entry.id) {
                 self.waiting.push(entry.clone());
                 new.push(entry.id);
             }
         }
         let mut body_verdicts = Vec::new();
+        let mut new_bodies = Vec::new();
         for bytes in bodies {
-            body_verdicts.push(self.take_body(bytes)?);
+            let (verdict, hash) = self.take_body(bytes, entries)?;
+            if verdict == BodyVerdict::Kept {
+                new_bodies.push(hash);
+            }
+            body_verdicts.push(verdict);
         }
-        if new.is_empty() && !body_verdicts.contains(&BodyVerdict::Kept) {
+        if new.is_empty() && new_bodies.is_empty() {
             return Ok(Batch {
                 entries: vec![Verdict::Known; entries.len()],
                 bodies: body_verdicts,
             });
         }
-        self.judge(identities)?;
+        let fresh: Vec<SignedEnvelope> = entries
+            .iter()
+            .filter(|e| new.contains(&e.id))
+            .cloned()
+            .collect();
+        self.checker
+            .add(&fresh, &new_bodies, &self.bodies, identities)
+            .map_err(StoreError::Journal)?;
+        if self.drop_removed_bodies(Some(&new))? {
+            self.check_all(identities)?;
+        }
         let dropped = self.drop_extra_orphans(&new);
         let entry_verdicts = self.verdicts_for(entries, &new, &dropped);
         for entry in &self.waiting {
@@ -252,18 +275,24 @@ impl JournalStore {
         })
     }
 
-    /// Save a body if an entry we keep needs it. The journal is judged later.
-    fn take_body(&mut self, bytes: &[u8]) -> Result<BodyVerdict, StoreError> {
+    /// Save a body if an entry we keep, or one in this batch, needs it.
+    /// The journal is judged later.
+    fn take_body(
+        &mut self,
+        bytes: &[u8],
+        batch: &[SignedEnvelope],
+    ) -> Result<(BodyVerdict, Id), StoreError> {
         let hash = Id::hash_of(bytes);
         if self.bodies.contains_key(&hash) {
-            return Ok(BodyVerdict::Known);
+            return Ok((BodyVerdict::Known, hash));
         }
-        if !self.body_wanted(&hash) {
-            return Ok(BodyVerdict::Unwanted);
+        let in_batch = batch.iter().any(|e| e.envelope.body_hash == Some(hash));
+        if !in_batch && !self.body_wanted(&hash) {
+            return Ok((BodyVerdict::Unwanted, hash));
         }
         self.body_store.put(bytes)?;
         self.bodies.insert(hash, bytes.to_vec());
-        Ok(BodyVerdict::Kept)
+        Ok((BodyVerdict::Kept, hash))
     }
 
     /// One verdict per entry given. A repeat within the batch is Known.
@@ -290,7 +319,10 @@ impl JournalStore {
 
     /// Judge again after identity logs change.
     pub fn recheck(&mut self, identities: &Identities) -> Result<(), StoreError> {
-        self.judge(identities)?;
+        self.check_all(identities)?;
+        if self.drop_removed_bodies(None)? {
+            self.check_all(identities)?;
+        }
         self.settle()?;
         self.refresh_index()
     }
@@ -303,18 +335,15 @@ impl JournalStore {
 
     /// Does an entry we keep name this body? A rejected entry may copy an
     /// honest entry's body hash; its rejection must not drop that body.
-    fn body_in_use(&self, hash: &Id) -> bool {
-        self.placed
-            .iter()
-            .chain(&self.waiting)
-            .any(|e| e.envelope.body_hash == Some(*hash))
+    fn body_in_use(&self, hash: &Id, leaving: &Id) -> bool {
+        self.checker.named_by(hash).iter().any(|id| id != leaving)
     }
 
     /// Waiting for a parent or an identity log. Entries waiting only for a
     /// body passed every check, so only members can make them; they don't
     /// count toward the cap (SPEC §13.7).
     fn is_orphan(&self, id: &Id) -> bool {
-        self.state.missing_bodies.binary_search(id).is_err()
+        self.state().missing_bodies.binary_search(id).is_err()
     }
 
     /// If too many entries now wait for a parent or identity log, drop the
@@ -339,40 +368,32 @@ impl JournalStore {
             }
         }
         self.waiting.retain(|e| !dropped.contains(&e.id));
-        self.state.not_placed.retain(|id| !dropped.contains(id));
+        self.checker.forget(&dropped);
         dropped
     }
 
     fn knows(&self, id: &Id) -> bool {
-        self.placed.iter().chain(&self.waiting).any(|e| e.id == *id)
+        self.checker.knows(id)
     }
 
-    /// Judge every entry, then drop bodies that were deleted or pruned. If
-    /// any went, judge once more so the state matches what is on disk.
-    fn judge(&mut self, identities: &Identities) -> Result<(), StoreError> {
-        self.build(identities)?;
-        if self.drop_removed_bodies()? {
-            self.build(identities)?;
-        }
-        Ok(())
-    }
-
-    fn build(&mut self, identities: &Identities) -> Result<(), StoreError> {
-        let all: Vec<SignedEnvelope> = self.placed.iter().chain(&self.waiting).cloned().collect();
-        self.state =
-            build_journal(&self.id, &all, &self.bodies, identities).map_err(StoreError::Journal)?;
-        Ok(())
+    /// Check everything again, e.g. after identity logs change or bodies
+    /// were dropped, so the state matches what is on disk.
+    fn check_all(&mut self, identities: &Identities) -> Result<(), StoreError> {
+        self.checker
+            .check_all(&self.bodies, identities)
+            .map_err(StoreError::Journal)
     }
 
     fn verdict_of(&self, id: &Id) -> Verdict {
-        if self.state.accepted.contains_key(id) {
+        let state = self.checker.state();
+        if state.accepted.contains_key(id) {
             return Verdict::Accepted;
         }
-        if self.state.links.contains_key(id) {
+        if state.links.contains_key(id) {
             return Verdict::Void;
         }
-        if let Some((_, error)) = self.state.rejected.iter().find(|(r, _)| r == id) {
-            return Verdict::Refused(*error);
+        if let Ok(at) = state.rejected.binary_search_by_key(id, |(r, _)| *r) {
+            return Verdict::Refused(state.rejected[at].1);
         }
         Verdict::Waiting
     }
@@ -381,6 +402,7 @@ impl JournalStore {
     fn settle(&mut self) -> Result<(), StoreError> {
         let mut still_waiting = Vec::new();
         let mut moved = false;
+        let mut refused = BTreeSet::new();
         for entry in std::mem::take(&mut self.waiting) {
             match self.verdict_of(&entry.id) {
                 // A bad body is kept as proof: it can still be part of a fork.
@@ -390,6 +412,7 @@ impl JournalStore {
                     moved = true;
                 }
                 Verdict::Refused(_) => {
+                    refused.insert(entry.id);
                     self.refuse(entry)?;
                     moved = true;
                 }
@@ -397,6 +420,7 @@ impl JournalStore {
             }
         }
         self.waiting = still_waiting;
+        self.checker.forget(&refused);
         if moved {
             self.pending_file.rewrite(&self.waiting)?;
         }
@@ -406,7 +430,7 @@ impl JournalStore {
     /// Log a rejected entry, keeping only the newest, and drop its body.
     fn refuse(&mut self, entry: SignedEnvelope) -> Result<(), StoreError> {
         if let Some(hash) = entry.envelope.body_hash
-            && !self.body_in_use(&hash)
+            && !self.body_in_use(&hash, &entry.id)
         {
             self.body_store.remove(&hash)?;
             self.bodies.remove(&hash);

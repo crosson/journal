@@ -70,6 +70,52 @@ impl JournalChecker {
         &self.state
     }
 
+    /// Do we hold this entry (placed, waiting, or rejected but not forgotten)?
+    pub fn knows(&self, id: &Id) -> bool {
+        self.entries.contains_key(id)
+    }
+
+    /// An entry we hold.
+    pub fn entry(&self, id: &Id) -> Option<&SignedEnvelope> {
+        self.entries.get(id)
+    }
+
+    /// Every body hash some entry we hold names.
+    pub fn body_hashes(&self) -> impl Iterator<Item = &Id> {
+        self.by_body.keys()
+    }
+
+    /// The entries we hold that name this body.
+    pub fn named_by(&self, hash: &Id) -> &[Id] {
+        self.by_body.get(hash).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Drop entries the store threw away: rejected ones, or orphans when
+    /// the pending file is full. Placed entries are never forgotten, since
+    /// others build on them; nothing placed builds on these.
+    pub fn forget(&mut self, ids: &BTreeSet<Id>) {
+        let placed = |state: &JournalState, id: &Id| {
+            state.accepted.contains_key(id) || state.links.contains_key(id)
+        };
+        let gone: BTreeSet<Id> = ids
+            .iter()
+            .filter(|id| !placed(&self.state, id) && !self.failed.contains_key(id))
+            .copied()
+            .collect();
+        for id in &gone {
+            if let Some(hash) = self.entries.remove(id).and_then(|e| e.envelope.body_hash)
+                && let Some(list) = self.by_body.get_mut(&hash)
+            {
+                list.retain(|other| other != id);
+                if list.is_empty() {
+                    self.by_body.remove(&hash);
+                }
+            }
+        }
+        self.state.rejected.retain(|(id, _)| !gone.contains(id));
+        self.state.not_placed.retain(|id| !gone.contains(id));
+    }
+
     /// How many times everything was checked, counting the first.
     pub fn full_checks(&self) -> u64 {
         self.full_checks

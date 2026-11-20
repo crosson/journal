@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod forum;
 pub mod identity;
 pub mod journal;
 pub mod same;
