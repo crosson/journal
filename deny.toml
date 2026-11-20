@@ -3,6 +3,11 @@ all-features = true
 
 [advisories]
 version = 2
+ignore = [
+    # No known bug, just no maintainer. iroh's network watcher needs it and
+    # there is no version without it. Look again when iroh updates.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; only via iroh's netwatch" },
+]
 
 [licenses]
 version = 2
@@ -16,6 +21,9 @@ allow = [
     "CC0-1.0",
     "Unlicense",
     "Unicode-3.0",
+    "Zlib",
+    # Mozilla's list of trusted root certificates (data, not code).
+    "CDLA-Permissive-2.0",
 ]
 
 [bans]
