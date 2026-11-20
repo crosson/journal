@@ -1,6 +1,7 @@
 //! Sessions over real connections: iroh QUIC, ALPN `jrnl/1`, one stream per
 //! journal (SPEC §14.1). Each message is a frame from `wire`.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -8,10 +9,11 @@ use std::time::Duration;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::protocol::{AcceptError, ProtocolHandler};
 use iroh::{Endpoint, EndpointAddr};
+use journal_core::Id;
 use tokio::time::timeout;
 
 use crate::session::{Local, Nodes, Session, SessionError};
-use crate::wire::{Message, WireError, decode_message, encode_frame, frame_len};
+use crate::wire::{Message, VERSIONS, WireError, decode_message, encode_frame, frame_len};
 
 /// The protocol name both ends must agree on (SPEC §14.1).
 pub const ALPN: &[u8] = b"jrnl/1";
@@ -91,12 +93,39 @@ pub async fn sync_with(
 #[derive(Clone)]
 pub struct SyncProtocol {
     endpoint: Endpoint,
-    local: Shared,
+    journals: Journals,
 }
 
 impl SyncProtocol {
-    pub fn new(endpoint: Endpoint, local: Shared) -> SyncProtocol {
-        SyncProtocol { endpoint, local }
+    pub fn new(endpoint: Endpoint, journals: Journals) -> SyncProtocol {
+        SyncProtocol { endpoint, journals }
+    }
+}
+
+/// The journals a node serves, by ID. Cheap to clone; all clones share.
+#[derive(Clone, Default)]
+pub struct Journals(Arc<Mutex<BTreeMap<Id, Shared>>>);
+
+impl Journals {
+    pub fn new() -> Journals {
+        Journals::default()
+    }
+
+    /// Serve just this one journal.
+    pub fn one(local: Shared) -> Result<Journals, NetError> {
+        let journals = Journals::new();
+        journals.add(local)?;
+        Ok(journals)
+    }
+
+    pub fn add(&self, local: Shared) -> Result<(), NetError> {
+        let id = lock(&local)?.store.id();
+        lock(&self.0)?.insert(id, local);
+        Ok(())
+    }
+
+    pub fn get(&self, journal: &Id) -> Option<Shared> {
+        self.0.lock().ok()?.get(journal).cloned()
     }
 }
 
@@ -110,17 +139,53 @@ impl ProtocolHandler for SyncProtocol {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
         let nodes = nodes_of(&self.endpoint, &connection);
         while let Ok((send, recv)) = connection.accept_bi().await {
-            tokio::spawn(answer(nodes, self.local.clone(), send, recv));
+            tokio::spawn(answer(nodes, self.journals.clone(), send, recv));
         }
         Ok(())
     }
 }
 
-/// One answering session on one stream.
-async fn answer(nodes: Nodes, local: Shared, mut send: SendStream, mut recv: RecvStream) {
-    let mut session = Session::answer(nodes);
-    let _ = pump(&mut session, &local, &mut send, &mut recv).await;
+/// One answering session on one stream. Its first two messages say which
+/// journal it is for.
+async fn answer(nodes: Nodes, journals: Journals, mut send: SendStream, mut recv: RecvStream) {
+    let _ = answer_stream(nodes, &journals, &mut send, &mut recv).await;
     let _ = send.finish();
+}
+
+async fn answer_stream(
+    nodes: Nodes,
+    journals: &Journals,
+    send: &mut SendStream,
+    recv: &mut RecvStream,
+) -> Result<Ending, NetError> {
+    let (Some(hello), Some(subscribe)) = (read(recv).await?, read(recv).await?) else {
+        return Ok(Ending::Closed);
+    };
+    let Message::Subscribe { journal } = &subscribe else {
+        return Ok(Ending::Closed);
+    };
+    let Some(local) = journals.get(journal) else {
+        let hello_back = Message::Hello {
+            versions: VERSIONS.to_vec(),
+        };
+        write(send, &[hello_back, Message::NoJournal]).await?;
+        return Ok(Ending::Closed);
+    };
+    let mut session = Session::answer(nodes);
+    let replies = {
+        let mut held = lock(&local)?;
+        let mut replies = session
+            .handle(hello, &mut held)
+            .map_err(NetError::Session)?;
+        replies.extend(
+            session
+                .handle(subscribe, &mut held)
+                .map_err(NetError::Session)?,
+        );
+        replies
+    };
+    write(send, &replies).await?;
+    pump(&mut session, &local, send, recv).await
 }
 
 /// Read, handle, reply, until the session ends.
@@ -149,8 +214,8 @@ async fn pump(
     }
 }
 
-fn lock(local: &Shared) -> Result<std::sync::MutexGuard<'_, Local>, NetError> {
-    local.lock().map_err(|_| NetError::Poisoned)
+fn lock<T>(shared: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, NetError> {
+    shared.lock().map_err(|_| NetError::Poisoned)
 }
 
 /// Both node IDs, as the connection proved them.

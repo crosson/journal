@@ -23,7 +23,7 @@ use iroh_gossip::Gossip;
 use journal_core::journal::{Admission, PostRights, Visibility};
 use journal_core::{Id, SignedEnvelope};
 use journal_sync::live::{Limits, Live, LiveConfig, Peer};
-use journal_sync::net::{ALPN, Shared, SyncProtocol};
+use journal_sync::net::{ALPN, Journals, Shared, SyncProtocol};
 use journal_sync::session::Local;
 use peers::*;
 
@@ -46,7 +46,10 @@ impl Node {
         let local: Shared = Arc::new(Mutex::new(local));
         let gossip = Gossip::builder().spawn(endpoint.clone());
         let router = Router::builder(endpoint.clone())
-            .accept(ALPN, SyncProtocol::new(endpoint.clone(), local.clone()))
+            .accept(
+                ALPN,
+                SyncProtocol::new(endpoint.clone(), Journals::one(local.clone()).unwrap()),
+            )
             .accept(iroh_gossip::ALPN, gossip.clone())
             .spawn();
         Node {

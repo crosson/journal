@@ -18,7 +18,7 @@ use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr};
 use journal_core::journal::{Admission, PostRights, Visibility};
 use journal_core::{Id, SignedEnvelope};
-use journal_sync::net::{ALPN, Ending, Shared, SyncProtocol, sync_with};
+use journal_sync::net::{ALPN, Ending, Journals, Shared, SyncProtocol, sync_with};
 use journal_sync::session::Local;
 use peers::*;
 
@@ -35,7 +35,10 @@ async fn server(local: Local) -> (Endpoint, Shared, Router) {
     let endpoint = endpoint().await;
     let shared: Shared = Arc::new(Mutex::new(local));
     let router = Router::builder(endpoint.clone())
-        .accept(ALPN, SyncProtocol::new(endpoint.clone(), shared.clone()))
+        .accept(
+            ALPN,
+            SyncProtocol::new(endpoint.clone(), Journals::one(shared.clone()).unwrap()),
+        )
         .spawn();
     (endpoint, shared, router)
 }
@@ -184,6 +187,73 @@ async fn the_answerer_catches_up_before_the_opener_hangs_up() {
     let ending = sync_with(&client, addr(&server_end), &a).await.unwrap();
     assert_eq!(ending, Ending::Finished);
     assert_eq!(placed(&b), placed(&a));
+    client.close().await;
+    server_end.close().await;
+}
+
+/// One endpoint serves two journals; each stream gets the one it names.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_endpoint_serves_many_journals() {
+    let first = busy_forum(3, 20);
+    let second = mixed_forum(4, 20);
+    let dir = tempfile::tempdir().unwrap();
+    let full_first: Shared = Arc::new(Mutex::new(peer(
+        &first,
+        &first.entries[1..],
+        &EVERYONE,
+        &dir.path().join("f1"),
+    )));
+    let full_second: Shared = Arc::new(Mutex::new(peer(
+        &second,
+        &second.entries[1..],
+        &EVERYONE,
+        &dir.path().join("f2"),
+    )));
+    let journals = Journals::new();
+    journals.add(full_first.clone()).unwrap();
+    journals.add(full_second.clone()).unwrap();
+    let server_end = endpoint().await;
+    let _router = Router::builder(server_end.clone())
+        .accept(ALPN, SyncProtocol::new(server_end.clone(), journals))
+        .spawn();
+    let client = endpoint().await;
+
+    let a: Shared = Arc::new(Mutex::new(peer(
+        &first,
+        &[],
+        &EVERYONE,
+        &dir.path().join("a"),
+    )));
+    let b: Shared = Arc::new(Mutex::new(peer(
+        &second,
+        &[],
+        &EVERYONE,
+        &dir.path().join("b"),
+    )));
+    assert_eq!(
+        sync_with(&client, addr(&server_end), &a).await.unwrap(),
+        Ending::Finished
+    );
+    assert_eq!(
+        sync_with(&client, addr(&server_end), &b).await.unwrap(),
+        Ending::Finished
+    );
+    assert_eq!(placed(&a), placed(&full_first));
+    assert_eq!(placed(&b), placed(&full_second));
+
+    // A journal the server doesn't have: a different genesis.
+    let third = Journal::with_admins(&[ALICE.id()], knobs());
+    assert!(third.id() != first.id() && third.id() != second.id());
+    let c: Shared = Arc::new(Mutex::new(peer(
+        &third,
+        &[],
+        &EVERYONE,
+        &dir.path().join("c"),
+    )));
+    assert_eq!(
+        sync_with(&client, addr(&server_end), &c).await.unwrap(),
+        Ending::Closed
+    );
     client.close().await;
     server_end.close().await;
 }
