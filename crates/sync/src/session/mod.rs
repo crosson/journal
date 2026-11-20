@@ -8,8 +8,9 @@ use journal_core::Id;
 use journal_core::journal::Identities;
 use journal_store::{IdentityStore, JournalStore, StoreError};
 
+use crate::peers::KnownPeers;
 use crate::reconcile::{Initiator, ReconcileError, Responder, Step};
-use crate::wire::{MAX_IDS, Message, NODE_ID_LEN, VERSIONS};
+use crate::wire::{MAX_IDS, MAX_PEERS, Message, NODE_ID_LEN, VERSIONS};
 
 mod fetch;
 mod login;
@@ -36,6 +37,8 @@ pub struct Local {
     pub identities: Identities,
     /// Who we are, for private journals. None: we can't log in to any.
     pub me: Option<Me>,
+    /// Peers we know for this journal.
+    pub peers: KnownPeers,
 }
 
 /// Things no honest peer does. Any of them ends the session (SPEC §14.9).
@@ -278,8 +281,9 @@ impl Session {
                 self.fetch.queue_envelopes(&ids);
                 self.fetch.next_wants(local)
             }
-            // Peer exchange and proofs come in later pieces.
-            Message::Peers { .. } | Message::Proof { .. } => Ok(Vec::new()),
+            Message::Peers { nodes } => Ok(self.heard_peers(&nodes, local)),
+            // Proofs come in a later piece.
+            Message::Proof { .. } => Ok(Vec::new()),
             Message::Done => self.heard_done(),
             Message::Hello { .. } => Err(Misbehavior::OutOfOrder.into()),
         }
@@ -303,7 +307,7 @@ impl Session {
         }
     }
 
-    fn subscribe(&mut self, journal: Id, local: &Local) -> Result<Vec<Message>, SessionError> {
+    fn subscribe(&mut self, journal: Id, local: &mut Local) -> Result<Vec<Message>, SessionError> {
         let asked_before = !matches!(self.login, Login::NotYet);
         if self.subscribed || asked_before || !matches!(self.side, Side::Answerer { .. }) {
             return Err(Misbehavior::OutOfOrder.into());
@@ -315,20 +319,44 @@ impl Session {
         if local.store.is_private() {
             return self.challenge(local);
         }
-        Ok(vec![self.accept(local)?])
+        self.accept(local)
     }
 
-    /// Let the peer in: start answering its reconciliation.
-    fn accept(&mut self, local: &Local) -> Result<Message, SessionError> {
+    /// Let the peer in: start answering its reconciliation, and share peers.
+    fn accept(&mut self, local: &mut Local) -> Result<Vec<Message>, SessionError> {
         let Side::Answerer { responder } = &mut self.side else {
             return Err(Misbehavior::OutOfOrder.into());
         };
         *responder = Some(Responder::new(&local.store.sync_items())?);
         self.subscribed = true;
-        Ok(Message::Subscribed)
+        Ok(vec![Message::Subscribed, self.share_peers(local)])
     }
 
-    fn subscribed(&mut self, local: &Local) -> Result<Vec<Message>, SessionError> {
+    /// Now that we sync with them, remember them, and tell them who else
+    /// we know for this journal (SPEC §14.2). Never their own ID, or ours.
+    fn share_peers(&self, local: &mut Local) -> Message {
+        local.peers.add(self.nodes.theirs, None);
+        let nodes = local
+            .peers
+            .ids()
+            .into_iter()
+            .filter(|id| *id != self.nodes.theirs && *id != self.nodes.ours)
+            .take(MAX_PEERS)
+            .collect();
+        Message::Peers { nodes }
+    }
+
+    /// Peers they told us about, within our limits.
+    fn heard_peers(&self, nodes: &[[u8; NODE_ID_LEN]], local: &mut Local) -> Vec<Message> {
+        for id in nodes {
+            if *id != self.nodes.ours {
+                local.peers.add(*id, None);
+            }
+        }
+        Vec::new()
+    }
+
+    fn subscribed(&mut self, local: &mut Local) -> Result<Vec<Message>, SessionError> {
         let Side::Opener { initiator } = &mut self.side else {
             return Err(Misbehavior::OutOfOrder.into());
         };
@@ -340,7 +368,10 @@ impl Session {
         self.subscribed = true;
         let (started, first) = Initiator::start(&local.store.sync_items())?;
         *initiator = Some(started);
-        Ok(vec![Message::Reconcile { data: first }])
+        Ok(vec![
+            Message::Reconcile { data: first },
+            self.share_peers(local),
+        ])
     }
 
     fn reconcile(&mut self, data: &[u8], local: &mut Local) -> Result<Vec<Message>, SessionError> {

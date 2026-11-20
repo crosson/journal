@@ -9,12 +9,14 @@ use journal_core::journal::{InviteProof, JournalFacts};
 use journal_core::registry::journal_words_key;
 use journal_core::{Id, Seed, SignedEnvelope, invite_key};
 use journal_store::{IdentityStore, JournalStore, Verdict};
+use journal_sync::peers::KnownPeers;
 
 use crate::error::CliError;
 use crate::export::{Export, read_export};
 use crate::hex::{digest_hex, from_hex, id_from_hex, id_to_hex, to_hex};
 use crate::home::Home;
 use crate::journals::{OpenJournal, folder_for, my_ids};
+use crate::known_peers;
 use crate::me;
 use crate::sign::random_32;
 use crate::write::write_entry;
@@ -27,8 +29,18 @@ pub struct Took {
     pub refused: usize,
 }
 
-/// Make an invite and return its link: `jrnl:<journal>?invite=<secret>`.
-pub fn invite(open: &mut OpenJournal, uses: u16) -> Result<String, CliError> {
+/// What a journal link says (SPEC §6.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub journal: Id,
+    pub secret: Option<[u8; 32]>,
+    /// Node IDs to sync with first.
+    pub peers: Vec<[u8; 32]>,
+}
+
+/// Make an invite and return its link:
+/// `jrnl:<journal>?peer=<our node>&invite=<secret>`.
+pub fn invite(open: &mut OpenJournal, uses: u16, node: &[u8; 32]) -> Result<String, CliError> {
     let secret = random_32()?;
     let facts = JournalFacts::InviteCreate {
         invite_pub: invite_key(&secret).public_key(),
@@ -36,34 +48,48 @@ pub fn invite(open: &mut OpenJournal, uses: u16) -> Result<String, CliError> {
     };
     write_entry(open, &facts, None)?;
     Ok(format!(
-        "jrnl:{}?invite={}",
+        "jrnl:{}?peer={}&invite={}",
         id_to_hex(&open.store.id()),
+        to_hex(node),
         to_hex(&secret)
     ))
 }
 
-/// Read a journal link. Peers (`peer=`) are for sync and ignored here.
-pub fn read_link(link: &str) -> Result<(Id, Option<[u8; 32]>), CliError> {
+/// Read a journal link. Parts we don't know are skipped, for links made
+/// by newer clients.
+pub fn read_link(link: &str) -> Result<Link, CliError> {
     let bad = || CliError::BadLink(link.to_string());
     let rest = link.strip_prefix("jrnl:").ok_or_else(bad)?;
     let (journal, query) = rest.split_once('?').unwrap_or((rest, ""));
     let journal = id_from_hex(journal).ok_or_else(bad)?;
     let mut secret = None;
+    let mut peers = Vec::new();
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         if let Some(value) = pair.strip_prefix("invite=") {
-            let bytes: [u8; 32] = from_hex(value)
-                .and_then(|b| b.try_into().ok())
-                .ok_or_else(bad)?;
-            secret = Some(bytes);
+            secret = Some(bytes_32(value).ok_or_else(bad)?);
+        } else if let Some(value) = pair.strip_prefix("peer=") {
+            peers.push(bytes_32(value).ok_or_else(bad)?);
         }
     }
-    Ok((journal, secret))
+    Ok(Link {
+        journal,
+        secret,
+        peers,
+    })
+}
+
+fn bytes_32(hex: &str) -> Option<[u8; 32]> {
+    from_hex(hex).and_then(|b| b.try_into().ok())
 }
 
 /// Join with an invite link, reading the journal from an export folder.
 /// You get a fresh identity, which signs its own admit (SPEC §6.6).
 pub fn join(home: &Home, seed: &Seed, link: &str, dir: &Path) -> Result<OpenJournal, CliError> {
-    let (journal, secret) = read_link(link)?;
+    let Link {
+        journal,
+        secret,
+        peers,
+    } = read_link(link)?;
     let secret = secret.ok_or(CliError::NoInviteInLink)?;
     let folder = folder_for(home, &journal);
     if folder.exists() {
@@ -79,6 +105,11 @@ pub fn join(home: &Home, seed: &Seed, link: &str, dir: &Path) -> Result<OpenJour
     let open = result?;
     fs::write(folder.join("me"), open.me.branch.to_string())?;
     fs::write(folder.join("name"), journal_name(&export))?;
+    let mut known = KnownPeers::new();
+    for peer in peers {
+        known.add(peer, None);
+    }
+    known_peers::save(home, &journal, &known)?;
     Ok(open)
 }
 

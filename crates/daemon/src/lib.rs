@@ -55,6 +55,11 @@ impl From<NetError> for NodeError {
     }
 }
 
+/// The node ID that goes with a node key.
+pub fn node_id(node_key: &[u8; 32]) -> Peer {
+    *SecretKey::from_bytes(node_key).public().as_bytes()
+}
+
 pub struct Node {
     endpoint: Endpoint,
     gossip: Gossip,

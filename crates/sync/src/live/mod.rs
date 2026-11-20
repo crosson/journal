@@ -75,7 +75,10 @@ impl Live {
         }
         let schedule = Arc::new(Mutex::new(schedule));
         let (journal, private) = {
-            let local = lock(&local)?;
+            let mut local = lock(&local)?;
+            for peer in peers {
+                local.peers.add(*peer, None);
+            }
             (local.store.id(), local.store.is_private())
         };
         let mut tasks = Vec::new();
@@ -183,8 +186,8 @@ async fn listen(mut receiver: GossipReceiver, local: Shared, schedule: Arc<Mutex
                 }
             }
             Event::NeighborUp(id) => {
-                if let Ok(mut schedule) = schedule.lock() {
-                    schedule.add_peer(*id.as_bytes());
+                if let Ok(mut local) = local.lock() {
+                    local.peers.add(*id.as_bytes(), None);
                 }
             }
             _ => {}
@@ -203,10 +206,16 @@ async fn run_syncs(
     let mut last_resync = Instant::now();
     loop {
         tick.tick().await;
+        // The journal's known peers decide who we sync with.
+        let peers = match local.lock() {
+            Ok(local) => local.peers.ids(),
+            Err(_) => return,
+        };
         let due = {
             let Ok(mut schedule) = schedule.lock() else {
                 return;
             };
+            schedule.set_peers(&peers);
             if last_resync.elapsed() >= config.resync_every {
                 schedule.resync_all();
                 last_resync = Instant::now();
@@ -229,6 +238,13 @@ async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedul
         result,
         Err(NetError::Wire(_) | NetError::Session(SessionError::Misbehaved(_)))
     );
+    if let Ok(mut local) = local.lock() {
+        if result.is_ok() {
+            local.peers.reached(&peer);
+        } else {
+            local.peers.missed(&peer);
+        }
+    }
     let Ok(mut schedule) = schedule.lock() else {
         return;
     };

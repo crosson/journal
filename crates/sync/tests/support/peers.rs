@@ -7,6 +7,7 @@ use std::path::Path;
 
 use journal_core::SignedEnvelope;
 use journal_store::{IdentityStore, JournalStore};
+use journal_sync::peers::KnownPeers;
 use journal_sync::session::{Local, Me, Nodes, Session, SessionError};
 use journal_sync::wire::{Message, decode_message, encode_frame};
 
@@ -42,6 +43,7 @@ pub fn peer(journal: &Journal, entries: &[SignedEnvelope], logs: &[Person], dir:
         identity_store,
         identities,
         me: None,
+        peers: KnownPeers::new(),
     }
 }
 

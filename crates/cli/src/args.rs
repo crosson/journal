@@ -256,7 +256,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             dir: PathBuf::from(dir),
         },
         ["serve"] => Command::Serve { lan, port },
-        [journal, "sync", peers @ ..] if !peers.is_empty() => Command::Sync {
+        [journal, "sync", peers @ ..] => Command::Sync {
             journal: journal.to_string(),
             peers: peers.iter().map(|p| p.to_string()).collect(),
             lan,
@@ -360,8 +360,9 @@ inside a journal (JOURNAL is its name, or the start of its ID):
   JOURNAL star POST                 (JOURNAL unstar POST takes it back)
   JOURNAL invite [--uses N]         make an invite; prints a link to give someone
   JOURNAL export DIR                write the journal to a folder (say, a USB stick)
-  JOURNAL sync PEER... [--lan]      sync once with these peers (NODE_ID or
-                                    NODE_ID@IP:PORT, as serve prints them)
+  JOURNAL sync [PEER...] [--lan]    sync once with these peers (NODE_ID or
+                                    NODE_ID@IP:PORT, as serve prints them), or
+                                    with the ones it remembers
       Without --text, the words are read from what you pipe in.
 
 moderation (the journal decides who may; REASON is spam, off_topic, rules, other):

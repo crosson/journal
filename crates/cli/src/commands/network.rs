@@ -14,6 +14,7 @@ use crate::error::CliError;
 use crate::hex::{digest_hex, to_hex};
 use crate::home::Home;
 use crate::journals::{self, OpenJournal};
+use crate::known_peers;
 use crate::node_key::node_key;
 use crate::peer::{parse_peer, peer_text};
 
@@ -47,8 +48,9 @@ fn network(lan: bool, port: u16) -> Network {
     }
 }
 
-/// One journal, ready to share with sessions.
+/// One journal, with the peers we know for it, ready for sessions.
 fn shared(home: &Home, open: OpenJournal) -> Result<Shared, CliError> {
+    let peers = known_peers::load(home, &open.store.id())?;
     let local = Local {
         store: open.store,
         identity_store: IdentityStore::open(&home.identities_dir())?,
@@ -57,8 +59,30 @@ fn shared(home: &Home, open: OpenJournal) -> Result<Shared, CliError> {
             identity: open.me.id,
             device: open.me.device,
         }),
+        peers,
     };
     Ok(Arc::new(Mutex::new(local)))
+}
+
+/// The peers a journal knows, as the node dials them.
+fn known(local: &Shared) -> Vec<PeerAddr> {
+    local.lock().map_or(Vec::new(), |l| {
+        l.peers
+            .all()
+            .iter()
+            .map(|p| PeerAddr {
+                id: p.id,
+                addr: p.addr,
+            })
+            .collect()
+    })
+}
+
+fn save_peers(home: &Home, local: &Shared) -> Result<(), CliError> {
+    let local = local
+        .lock()
+        .map_err(|_| CliError::Network("a sync crashed".into()))?;
+    known_peers::save(home, &local.store.id(), &local.peers)
 }
 
 async fn serve(home: &Home, network: Network, out: &mut impl Write) -> Result<(), CliError> {
@@ -67,36 +91,49 @@ async fn serve(home: &Home, network: Network, out: &mut impl Write) -> Result<()
     for addr in node.addresses() {
         writeln!(out, "address {addr}")?;
     }
+    let mut serving = Vec::new();
     for info in journals::list(home)? {
-        let open = journals::open(home, &digest_hex(&info.id))?;
-        node.serve(shared(home, open)?, &[], LiveConfig::default())
+        let local = shared(home, journals::open(home, &digest_hex(&info.id))?)?;
+        let peers = known(&local);
+        node.serve(local.clone(), &peers, LiveConfig::default())
             .await?;
-        writeln!(out, "serving {}", info.name)?;
+        writeln!(out, "serving {} ({} known peers)", info.name, peers.len())?;
+        serving.push(local);
     }
     writeln!(out, "press Ctrl-C to stop")?;
     out.flush()?;
     tokio::signal::ctrl_c().await?;
     node.close().await;
+    for local in &serving {
+        save_peers(home, local)?;
+    }
     Ok(())
 }
 
 async fn sync(
     home: &Home,
     open: OpenJournal,
-    peers: &[PeerAddr],
+    typed: &[PeerAddr],
     network: Network,
     out: &mut impl Write,
 ) -> Result<(), CliError> {
+    let local = shared(home, open)?;
+    let peers = if typed.is_empty() {
+        known(&local)
+    } else {
+        typed.to_vec()
+    };
     if peers.is_empty() {
         return Err(CliError::Usage(
-            "name at least one PEER to sync with".to_string(),
+            "no peers known for this journal yet; name one: sync PEER".to_string(),
         ));
     }
-    let local = shared(home, open)?;
     let before = placed(&local);
     let node = Node::start(node_key(home)?, network).await?;
-    for peer in peers {
-        let said = match node.sync_once(&local, peer).await {
+    for peer in &peers {
+        let result = node.sync_once(&local, peer).await;
+        note(&local, peer, result.is_ok());
+        let said = match result {
             Ok(Ending::Finished) => "done".to_string(),
             Ok(Ending::Closed) => "they don't share this journal with us".to_string(),
             Err(error) => format!("failed: {error}"),
@@ -104,9 +141,22 @@ async fn sync(
         writeln!(out, "{}: {said}", peer_text(peer))?;
     }
     node.close().await;
+    save_peers(home, &local)?;
     let after = placed(&local);
     writeln!(out, "{} new entries", after.saturating_sub(before))?;
     Ok(())
+}
+
+/// Remember how it went with this peer: reached ones keep their address.
+fn note(local: &Shared, peer: &PeerAddr, reached: bool) {
+    if let Ok(mut local) = local.lock() {
+        if reached {
+            local.peers.add(peer.id, peer.addr);
+            local.peers.reached(&peer.id);
+        } else {
+            local.peers.missed(&peer.id);
+        }
+    }
 }
 
 fn placed(local: &Shared) -> usize {

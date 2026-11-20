@@ -16,7 +16,7 @@ use common::journal::*;
 use journal_core::journal::PostRights;
 use journal_core::{Id, SignedEnvelope};
 use journal_store::JournalStore;
-use journal_sync::session::Local;
+use journal_sync::session::{Local, Session};
 use journal_sync::wire::{Message, Part};
 use peers::*;
 
@@ -221,4 +221,70 @@ fn an_entry_we_refused_is_not_fetched_again() {
     })
     .unwrap();
     assert!(b.store.refused().iter().any(|e| e.id == reply));
+}
+
+#[test]
+fn peers_are_shared_but_never_your_own() {
+    let journal = busy_forum(6, 10);
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = peer(
+        &journal,
+        &journal.entries[1..],
+        &EVERYONE,
+        &dir.path().join("a"),
+    );
+    let mut b = peer(
+        &journal,
+        &journal.entries[1..],
+        &EVERYONE,
+        &dir.path().join("b"),
+    );
+    let (carol_node, dave_node) = ([0xc0; 32], [0xd0; 32]);
+    a.peers.add(carol_node, None);
+    a.peers.add(ANSWERER_NODE, None);
+    b.peers.add(dave_node, None);
+    b.peers.add(OPENER_NODE, None);
+    let mut sent = Vec::new();
+    run(&mut a, &mut b, |to, message| {
+        if let Message::Peers { nodes } = message {
+            sent.push((to, nodes.clone()));
+        }
+    })
+    .unwrap();
+    assert_eq!(sent.len(), 2, "one each way");
+    for (to, nodes) in &sent {
+        let receiver = if *to == To::Answerer {
+            ANSWERER_NODE
+        } else {
+            OPENER_NODE
+        };
+        assert!(!nodes.contains(&receiver), "never tell them their own node");
+    }
+    let a_knows = a.peers.ids();
+    let b_knows = b.peers.ids();
+    assert!(a_knows.contains(&dave_node) && a_knows.contains(&ANSWERER_NODE));
+    assert!(b_knows.contains(&carol_node) && b_knows.contains(&OPENER_NODE));
+    assert!(!a_knows.contains(&OPENER_NODE), "never our own node");
+    assert!(!b_knows.contains(&ANSWERER_NODE), "never our own node");
+}
+
+#[test]
+fn a_peers_message_naming_us_is_not_taken() {
+    let journal = busy_forum(6, 10);
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = peer(&journal, &journal.entries[1..], &EVERYONE, dir.path());
+    let mut session = Session::answer(nodes(ANSWERER_NODE, OPENER_NODE));
+    let messages = vec![
+        Message::Hello { versions: vec![1] },
+        Message::Subscribe {
+            journal: journal.id(),
+        },
+        Message::Peers {
+            nodes: vec![ANSWERER_NODE, [0xee; 32]],
+        },
+    ];
+    talk(&mut session, &mut b, messages).unwrap();
+    let knows = b.peers.ids();
+    assert!(knows.contains(&[0xee; 32]));
+    assert!(!knows.contains(&ANSWERER_NODE));
 }

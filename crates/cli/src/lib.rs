@@ -12,6 +12,7 @@ pub mod export;
 pub mod hex;
 pub mod home;
 pub mod journals;
+pub mod known_peers;
 pub mod me;
 pub mod moderation;
 pub mod node_key;

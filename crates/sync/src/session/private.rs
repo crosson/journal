@@ -87,7 +87,9 @@ impl Session {
         let Some(answer) = our_auth(local, &self.nodes, auth.nonce, &our_nonce)? else {
             return Ok(self.shut_out());
         };
-        Ok(vec![answer, self.accept(local)?])
+        let mut out = vec![answer];
+        out.extend(self.accept(local)?);
+        Ok(out)
     }
 
     /// Public journals are open to all. In a private one, the peer must

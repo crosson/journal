@@ -5,6 +5,7 @@ use std::sync::{Mutex, OnceLock};
 use journal_cli::home::Home;
 use journal_cli::journals;
 use journal_store::IdentityStore;
+use journal_sync::peers::KnownPeers;
 use journal_sync::session::{Local, Me, Nodes, Session};
 use journal_sync::wire::{Message, decode_message, frame_len};
 use libfuzzer_sys::fuzz_target;
@@ -31,6 +32,7 @@ fn local() -> &'static Mutex<Local> {
                 identity: open.me.id,
                 device: open.me.device,
             }),
+            peers: KnownPeers::new(),
         })
     })
 }

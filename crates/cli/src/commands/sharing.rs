@@ -6,13 +6,15 @@ use crate::args::Command;
 use crate::error::CliError;
 use crate::hex::digest_hex;
 use crate::home::Home;
+use crate::node_key::node_key;
 use crate::{export, journals, sharing};
 
 pub fn run_sharing(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     match command {
         Command::Invite { journal, uses } => {
             let mut open = journals::open(home, &journal)?;
-            let link = sharing::invite(&mut open, uses)?;
+            let node = journal_daemon::node_id(&node_key(home)?);
+            let link = sharing::invite(&mut open, uses, &node)?;
             writeln!(
                 out,
                 "Give this link to the person joining (it works {uses} time(s)):"

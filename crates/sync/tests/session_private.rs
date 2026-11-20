@@ -58,6 +58,7 @@ fn shares_data(message: &Message) -> bool {
             | Message::Announce { .. }
             | Message::Want { .. }
             | Message::Log { .. }
+            | Message::Peers { .. }
     )
 }
 

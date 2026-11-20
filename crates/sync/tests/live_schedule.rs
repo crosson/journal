@@ -119,3 +119,13 @@ fn a_resync_reaches_every_known_peer() {
     schedule.finished(CAROL, &BTreeSet::new(), false, t);
     assert!(schedule.due(t + Duration::from_secs(60)).is_empty());
 }
+
+#[test]
+fn a_forgotten_peer_is_no_longer_due() {
+    let mut schedule = Schedule::new(limits());
+    let t = Instant::now();
+    schedule.announced(BOB, &ids(1), t);
+    schedule.set_peers(&[CAROL]);
+    schedule.resync_all();
+    assert_eq!(schedule.due(t), vec![CAROL]);
+}

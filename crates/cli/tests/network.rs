@@ -26,10 +26,14 @@ fn second_word(printed: &str) -> String {
 
 /// Start `journal serve --lan` and read its node ID and an IPv4 address.
 fn serve(home: &Path) -> (Child, String) {
+    serve_on(home, "0")
+}
+
+fn serve_on(home: &Path, port: &str) -> (Child, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_journal"))
         .arg("--home")
         .arg(home)
-        .args(["serve", "--lan"])
+        .args(["serve", "--lan", "--port", port])
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -110,6 +114,21 @@ fn two_programs_sync_over_the_network() {
         "Bob reached Alice"
     );
     assert!(run(&alice, &["RC", "show", &post]).contains("hot off the press"));
+
+    // The invite link named Alice's node, and Bob remembers where she was.
+    let alice_node = peer.split('@').next().unwrap();
+    assert!(link.contains(&format!("peer={alice_node}")), "{link}");
+    let remembered = std::fs::read_to_string(peers_file(&bob)).unwrap();
+    assert!(remembered.contains(&peer), "{remembered}");
+
+    // So a plain sync finds her again, on the same port.
+    let port = peer.rsplit(':').next().unwrap();
+    run(&alice, &["RC", "post", "General", "Second news"]);
+    let (server, _) = serve_on(&alice, port);
+    let again = run(&bob, &["RC", "sync", "--lan"]);
+    stop(server);
+    assert!(again.contains(": done"), "{again}");
+    assert!(run(&bob, &["RC", "list"]).contains("Second news"));
 }
 
 #[test]
@@ -132,4 +151,16 @@ fn the_node_key_is_private_and_stays_the_same() {
             .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+}
+
+/// The one journal folder's peers file in a home.
+fn peers_file(home: &Path) -> std::path::PathBuf {
+    let journals = home.join("journals");
+    let folder = std::fs::read_dir(journals)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    folder.join("peers")
 }

@@ -61,6 +61,13 @@ impl Schedule {
         self.known.insert(peer);
     }
 
+    /// Use exactly these peers from now on; forgotten ones stop being due.
+    pub fn set_peers(&mut self, peers: &[Peer]) {
+        self.known = peers.iter().copied().collect();
+        let known = &self.known;
+        self.wants.retain(|peer, _| known.contains(peer));
+    }
+
     pub fn known(&self) -> &BTreeSet<Peer> {
         &self.known
     }
