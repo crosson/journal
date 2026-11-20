@@ -954,7 +954,10 @@ Every mode keeps all envelopes, so validity is never compromised.
 ### 14.7 Private journals
 - **Mutual challenge** at subscribe: each side signs the other's nonce (plus a nonce of its own and the journal ID) under the `jrnl challenge v1` label (§13.1) with its device key, and presents its cert chain; the other verifies current membership. (Mutual, so you don't leak *your* posts to a non-member either.) The label means a login signature can never be used as an entry signature.
 - **Bound to the connection.** The signed data includes both sides' iroh node IDs, which the QUIC connection already proves. Without them a non-member could relay: connect to Alice and to Bob at once, pass Alice's nonce to Bob, and hand Bob's signature back to Alice. With them, Bob's signature names the Bob–Mallory connection, so Alice refuses it on hers.
-- Revoked members are refused at the next session; open sessions are re-checked when a revocation syncs in.
+- **The cert chain is the whole identity log** (at most 1,000 entries). A device key means something only by walking the log: inception, any rotations, the device cert, and no later revoke or retire. The checker merges the log it is given with its own copy, so leaving out a revoke the checker already knows doesn't help. A log is small: a cert per device, the odd revoke or rotation, profile updates.
+- **Who may log in:** a current member, with a device the log certifies for this journal, not revoked, and not expired by the checker's own clock. Any action counts, `sync` included, so seeds log in (§14.8). The clock is fine here: a login is access, not validity (§11).
+- **Joining a private journal.** A new member's `member.admit` isn't on any peer yet, so to them the new member isn't a member. `AUTH` may carry the sender's own `member.admit`; the checker validates it like any synced entry first (its invite is already in the journal). An admit that fails is misbehavior. One that counts now but is undone later (say a concurrent invite revoke) is caught by the re-check below.
+- Revoked members are refused at the next session. Open sessions re-check membership after each batch of entries they take in, and end the session when the peer is no longer a member. Whatever was sent before that can't be recalled (§6.7).
 - Unauthenticated peers get `HELLO` and nothing else.
 
 ### 14.8 Seeds
@@ -976,7 +979,7 @@ zstd on streams (with output caps, §15.3); batched envelopes; parallel body fet
 ```
 HELLO        { versions }
 SUBSCRIBE    { journal }            → OK | CHALLENGE { nonce }
-AUTH         { sig, cert_chain }    (private journals, both directions)
+AUTH         { nonce, device, sig, identity, log[], admit? }  (private journals, both directions)
 RECONCILE    { negentropy msg }     (over envelope IDs)
 WANT         { ids, part: envelope | body }
 ENTRIES      { envelopes[] } / BODIES { bodies[] } / GONE { ids }
