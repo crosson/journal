@@ -29,3 +29,10 @@ path = "fuzz_targets/wire.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "reconcile"
+path = "fuzz_targets/reconcile.rs"
+test = false
+doc = false
+bench = false

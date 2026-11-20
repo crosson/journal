@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 journal-core = { version = "0.1.0", path = "../core" }
+negentropy = "0.5.3"
