@@ -723,7 +723,7 @@ Body {                   // stored alongside the envelope, not inside it
   | Label | Data | Used for |
   |---|---|---|
   | `jrnl entry v1` | entry ID | every entry, journal and identity log (§13.1) |
-  | `jrnl challenge v1` | journal ID ‖ challenger's nonce ‖ own nonce | private journal login (§14.7) |
+  | `jrnl challenge v1` | journal ID ‖ challenger's nonce ‖ own nonce ‖ challenger's node ID ‖ own node ID | private journal login (§14.7) |
   | `jrnl approval v1` | journal ID ‖ entry type ‖ hash of the action's `facts` with `approvals` left out | admin quorum approvals (§6.9) |
   | `jrnl invite v1` | journal ID ‖ joining identity ID | invite signatures in `member.admit` (§6.6) |
 
@@ -923,7 +923,7 @@ Seeds do **not** require an open port: iroh hole-punches and falls back to relay
 
 ### 14.3 Two-tier sync: envelopes, then bodies
 - **Envelopes sync completely, in causal order** — small (~420 B plus facts); they hold every fact validation needs (10k entries ≈ 4 MB).
-- **Bodies stream newest-first** — checking a body is a hash check plus the body rules (§8), so order doesn't matter. An entry's verdict waits for its body unless the entry is covered (§9.7).
+- **Bodies stream newest-first** — checking a body is a hash check plus the body rules (§8), so order doesn't matter. An entry's verdict waits for its body unless the entry is covered (§9.7). A post's title is in its body, so bodies are fetched in this order: non-content entries (journal, topics, members), then posts newest-first, then comments and edits newest-first. The post list fills in from the top before any comments load.
 - Entries whose parents, author identity log, or body haven't arrived wait in a **bounded pending buffer**.
 
 New-member experience:
@@ -935,7 +935,7 @@ New-member experience:
 ### 14.4 Reconciliation
 - **Catch-up: Negentropy** pairwise over envelope IDs (few round trips even for tens of thousands of entries). Negentropy orders by timestamp for range-splitting efficiency only — claimed timestamps still never affect validity.
 - **Live: gossip** — per-journal topic swarm (iroh gossip); new entries arrive in seconds. Missed gossip is harmless; the next reconciliation fills gaps.
-- **Identity logs** of all authors sync alongside each journal (tiny; requested by identity ID).
+- **Identity logs** of all authors sync alongside each journal (tiny; requested by identity ID with `WANT_LOG`). A peer sends at most 1,000 entries of one log, and each must belong to that log.
 
 ### 14.5 Replication modes (local setting)
 | Mode | Envelopes | Bodies | Use |
@@ -953,6 +953,7 @@ Every mode keeps all envelopes, so validity is never compromised.
 
 ### 14.7 Private journals
 - **Mutual challenge** at subscribe: each side signs the other's nonce (plus a nonce of its own and the journal ID) under the `jrnl challenge v1` label (§13.1) with its device key, and presents its cert chain; the other verifies current membership. (Mutual, so you don't leak *your* posts to a non-member either.) The label means a login signature can never be used as an entry signature.
+- **Bound to the connection.** The signed data includes both sides' iroh node IDs, which the QUIC connection already proves. Without them a non-member could relay: connect to Alice and to Bob at once, pass Alice's nonce to Bob, and hand Bob's signature back to Alice. With them, Bob's signature names the Bob–Mallory connection, so Alice refuses it on hers.
 - Revoked members are refused at the next session; open sessions are re-checked when a revocation syncs in.
 - Unauthenticated peers get `HELLO` and nothing else.
 
@@ -963,7 +964,7 @@ Every mode keeps all envelopes, so validity is never compromised.
 
 ### 14.9 Abuse & resilience
 - **Size check before download** (length-prefixed; >64 KB refused unread).
-- **Peer scoring:** bad signature / forged hash = misbehavior → disconnect + deprioritize. Merely *unknown* entries (newer protocol) are not penalized — stored and forwarded up to a quota (relay policy).
+- **Peer scoring:** bad signature / forged hash / oversize / undecodable = misbehavior → disconnect + deprioritize; no honest peer sends these. An entry that is well-formed and signed but breaks a journal rule is **not** misbehavior by itself: an honest peer may relay it because it holds an identity log or revocation we don't have yet (refusals aren't always final). Such rejections are counted per peer, and only many of them slow down or drop the peer. Merely *unknown* entries (newer protocol) are not penalized — stored and forwarded up to a quota (relay policy).
 - Per-peer / per-IP rate limits; join-request proof-of-work.
 - **Withholding defense:** sync from **≥3 peers** when possible; compare heads; fetch anything one peer advertises that others lack.
 - **Snapshot spot-checks:** full-history clients verify snapshots; others sample claims (membership, roles) against available history.
@@ -979,6 +980,7 @@ AUTH         { sig, cert_chain }    (private journals, both directions)
 RECONCILE    { negentropy msg }     (over envelope IDs)
 WANT         { ids, part: envelope | body }
 ENTRIES      { envelopes[] } / BODIES { bodies[] } / GONE { ids }
+WANT_LOG     { identity ids }       → LOG { identity, entries[] }  (§14.4)
 ANNOUNCE     { new entry IDs }      (live, via gossip)
 PEERS        { journal, node_ids }  (peer exchange)
 PROOF        { envelope, body }     (bad-body proof, §9.7; also reused-seq proofs)
