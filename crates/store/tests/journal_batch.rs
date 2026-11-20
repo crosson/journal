@@ -277,3 +277,54 @@ fn store_matches_a_full_check_after_every_batch() {
         common::same::assert_same_meaning(again.state(), &full, &format!("seed {seed} reopened"));
     }
 }
+
+/// Carol's comment is fine until a revoke of Dave arrives that never saw
+/// his post: the post becomes void, so the comment on it now fails. A
+/// refused entry must leave the journal file (SPEC §13.7).
+#[test]
+fn an_entry_that_becomes_refused_leaves_the_journal_file() {
+    let mut journal = Journal::without_probation();
+    let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    let invite = journal.add(ALICE, &new_invite(1, 2), &[topic]);
+    let carol = journal.add(
+        CAROL,
+        &admit_with(journal.id(), invite, 1, CAROL),
+        &[invite],
+    );
+    let before_post = journal.add(DAVE, &admit_with(journal.id(), invite, 1, DAVE), &[carol]);
+    let dave_post = journal.add(DAVE, &new_post(topic), &[before_post]);
+    let carol_reply = journal.add(CAROL, &comment(dave_post), &[dave_post]);
+    let revoke = journal.add(ALICE, &revoke_member(DAVE, false), &[before_post]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = start(&journal, &dir);
+    let first: Vec<SignedEnvelope> = journal.entries[1..]
+        .iter()
+        .filter(|e| e.id != revoke)
+        .cloned()
+        .collect();
+    store
+        .add_batch(&first, &bodies_of(&journal, &first), &journal.identities)
+        .unwrap();
+    assert!(store.placed().iter().any(|e| e.id == carol_reply));
+
+    let late = entries_of(&journal, &[revoke]);
+    store
+        .add_batch(&late, &bodies_of(&journal, &late), &journal.identities)
+        .unwrap();
+    let full = journal.build();
+    assert!(full.rejected.iter().any(|(id, _)| *id == carol_reply));
+    assert!(!store.placed().iter().any(|e| e.id == carol_reply));
+    assert!(store.refused().iter().any(|e| e.id == carol_reply));
+
+    let before = store.state().clone();
+    drop(store);
+    let again = JournalStore::open(
+        &dir.path().join("journal"),
+        &journal.id(),
+        &journal.identities,
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    assert!(!again.placed().iter().any(|e| e.id == carol_reply));
+    common::same::assert_same_meaning(again.state(), &before, "reopened");
+}
