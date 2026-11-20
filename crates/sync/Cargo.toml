@@ -11,4 +11,8 @@ workspace = true
 
 [dependencies]
 journal-core = { version = "0.1.0", path = "../core" }
+journal-store = { version = "0.1.0", path = "../store" }
 negentropy = "0.5.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"

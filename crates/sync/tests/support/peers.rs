@@ -1,0 +1,85 @@
+//! Two peers in memory, and a link between them that carries every
+//! message through real wire frames.
+
+use std::collections::{BTreeSet, VecDeque};
+use std::path::Path;
+
+use journal_core::SignedEnvelope;
+use journal_store::{IdentityStore, JournalStore};
+use journal_sync::session::{Local, Session, SessionError};
+use journal_sync::wire::{Message, decode_message, encode_frame};
+
+use crate::common::journal::*;
+
+pub const EVERYONE: [Person; 6] = [ALICE, BOB, CAROL, DAVE, ERIN, MALLORY];
+
+/// A peer holding these entries and their bodies, and these people's logs.
+pub fn peer(journal: &Journal, entries: &[SignedEnvelope], logs: &[Person], dir: &Path) -> Local {
+    let identity_store = IdentityStore::open(&dir.join("identities")).unwrap();
+    for person in logs {
+        identity_store.add_many(&person.log()).unwrap();
+    }
+    let identities = identity_store.load_all().unwrap();
+    let genesis = &journal.entries[0];
+    let genesis_body = &journal.bodies[&genesis.envelope.body_hash.unwrap()];
+    let mut store = JournalStore::create(
+        &dir.join("journal"),
+        genesis,
+        genesis_body,
+        &identities,
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    let bodies: Vec<Vec<u8>> = entries
+        .iter()
+        .filter_map(|e| e.envelope.body_hash)
+        .map(|hash| journal.bodies[&hash].clone())
+        .collect();
+    store.add_batch(entries, &bodies, &identities).unwrap();
+    Local {
+        store,
+        identity_store,
+        identities,
+    }
+}
+
+/// Send a message through a real frame, as a connection would.
+pub fn over_the_wire(message: &Message) -> Message {
+    let frame = encode_frame(message).unwrap();
+    decode_message(&frame[4..]).unwrap()
+}
+
+/// Which way a message goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum To {
+    Opener,
+    Answerer,
+}
+
+/// Run a session between an opener and an answerer until both go quiet.
+/// `watch` sees each message on its way, and may change it. Returns the
+/// first error and which side hit it.
+pub fn run(
+    opener: &mut Local,
+    answerer: &mut Local,
+    mut watch: impl FnMut(To, &mut Message),
+) -> Result<(), (To, SessionError)> {
+    let (mut open_side, first) = Session::open(opener.store.id());
+    let mut answer_side = Session::answer();
+    let mut queue: VecDeque<(To, Message)> = first.into_iter().map(|m| (To::Answerer, m)).collect();
+    let mut steps = 0;
+    while let Some((to, mut message)) = queue.pop_front() {
+        steps += 1;
+        assert!(steps < 1_000_000, "the session never ends");
+        watch(to, &mut message);
+        let message = over_the_wire(&message);
+        let (session, local, back) = match to {
+            To::Answerer => (&mut answer_side, &mut *answerer, To::Opener),
+            To::Opener => (&mut open_side, &mut *opener, To::Answerer),
+        };
+        let replies = session.handle(message, local).map_err(|e| (to, e))?;
+        queue.extend(replies.into_iter().map(|m| (back, m)));
+    }
+    assert!(open_side.is_idle() && answer_side.is_idle());
+    Ok(())
+}

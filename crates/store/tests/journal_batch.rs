@@ -318,6 +318,7 @@ fn entries_that_stop_being_placed_leave_the_journal_file() {
     assert!(full.rejected.iter().any(|(id, _)| *id == carol_reply));
     assert!(!store.placed().iter().any(|e| e.id == carol_reply));
     assert!(store.refused().iter().any(|e| e.id == carol_reply));
+    assert!(store.envelope(&carol_reply).is_none(), "never served");
     assert!(!store.placed().iter().any(|e| e.id == bob_post));
     assert!(store.waiting().iter().any(|e| e.id == bob_post));
 

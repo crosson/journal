@@ -7,7 +7,8 @@ use std::fs;
 use std::path::Path;
 
 use journal_core::journal::{
-    Bodies, Identities, JournalChecker, JournalState, JournalView, MemberView, Viewer, view_journal,
+    Bodies, Identities, JournalChecker, JournalState, JournalView, MemberView, Viewer, Visibility,
+    view_journal,
 };
 use journal_core::{Id, JournalError, SignedEnvelope};
 
@@ -174,6 +175,32 @@ impl JournalStore {
 
     pub fn index(&self) -> &Index {
         &self.index
+    }
+
+    /// A placed or waiting entry. Refused entries are forgotten by the
+    /// checker, so they are never shared.
+    pub fn envelope(&self, id: &Id) -> Option<&SignedEnvelope> {
+        self.checker.entry(id)
+    }
+
+    /// Every placed and waiting entry, with its claimed time, for sync.
+    pub fn sync_items(&self) -> Vec<(u64, Id)> {
+        self.placed
+            .iter()
+            .chain(&self.waiting)
+            .map(|e| (e.envelope.ts, e.id))
+            .collect()
+    }
+
+    /// Do we hold this body, ready to read?
+    pub fn has_body(&self, hash: &Id) -> bool {
+        self.bodies.contains_key(hash)
+    }
+
+    /// Private journals are shared only with members (SPEC §6.7). Only a
+    /// fork can change this, so the genesis says it.
+    pub fn is_private(&self) -> bool {
+        self.checker.state().genesis_knobs.visibility == Visibility::Private
     }
 
     /// Entries in the journal file, in file order.
@@ -384,7 +411,8 @@ impl JournalStore {
         dropped
     }
 
-    fn knows(&self, id: &Id) -> bool {
+    /// Do we hold this entry: placed, waiting, or just refused?
+    pub fn knows(&self, id: &Id) -> bool {
         self.checker.knows(id)
     }
 

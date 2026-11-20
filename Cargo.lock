@@ -277,7 +277,9 @@ name = "journal-sync"
 version = "0.1.0"
 dependencies = [
  "journal-core",
+ "journal-store",
  "negentropy",
+ "tempfile",
 ]
 
 [[package]]

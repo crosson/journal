@@ -11,6 +11,8 @@ cargo-fuzz = true
 [dependencies]
 journal-core = { path = "../crates/core" }
 journal-sync = { path = "../crates/sync" }
+journal-store = { path = "../crates/store" }
+journal-cli = { path = "../crates/cli" }
 libfuzzer-sys = "0.4.13"
 
 # Kept out of the main workspace: fuzzing needs nightly Rust.
@@ -33,6 +35,13 @@ bench = false
 [[bin]]
 name = "reconcile"
 path = "fuzz_targets/reconcile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session"
+path = "fuzz_targets/session.rs"
 test = false
 doc = false
 bench = false

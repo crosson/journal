@@ -218,3 +218,19 @@ fn we_never_send_what_a_peer_must_refuse() {
     };
     assert_eq!(encode_frame(&huge), Err(WireError::CantSend));
 }
+
+/// Seed inputs for the session fuzz target: a flags byte, then frames.
+/// cargo test -p journal-sync --test wire print_session_seeds -- --ignored --nocapture
+#[test]
+#[ignore]
+fn print_session_seeds() {
+    let hello = encode_frame(&Message::Hello { versions: vec![1] }).unwrap();
+    let subscribe = encode_frame(&Message::Subscribe { journal: id(1) }).unwrap();
+    let want = encode_frame(&Message::Want {
+        part: Part::Envelope,
+        ids: vec![id(2)],
+    })
+    .unwrap();
+    let seed = [vec![3u8], hello, subscribe, want].concat();
+    println!("{}", to_hex(&seed));
+}

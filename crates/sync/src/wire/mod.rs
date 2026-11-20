@@ -76,7 +76,7 @@ pub enum Message {
     WantLog {
         identities: Vec<Id>,
     },
-    /// Part of one identity log. A big log may take several.
+    /// One identity log, answering `WantLog`: one per identity asked.
     Log {
         identity: Id,
         entries: Vec<Vec<u8>>,
