@@ -279,10 +279,11 @@ fn store_matches_a_full_check_after_every_batch() {
 }
 
 /// Carol's comment is fine until a revoke of Dave arrives that never saw
-/// his post: the post becomes void, so the comment on it now fails. A
-/// refused entry must leave the journal file (SPEC §13.7).
+/// his post: the post becomes void, so the comment on it now fails, and
+/// Bob's post built on the comment now waits. Only placed entries stay in
+/// the journal file (SPEC §13.7).
 #[test]
-fn an_entry_that_becomes_refused_leaves_the_journal_file() {
+fn entries_that_stop_being_placed_leave_the_journal_file() {
     let mut journal = Journal::without_probation();
     let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
     let invite = journal.add(ALICE, &new_invite(1, 2), &[topic]);
@@ -294,6 +295,7 @@ fn an_entry_that_becomes_refused_leaves_the_journal_file() {
     let before_post = journal.add(DAVE, &admit_with(journal.id(), invite, 1, DAVE), &[carol]);
     let dave_post = journal.add(DAVE, &new_post(topic), &[before_post]);
     let carol_reply = journal.add(CAROL, &comment(dave_post), &[dave_post]);
+    let bob_post = journal.add(BOB, &new_post(topic), &[carol_reply]);
     let revoke = journal.add(ALICE, &revoke_member(DAVE, false), &[before_post]);
     let dir = tempfile::tempdir().unwrap();
     let mut store = start(&journal, &dir);
@@ -306,6 +308,7 @@ fn an_entry_that_becomes_refused_leaves_the_journal_file() {
         .add_batch(&first, &bodies_of(&journal, &first), &journal.identities)
         .unwrap();
     assert!(store.placed().iter().any(|e| e.id == carol_reply));
+    assert!(store.placed().iter().any(|e| e.id == bob_post));
 
     let late = entries_of(&journal, &[revoke]);
     store
@@ -315,6 +318,8 @@ fn an_entry_that_becomes_refused_leaves_the_journal_file() {
     assert!(full.rejected.iter().any(|(id, _)| *id == carol_reply));
     assert!(!store.placed().iter().any(|e| e.id == carol_reply));
     assert!(store.refused().iter().any(|e| e.id == carol_reply));
+    assert!(!store.placed().iter().any(|e| e.id == bob_post));
+    assert!(store.waiting().iter().any(|e| e.id == bob_post));
 
     let before = store.state().clone();
     drop(store);
@@ -326,5 +331,6 @@ fn an_entry_that_becomes_refused_leaves_the_journal_file() {
     )
     .unwrap();
     assert!(!again.placed().iter().any(|e| e.id == carol_reply));
+    assert!(again.waiting().iter().any(|e| e.id == bob_post));
     common::same::assert_same_meaning(again.state(), &before, "reopened");
 }

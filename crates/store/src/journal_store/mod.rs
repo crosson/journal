@@ -412,7 +412,7 @@ impl JournalStore {
 
     /// Move waiting entries that now have a verdict out of the pending file.
     fn settle(&mut self) -> Result<(), StoreError> {
-        self.drop_newly_refused()?;
+        self.move_unplaced_out()?;
         let mut still_waiting = Vec::new();
         let mut moved = false;
         let mut refused = BTreeSet::new();
@@ -440,32 +440,46 @@ impl JournalStore {
         Ok(())
     }
 
-    /// A full check can refuse an entry already in the journal file: say a
-    /// late revoke voids a post, so a comment on it now fails. The journal
-    /// file holds only placed entries (SPEC §13.7), so it moves out.
-    fn drop_newly_refused(&mut self) -> Result<(), StoreError> {
+    /// A full check can change the verdict of an entry already in the
+    /// journal file: say a late revoke voids a post, so a comment on it is
+    /// now refused, and anything built on that comment waits. The journal
+    /// file holds only placed entries (SPEC §13.7), so these move out:
+    /// refused ones to the refused log, waiting ones back to pending.
+    fn move_unplaced_out(&mut self) -> Result<(), StoreError> {
         let checks = self.checker.full_checks();
         if checks == self.full_checks_seen {
             return Ok(());
         }
         self.full_checks_seen = checks;
-        let is_out = |store: &Self, id: &Id| matches!(store.verdict_of(id), Verdict::Refused(e) if e != JournalError::BadBody);
+        let still_placed = |store: &Self, id: &Id| {
+            matches!(
+                store.verdict_of(id),
+                Verdict::Accepted | Verdict::Void | Verdict::Refused(JournalError::BadBody)
+            )
+        };
         let out: Vec<SignedEnvelope> = self
             .placed
             .iter()
-            .filter(|e| is_out(self, &e.id))
+            .filter(|e| !still_placed(self, &e.id))
             .cloned()
             .collect();
         if out.is_empty() {
             return Ok(());
         }
-        let gone: BTreeSet<Id> = out.iter().map(|e| e.id).collect();
-        self.placed.retain(|e| !gone.contains(&e.id));
+        let moving: BTreeSet<Id> = out.iter().map(|e| e.id).collect();
+        self.placed.retain(|e| !moving.contains(&e.id));
         self.journal_file.rewrite(&self.placed)?;
+        let mut refused = BTreeSet::new();
         for entry in out {
-            self.refuse(entry)?;
+            if self.verdict_of(&entry.id) == Verdict::Waiting {
+                self.pending_file.append(&entry)?;
+                self.waiting.push(entry);
+            } else {
+                refused.insert(entry.id);
+                self.refuse(entry)?;
+            }
         }
-        self.checker.forget(&gone);
+        self.checker.forget(&refused);
         Ok(())
     }
 
