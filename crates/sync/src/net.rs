@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
+use iroh::protocol::{AcceptError, ProtocolHandler};
 use iroh::{Endpoint, EndpointAddr};
 use tokio::time::timeout;
 
@@ -85,22 +86,33 @@ pub async fn sync_with(
     ending
 }
 
-/// Answer peers that connect, until the endpoint closes. Each stream they
-/// open is one session.
-pub async fn serve(endpoint: Endpoint, local: Shared) {
-    while let Some(incoming) = endpoint.accept().await {
-        let local = local.clone();
-        let endpoint = endpoint.clone();
-        tokio::spawn(async move {
-            let Ok(connection) = incoming.await else {
-                return;
-            };
-            while let Ok((send, recv)) = connection.accept_bi().await {
-                let nodes = nodes_of(&endpoint, &connection);
-                let local = local.clone();
-                tokio::spawn(answer(nodes, local, send, recv));
-            }
-        });
+/// Answers peers that connect with ALPN `jrnl/1`. Give it to an iroh
+/// `Router`. Each stream a peer opens is one session.
+#[derive(Clone)]
+pub struct SyncProtocol {
+    endpoint: Endpoint,
+    local: Shared,
+}
+
+impl SyncProtocol {
+    pub fn new(endpoint: Endpoint, local: Shared) -> SyncProtocol {
+        SyncProtocol { endpoint, local }
+    }
+}
+
+impl fmt::Debug for SyncProtocol {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SyncProtocol")
+    }
+}
+
+impl ProtocolHandler for SyncProtocol {
+    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+        let nodes = nodes_of(&self.endpoint, &connection);
+        while let Ok((send, recv)) = connection.accept_bi().await {
+            tokio::spawn(answer(nodes, self.local.clone(), send, recv));
+        }
+        Ok(())
     }
 }
 

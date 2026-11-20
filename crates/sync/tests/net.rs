@@ -14,10 +14,11 @@ use std::sync::{Arc, Mutex};
 use common::forum::*;
 use common::journal::*;
 use iroh::endpoint::presets;
+use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr};
 use journal_core::journal::{Admission, PostRights, Visibility};
 use journal_core::{Id, SignedEnvelope};
-use journal_sync::net::{ALPN, Ending, Shared, serve, sync_with};
+use journal_sync::net::{ALPN, Ending, Shared, SyncProtocol, sync_with};
 use journal_sync::session::Local;
 use peers::*;
 
@@ -29,12 +30,14 @@ async fn endpoint() -> Endpoint {
         .unwrap()
 }
 
-/// Start serving this peer; returns its endpoint, to connect to.
-async fn server(local: Local) -> (Endpoint, Shared) {
+/// Start serving this peer. Keep the router alive as long as it serves.
+async fn server(local: Local) -> (Endpoint, Shared, Router) {
     let endpoint = endpoint().await;
     let shared: Shared = Arc::new(Mutex::new(local));
-    tokio::spawn(serve(endpoint.clone(), shared.clone()));
-    (endpoint, shared)
+    let router = Router::builder(endpoint.clone())
+        .accept(ALPN, SyncProtocol::new(endpoint.clone(), shared.clone()))
+        .spawn();
+    (endpoint, shared, router)
 }
 
 fn addr(endpoint: &Endpoint) -> EndpointAddr {
@@ -55,7 +58,7 @@ async fn two_peers_sync_over_quic() {
     let dir = tempfile::tempdir().unwrap();
     let all = &journal.entries[1..];
     let half = all.len() / 2;
-    let (server_end, b) = server(peer(
+    let (server_end, b, _router) = server(peer(
         &journal,
         &all[half..],
         &EVERYONE,
@@ -95,7 +98,7 @@ async fn members_sync_a_private_journal_and_others_get_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let all = &journal.entries[1..];
     let bob = run_by(peer(&journal, all, &EVERYONE, &dir.path().join("b")), BOB);
-    let (server_end, _) = server(bob).await;
+    let (server_end, _, _router) = server(bob).await;
     let client = endpoint().await;
 
     let alice: Shared = Arc::new(Mutex::new(run_by(
@@ -122,7 +125,8 @@ async fn a_peer_sending_junk_is_dropped_and_others_still_sync() {
     let journal = busy_forum(2, 20);
     let dir = tempfile::tempdir().unwrap();
     let all = &journal.entries[1..];
-    let (server_end, _) = server(peer(&journal, all, &EVERYONE, &dir.path().join("b"))).await;
+    let (server_end, _, _router) =
+        server(peer(&journal, all, &EVERYONE, &dir.path().join("b"))).await;
     let client = endpoint().await;
 
     let connection = client.connect(addr(&server_end), ALPN).await.unwrap();
@@ -168,7 +172,8 @@ async fn the_answerer_catches_up_before_the_opener_hangs_up() {
     let journal = mixed_forum(8, 60);
     let dir = tempfile::tempdir().unwrap();
     let all = &journal.entries[1..];
-    let (server_end, b) = server(peer(&journal, &[], &EVERYONE, &dir.path().join("b"))).await;
+    let (server_end, b, _router) =
+        server(peer(&journal, &[], &EVERYONE, &dir.path().join("b"))).await;
     let a: Shared = Arc::new(Mutex::new(peer(
         &journal,
         all,
