@@ -1,5 +1,6 @@
 //! Identity logs on disk: one shared folder for every journal (SPEC §13.7).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -37,19 +38,41 @@ impl IdentityStore {
 
     /// Save one entry to its identity's log. Returns false if we had it already.
     pub fn add(&self, entry: &SignedEnvelope) -> Result<bool, StoreError> {
-        let identity = log_of(entry).ok_or(StoreError::NotAnIdentityEntry)?;
-        let path = self.path_for(&identity);
-        let mut file = if path.exists() {
+        Ok(self.add_many(std::slice::from_ref(entry))? == 1)
+    }
+
+    /// Save entries to their identities' logs, opening each log once.
+    /// Returns how many were new.
+    pub fn add_many(&self, entries: &[SignedEnvelope]) -> Result<usize, StoreError> {
+        let mut by_log: BTreeMap<Id, Vec<&SignedEnvelope>> = BTreeMap::new();
+        for entry in entries {
+            let identity = log_of(entry).ok_or(StoreError::NotAnIdentityEntry)?;
+            by_log.entry(identity).or_default().push(entry);
+        }
+        let mut added = 0;
+        for (identity, list) in by_log {
+            added += self.add_to_log(&identity, &list)?;
+        }
+        Ok(added)
+    }
+
+    fn add_to_log(&self, identity: &Id, list: &[&SignedEnvelope]) -> Result<usize, StoreError> {
+        let path = self.path_for(identity);
+        let (mut file, mut have) = if path.exists() {
             let opened = JournalFile::open(&path)?;
-            if opened.entries.iter().any(|e| e.id == entry.id) {
-                return Ok(false);
-            }
-            opened.file
+            let have: BTreeSet<Id> = opened.entries.iter().map(|e| e.id).collect();
+            (opened.file, have)
         } else {
-            JournalFile::create(&path)?
+            (JournalFile::create(&path)?, BTreeSet::new())
         };
-        file.append(entry)?;
-        Ok(true)
+        let mut added = 0;
+        for entry in list {
+            if have.insert(entry.id) {
+                file.append(entry)?;
+                added += 1;
+            }
+        }
+        Ok(added)
     }
 
     /// Every identity we hold a log for.

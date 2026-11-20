@@ -153,3 +153,17 @@ fn stray_files_in_the_folder_are_ignored() {
     }
     assert_eq!(store.identities().unwrap(), vec![alice[0].id]);
 }
+
+#[test]
+fn many_entries_go_to_their_own_logs_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(&dir);
+    let (alice, bob) = (log_for(1), log_for(2));
+    assert!(store.add(&alice[0]).unwrap());
+    let mut both: Vec<SignedEnvelope> = alice.iter().chain(&bob).cloned().collect();
+    both.push(bob[0].clone());
+    assert_eq!(store.add_many(&both).unwrap(), alice.len() - 1 + bob.len());
+    assert_eq!(store.entries(&alice[0].id).unwrap(), alice);
+    assert_eq!(store.entries(&bob[0].id).unwrap(), bob);
+    assert_eq!(store.add_many(&both).unwrap(), 0);
+}
