@@ -122,33 +122,36 @@ pub fn view_journal(
     entries: &[SignedEnvelope],
     bodies: &Bodies,
 ) -> JournalView {
-    let viewer = Viewer::new(state, entries, bodies);
-    JournalView {
-        topics: viewer
-            .topic_ids()
-            .iter()
-            .filter_map(|id| viewer.topic(id))
-            .collect(),
-        posts: viewer
-            .ids_of(|f| matches!(f, JournalFacts::PostCreate { .. }))
-            .iter()
-            .filter_map(|id| viewer.post(id))
-            .collect(),
-        comments: viewer
-            .ids_of(|f| matches!(f, JournalFacts::CommentCreate { .. }))
-            .iter()
-            .filter_map(|id| viewer.comment(id))
-            .collect(),
-        members: viewer
-            .member_ids()
-            .iter()
-            .filter_map(|id| viewer.member(id))
-            .collect(),
-        mod_log: viewer
-            .ids_of(people::is_mod_action)
-            .iter()
-            .filter_map(|id| viewer.mod_action(id))
-            .collect(),
+    Viewer::new(state, entries, bodies).view()
+}
+
+impl Viewer<'_> {
+    /// The whole view.
+    pub fn view(&self) -> JournalView {
+        let viewer = self;
+        JournalView {
+            topics: viewer
+                .topic_ids()
+                .iter()
+                .filter_map(|id| viewer.topic(id))
+                .collect(),
+            posts: viewer
+                .ids_of(|f| matches!(f, JournalFacts::PostCreate { .. }))
+                .iter()
+                .filter_map(|id| viewer.post(id))
+                .collect(),
+            comments: viewer
+                .ids_of(|f| matches!(f, JournalFacts::CommentCreate { .. }))
+                .iter()
+                .filter_map(|id| viewer.comment(id))
+                .collect(),
+            members: viewer.members(),
+            mod_log: viewer
+                .ids_of(people::is_mod_action)
+                .iter()
+                .filter_map(|id| viewer.mod_action(id))
+                .collect(),
+        }
     }
 }
 

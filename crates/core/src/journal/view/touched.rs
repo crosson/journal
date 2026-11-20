@@ -1,7 +1,7 @@
 //! Which rows of the view a batch of new entries may have changed, so the
 //! index redoes only those. When unsure, say everything.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::id::Id;
 use crate::journal::checker::Changes;
@@ -87,17 +87,19 @@ impl Viewer<'_> {
 
     /// Members who came, went, or whose row changed.
     fn changed_members(&self, before: &[MemberView]) -> BTreeSet<Id> {
+        let now: BTreeMap<Id, MemberView> = self
+            .members()
+            .into_iter()
+            .map(|member| (member.identity, member))
+            .collect();
         let mut changed = BTreeSet::new();
         for old in before {
-            if self.member(&old.identity).as_ref() != Some(old) {
+            if now.get(&old.identity) != Some(old) {
                 changed.insert(old.identity);
             }
         }
-        for id in self.member_ids() {
-            if !before.iter().any(|old| old.identity == id) {
-                changed.insert(id);
-            }
-        }
+        let before: BTreeSet<Id> = before.iter().map(|m| m.identity).collect();
+        changed.extend(now.keys().filter(|id| !before.contains(id)));
         changed
     }
 

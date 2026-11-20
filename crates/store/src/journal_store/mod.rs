@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use journal_core::journal::{
-    Bodies, Identities, JournalChecker, JournalState, JournalView, view_journal,
+    Bodies, Identities, JournalChecker, JournalState, JournalView, MemberView, Viewer, view_journal,
 };
 use journal_core::{Id, JournalError, SignedEnvelope};
 
@@ -41,6 +41,8 @@ pub struct JournalStore {
     /// How many body-removing entries the last full body sweep saw.
     removers_seen: usize,
     index: Index,
+    /// The members as the index shows them, to spot who changed.
+    members: Vec<MemberView>,
 }
 
 const JOURNAL_FILE: &str = "journal.jrnl";
@@ -95,6 +97,7 @@ impl JournalStore {
             checker,
             removers_seen: 0,
             index,
+            members: Vec::new(),
         };
         store.refresh_index()?;
         Ok(store)
@@ -137,6 +140,7 @@ impl JournalStore {
             checker,
             removers_seen: 0,
             index: Index::create(&dir.join(INDEX_FILE))?,
+            members: Vec::new(),
         };
         if store.drop_removed_bodies(None)? {
             store.check_all(identities)?;
@@ -327,10 +331,14 @@ impl JournalStore {
         self.refresh_index()
     }
 
-    /// Write the journal as it is now into the index.
+    /// Bring the index up to date, redoing only the rows that changed.
     fn refresh_index(&mut self) -> Result<(), StoreError> {
-        let view = self.view();
-        self.index.fill(&view)
+        let changes = self.checker.take_changes();
+        let viewer = Viewer::new(self.checker.state(), &self.placed, &self.bodies);
+        let touched = viewer.touched(&changes, &self.members);
+        self.index.update(&viewer, &touched)?;
+        self.members = viewer.members();
+        Ok(())
     }
 
     /// Does an entry we keep name this body? A rejected entry may copy an

@@ -11,6 +11,7 @@ use rusqlite::{Connection, OpenFlags};
 use crate::error::StoreError;
 
 mod fill;
+mod rows;
 mod schema;
 
 #[derive(Debug)]

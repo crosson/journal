@@ -4,6 +4,8 @@
 // Core's journal builder makes real, valid journals for these tests.
 #[path = "../../core/tests/common/mod.rs"]
 mod common;
+#[path = "support/dump.rs"]
+mod dump;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -11,14 +13,10 @@ use std::path::PathBuf;
 
 use common::identity::shuffled;
 use common::journal::*;
+use dump::dump;
 use journal_core::journal::{PostRights, view_journal};
 use journal_core::{Id, SignedEnvelope};
 use journal_store::{Index, JournalStore};
-use rusqlite::types::Value as SqlValue;
-
-const TABLES: [&str; 6] = [
-    "topics", "posts", "comments", "members", "mod_log", "search",
-];
 
 /// Alice makes a topic, Carol joins and posts, Bob replies.
 /// Returns (journal, post, reply).
@@ -73,26 +71,6 @@ fn store_in_order(
 
 fn store_with_all(journal: &Journal, dir: &tempfile::TempDir) -> JournalStore {
     store_in_order(journal, dir, &journal.entries[1..])
-}
-
-/// Every row of every table, as text, in a fixed order.
-fn dump(index: &Index) -> Vec<String> {
-    let conn = index.connection();
-    let mut out = Vec::new();
-    for table in TABLES {
-        let mut query = conn
-            .prepare(&format!("SELECT * FROM {table} ORDER BY 1"))
-            .unwrap();
-        let columns = query.column_count();
-        let rows = query
-            .query_map([], |row| {
-                let values: Vec<SqlValue> = (0..columns).map(|i| row.get(i).unwrap()).collect();
-                Ok(format!("{table}: {values:?}"))
-            })
-            .unwrap();
-        out.extend(rows.map(|row| row.unwrap()));
-    }
-    out
 }
 
 fn post_status(index: &Index, post: Id) -> (String, String) {

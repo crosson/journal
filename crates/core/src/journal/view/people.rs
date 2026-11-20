@@ -2,6 +2,7 @@
 
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
+use crate::journal::members::Member;
 use crate::journal::reason::ReasonCode;
 use crate::journal::role_facts::Role;
 use crate::registry::topic_words_key;
@@ -38,8 +39,12 @@ impl Viewer<'_> {
     }
 
     /// Every member now, in ID order.
-    pub fn member_ids(&self) -> Vec<Id> {
-        self.settings.members.iter().map(|m| m.identity).collect()
+    pub fn members(&self) -> Vec<MemberView> {
+        self.settings
+            .members
+            .iter()
+            .map(|member| self.member_row(member))
+            .collect()
     }
 
     /// One member, or None if they aren't a member now.
@@ -49,6 +54,11 @@ impl Viewer<'_> {
             .members
             .iter()
             .find(|m| m.identity == *identity)?;
+        Some(self.member_row(member))
+    }
+
+    fn member_row(&self, member: &Member) -> MemberView {
+        let identity = &member.identity;
         let role = if self.settings.is_admin(identity) {
             Some(Role::Admin)
         } else if self.settings.is_mod(identity) {
@@ -56,11 +66,11 @@ impl Viewer<'_> {
         } else {
             None
         };
-        Some(MemberView {
+        MemberView {
             identity: *identity,
             role,
             probation: !member.graduated,
-        })
+        }
     }
 
     /// One mod log line, or None if `id` isn't an accepted mod action.

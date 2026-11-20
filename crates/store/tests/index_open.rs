@@ -29,7 +29,13 @@ fn the_tables_are_made() {
     let index = Index::create(&path_in(&dir)).unwrap();
     let names = table_names(&index);
     for table in [
-        "comments", "members", "mod_log", "posts", "search", "topics",
+        "comments",
+        "members",
+        "mod_log",
+        "posts",
+        "search",
+        "search_ids",
+        "topics",
     ] {
         assert!(names.contains(&table.to_string()), "missing {table}");
     }
@@ -137,16 +143,16 @@ fn full_text_search_works() {
     let index = Index::create(&path_in(&dir)).unwrap();
     let conn = index.connection();
     conn.execute(
-        "INSERT INTO search (id, title, words) VALUES (?1, ?2, ?3)",
-        (&[1u8][..], "Quad frames", "My new five inch build"),
+        "INSERT INTO search (rowid, title, words) VALUES (?1, ?2, ?3)",
+        (7, "Quad frames", "My new five inch build"),
     )
     .unwrap();
-    let found: Vec<u8> = conn
+    let found: i64 = conn
         .query_row(
-            "SELECT id FROM search WHERE search MATCH ?1",
+            "SELECT rowid FROM search WHERE search MATCH ?1",
             ["build"],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(found, vec![1u8]);
+    assert_eq!(found, 7);
 }

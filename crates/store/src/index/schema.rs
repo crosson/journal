@@ -48,5 +48,10 @@ CREATE TABLE mod_log (
     time INTEGER NOT NULL
 ) STRICT;
 
-CREATE VIRTUAL TABLE search USING fts5 (id UNINDEXED, title, words);
+-- Search rows are found by number, so one can be removed without a scan.
+CREATE TABLE search_ids (
+    row INTEGER PRIMARY KEY,
+    id BLOB NOT NULL UNIQUE
+) STRICT;
+CREATE VIRTUAL TABLE search USING fts5 (title, words);
 ";
