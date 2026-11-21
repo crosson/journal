@@ -33,6 +33,10 @@ pub fn check_prune(
     if !settings.is_admin(author) {
         return Err(JournalError::NotAdmin);
     }
+    // A void entry has no effect, but its words may still need removing (SPEC §9.4).
+    if state.links.contains_key(target) && state.in_past(past, target) {
+        return Ok(());
+    }
     match state.content_in(target, past) {
         Some((facts, _)) if is_mod_action(facts) => Ok(()),
         Some((

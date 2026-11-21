@@ -5,7 +5,9 @@ mod common;
 
 use common::journal::*;
 use journal_core::identity::{IdentityFacts, build_identity};
-use journal_core::journal::{JournalFacts, JournalState, LeaveCut, Past, PostRights};
+use journal_core::journal::{
+    JournalFacts, JournalState, LeaveCut, Past, PostRights, Removal, removal,
+};
 use journal_core::{Id, JournalError};
 
 /// Alice makes a topic; Carol and Dave join. Returns (journal, topic, last admit).
@@ -215,6 +217,27 @@ fn a_device_revoke_keeps_only_what_its_cut_covers() {
     let state = assert_same_in_any_order(&journal);
     assert!(state.accepted.contains_key(&good));
     assert!(void(&state, stolen));
+}
+
+#[test]
+fn an_admin_may_prune_a_void_entry() {
+    let (mut journal, topic, start) = forum();
+    let laptop = CAROL.key();
+    let good = journal.add_with_key(CAROL, &laptop, &new_post(topic), &[start]);
+    let stolen = journal.add_with_key(CAROL, &laptop, &new_post(topic), &[good]);
+    let by_admin = journal.add(ALICE, &prune(stolen), &[stolen]);
+    let by_member = journal.add(DAVE, &prune(stolen), &[stolen]);
+    let revoke = IdentityFacts::DeviceRevoke {
+        cert: CAROL.cert_id(0),
+        cut: vec![good],
+    };
+    carol_then(&mut journal, &[revoke]);
+    let state = assert_same_in_any_order(&journal);
+    assert!(void(&state, stolen));
+    assert!(state.accepted.contains_key(&by_admin));
+    assert!(rejected_error(&state, by_member).is_some());
+    let all = state.everything();
+    assert_eq!(removal(&state, &stolen, &all), Some(Removal::Pruned));
 }
 
 #[test]

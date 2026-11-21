@@ -80,6 +80,7 @@ pub fn removal(state: &JournalState, id: &Id, all: &Past) -> Option<Removal> {
             state.is_pruned(target, all),
         ),
         Some(_) => (false, state.is_pruned(id, all)),
+        None if state.links.contains_key(id) => (false, state.is_pruned(id, all)),
         None => (false, false),
     };
     if deleted {
