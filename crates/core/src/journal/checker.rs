@@ -222,6 +222,7 @@ impl JournalChecker {
             .keys()
             .chain(state.links.keys())
             .chain(self.failed.keys())
+            .filter(|id| state.is_own(id))
             .copied()
             .collect();
         for id in placed {

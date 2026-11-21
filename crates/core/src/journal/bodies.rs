@@ -115,7 +115,8 @@ pub fn uncovered_failures(
 ) -> BTreeMap<Id, BodyFault> {
     let all = state.everything();
     let mut failures = BTreeMap::new();
-    for (id, accepted) in &state.accepted {
+    // Inherited entries are settled: their bodies were judged in the parent.
+    for (id, accepted) in state.accepted.iter().filter(|(id, _)| state.is_own(id)) {
         let Some(entry) = entries.get(id) else {
             continue;
         };

@@ -23,7 +23,8 @@ impl JournalState {
         }
         let grants = self.of_type_in(ROLE_GRANT, past);
         let revokes = self.of_type_in(ROLE_REVOKE, past);
-        for (id, entry) in grants.chain(revokes) {
+        // A fork starts with fresh admins and no mods (SPEC §7.1).
+        for (id, entry) in grants.chain(revokes).filter(|(id, _)| self.is_own(id)) {
             match &entry.facts {
                 JournalFacts::RoleGrant {
                     target, role: r, ..

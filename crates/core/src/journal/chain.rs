@@ -21,6 +21,10 @@ pub fn check_chain(
         // `seq` 0 with no `prev`: the envelope check makes sure they agree.
         return Ok(());
     };
+    if !state.is_own(&prev) {
+        // A device starts again at 0 in a fork (SPEC §7.1).
+        return Err(JournalError::BadChain);
+    }
     if state.links.contains_key(&prev) {
         return Err(JournalError::PrevVoid);
     }

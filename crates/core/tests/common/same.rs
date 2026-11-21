@@ -130,8 +130,10 @@ pub fn assert_same_meaning(fast: &JournalState, full: &JournalState, step: &str)
             holds(full, &entry.past),
             "{step}: past of {id:?}"
         );
+        // A fork's inherited entries have none: nothing in it builds on them.
         assert_eq!(
-            fast.settings_after[id].settings, full.settings_after[id].settings,
+            fast.settings_after.get(id).map(|s| &s.settings),
+            full.settings_after.get(id).map(|s| &s.settings),
             "{step}: settings after {id:?}"
         );
     }
@@ -147,15 +149,17 @@ pub fn assert_same_meaning(fast: &JournalState, full: &JournalState, step: &str)
 
 /// Feed a journal's entries to a checker one at a time, in this order.
 pub fn checker_fed(journal: &Journal, order: &[SignedEnvelope]) -> JournalState {
-    let genesis = journal.entries[0].clone();
-    let mut checker = JournalChecker::new(
-        &journal.id(),
-        std::slice::from_ref(&genesis),
-        &journal.bodies,
-        &journal.identities,
-    )
-    .unwrap();
-    for entry in order.iter().filter(|e| e.id != genesis.id) {
+    // A fork starts with what it inherited, like a store would.
+    let start: Vec<SignedEnvelope> = journal
+        .entries
+        .iter()
+        .filter(|e| e.id == journal.id() || e.envelope.log != Some(journal.id()))
+        .cloned()
+        .collect();
+    let mut checker =
+        JournalChecker::new(&journal.id(), &start, &journal.bodies, &journal.identities).unwrap();
+    let started: Vec<_> = start.iter().map(|e| e.id).collect();
+    for entry in order.iter().filter(|e| !started.contains(&e.id)) {
         checker
             .add(
                 std::slice::from_ref(entry),

@@ -27,6 +27,8 @@ pub(crate) struct Inputs<'a> {
     /// Sorted by ID, no repeats.
     pub list: &'a [&'a SignedEnvelope],
     pub by_id: &'a BTreeMap<Id, &'a SignedEnvelope>,
+    /// A fork's parent as of the split (SPEC §7.1).
+    pub base: Option<&'a JournalState>,
     pub bodies: &'a Bodies,
     pub identities: &'a Identities,
 }
@@ -166,6 +168,7 @@ fn run_rounds(inputs: &Inputs, bans: &Bans) -> Result<Run, JournalError> {
         let state = judge_envelopes(
             inputs.journal,
             inputs.list,
+            inputs.base,
             &skip,
             &voided,
             inputs.identities,

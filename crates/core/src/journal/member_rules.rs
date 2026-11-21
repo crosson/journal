@@ -62,6 +62,9 @@ pub fn check_admit(
     let Some(JournalFacts::InviteCreate { invite_pub, uses }) = invite.map(|e| &e.facts) else {
         return Err(JournalError::UnknownInvite);
     };
+    if !state.is_own(&proof.invite) {
+        return Err(JournalError::InheritedInvite);
+    }
     invite_pub
         .verify_invite(&state.id, author, &proof.sig)
         .map_err(|_| JournalError::BadInviteSig)?;
@@ -278,6 +281,8 @@ mod tests {
             founder: id("founder"),
             genesis_admins: vec![id("founder")],
             genesis_knobs: knobs(),
+            roots: Vec::new(),
+            inherited: BTreeSet::new(),
             accepted,
             admits: BTreeMap::new(),
             removals: BTreeMap::new(),

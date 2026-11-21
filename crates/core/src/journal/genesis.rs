@@ -5,7 +5,7 @@ use crate::envelope::Envelope;
 use crate::error::{EntryError, JournalError};
 use crate::fields::{get_id, get_id_list, get_text, id_value};
 use crate::id::Id;
-use crate::limits::MAX_ADMINS;
+use crate::limits::{MAX_ADMINS, MAX_PARENTS};
 use crate::registry::{genesis_key, parent_key};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +68,7 @@ pub fn read_parent(value: &Value) -> Result<Parent, JournalError> {
         return Err(EntryError::WrongType(genesis_key::PARENT).into());
     }
     let split = get_id_list(value, parent_key::SPLIT)?;
-    if split.is_empty() || has_repeats(&split) {
+    if split.is_empty() || split.len() > MAX_PARENTS || has_repeats(&split) {
         return Err(JournalError::BadSplit);
     }
     Ok(Parent {

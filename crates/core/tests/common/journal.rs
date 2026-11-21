@@ -6,7 +6,8 @@ use journal_core::identity::{
 };
 use journal_core::journal::{
     Admission, Approval, Bodies, Identities, InviteProof, JournalFacts, JournalState, KnobChanges,
-    Knobs, PostRights, Quorum, ReasonCode, Role, Sweep, Visibility, build_journal, quorum_digest,
+    Knobs, Parent, ParentKind, PostRights, Quorum, ReasonCode, Role, Sweep, Visibility,
+    build_journal, quorum_digest, read_journal_facts,
 };
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
 use journal_core::{
@@ -219,6 +220,71 @@ impl Journal {
         self.entries[0].id
     }
 
+    /// A fork of this journal at `split`, founded by `who`. It holds the
+    /// parent's history up to the split, as a peer would.
+    pub fn fork(&self, who: Person, admins: &[Id], knobs: Knobs, split: &[Id]) -> Journal {
+        let parent = Parent {
+            journal: self.id(),
+            split: split.to_vec(),
+            kind: ParentKind::Fork,
+        };
+        self.fork_with(who, admins, knobs, parent)
+    }
+
+    /// Like `fork`, with exactly this `parent` field.
+    pub fn fork_with(&self, who: Person, admins: &[Id], knobs: Knobs, parent: Parent) -> Journal {
+        let history = self.history_up_to(&parent.split);
+        let facts = JournalFacts::Genesis {
+            admins: admins.to_vec(),
+            knobs,
+            parent: Some(parent),
+        };
+        let mut fork = Journal {
+            entries: Vec::new(),
+            bodies: self.bodies.clone(),
+            identities: self.identities.clone(),
+            next_device: self.next_device.clone(),
+        };
+        let content = words_for(&facts, "RC Hobbyist Forum, forked");
+        fork.push(who, &facts, &[], content);
+        fork.entries.extend(history);
+        fork
+    }
+
+    /// These entries and everything they had seen, through older forks too.
+    pub fn history_up_to(&self, split: &[Id]) -> Vec<SignedEnvelope> {
+        let mut todo = split.to_vec();
+        let mut found = std::collections::BTreeSet::new();
+        while let Some(id) = todo.pop() {
+            if !found.insert(id) {
+                continue;
+            }
+            let Some(entry) = self.entries.iter().find(|e| e.id == id) else {
+                continue;
+            };
+            todo.extend(entry.envelope.parents.iter().copied());
+            let facts = read_journal_facts(&entry.envelope).unwrap();
+            if let JournalFacts::Genesis {
+                parent: Some(older),
+                ..
+            } = facts
+            {
+                todo.extend(older.split);
+            }
+        }
+        self.entries
+            .iter()
+            .filter(|e| found.contains(&e.id))
+            .cloned()
+            .collect()
+    }
+
+    /// Is this entry the journal's own, not inherited?
+    fn is_own(&self, entry: &SignedEnvelope) -> bool {
+        let id = self.id();
+        entry.id == id || entry.envelope.log == Some(id)
+    }
+
     /// Add an entry with these parents. Returns its ID.
     pub fn add(&mut self, who: Person, facts: &JournalFacts, parents: &[Id]) -> Id {
         self.add_with_words(who, facts, parents, "words")
@@ -376,7 +442,7 @@ impl Journal {
         let mine: Vec<&SignedEnvelope> = self
             .entries
             .iter()
-            .filter(|e| e.envelope.signer == key.public_key())
+            .filter(|e| e.envelope.signer == key.public_key() && self.is_own(e))
             .collect();
         let mut parents = parents.to_vec();
         let (seq, prev) = match chain {

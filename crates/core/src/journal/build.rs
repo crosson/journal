@@ -10,12 +10,14 @@ use crate::journal::chain::check_chain;
 use crate::journal::device::{Identities, SignerVerdict, check_signer};
 use crate::journal::entry_rules::check_entry;
 use crate::journal::facts::{JournalFacts, read_journal_facts};
+use crate::journal::fork::parent_state;
 use crate::journal::member_rules::{admit_info, revoked_people};
 use crate::journal::past::Past;
 use crate::journal::quorum::quorum_digest;
 use crate::journal::settings::Settings;
 use crate::journal::settle::{Inputs, Settled, settle};
 use crate::journal::shared_settings::{SharedSettings, changes_settings};
+use crate::journal::start::start_from_genesis;
 use crate::journal::state::{Accepted, JournalState};
 use crate::signed::SignedEnvelope;
 
@@ -35,18 +37,31 @@ pub fn build_journal(
 /// `build_journal`, keeping what a checker needs to go on from there.
 pub(crate) fn settle_journal(
     journal: &Id,
+    list: Vec<&SignedEnvelope>,
+    bodies: &Bodies,
+    identities: &Identities,
+) -> Result<Settled, JournalError> {
+    settle_at_depth(journal, list, bodies, identities, 0)
+}
+
+/// `settle_journal` for a journal `depth` forks below the one asked for.
+pub(crate) fn settle_at_depth(
+    journal: &Id,
     mut list: Vec<&SignedEnvelope>,
     bodies: &Bodies,
     identities: &Identities,
+    depth: usize,
 ) -> Result<Settled, JournalError> {
     list.sort_by_key(|entry| entry.id);
     list.dedup_by_key(|entry| entry.id);
     let by_id: BTreeMap<Id, &SignedEnvelope> = list.iter().map(|e| (e.id, *e)).collect();
-    check_genesis(journal, &list, bodies, identities)?;
+    let base = parent_state(journal, &by_id, bodies, identities, depth)?;
+    check_genesis(journal, &list, base.as_ref(), bodies, identities)?;
     settle(&Inputs {
         journal,
         list: &list,
         by_id: &by_id,
+        base: base.as_ref(),
         bodies,
         identities,
     })
@@ -76,10 +91,11 @@ pub(crate) fn fork_candidates<'a>(
 fn check_genesis(
     journal: &Id,
     list: &[&SignedEnvelope],
+    base: Option<&JournalState>,
     bodies: &Bodies,
     identities: &Identities,
 ) -> Result<(), JournalError> {
-    let state = start_from_genesis(journal, list)?;
+    let state = start_from_genesis(journal, list, base)?;
     let Some(genesis) = list.iter().find(|entry| entry.id == *journal) else {
         return Err(JournalError::NoGenesis);
     };
@@ -106,14 +122,15 @@ pub(crate) fn readable_facts(list: &[&SignedEnvelope]) -> BTreeMap<Id, JournalFa
 pub(crate) fn judge_envelopes(
     journal: &Id,
     list: &[&SignedEnvelope],
+    base: Option<&JournalState>,
     skip: &BTreeSet<Id>,
     voided: &BTreeSet<Id>,
     identities: &Identities,
 ) -> Result<JournalState, JournalError> {
-    let mut state = start_from_genesis(journal, list)?;
+    let mut state = start_from_genesis(journal, list, base)?;
     let mut waiting = Vec::new();
     for entry in list.iter().copied() {
-        if entry.id == *journal {
+        if entry.id == *journal || state.inherited.contains(&entry.id) {
             continue;
         }
         match read_for_journal(journal, entry) {
@@ -134,73 +151,6 @@ pub(crate) fn judge_envelopes(
     judge_in_causal_order(&mut state, waiting, &how);
     state.rejected.sort_by_key(|(id, _)| *id);
     state.not_placed.sort();
-    Ok(state)
-}
-
-fn start_from_genesis(
-    journal: &Id,
-    entries: &[&SignedEnvelope],
-) -> Result<JournalState, JournalError> {
-    let Some(genesis) = entries.iter().find(|entry| entry.id == *journal) else {
-        return Err(JournalError::NoGenesis);
-    };
-    let facts = read_journal_facts(&genesis.envelope)?;
-    let genesis_facts = facts.clone();
-    let JournalFacts::Genesis { admins, knobs, .. } = &facts else {
-        return Err(JournalError::NoGenesis);
-    };
-    let founder = genesis.envelope.author.ok_or(JournalError::NoGenesis)?;
-    let mut accepted = BTreeMap::new();
-    let genesis_admins = admins.clone();
-    let genesis_knobs = *knobs;
-    accepted.insert(
-        *journal,
-        Accepted {
-            author: founder,
-            facts,
-            past: Past::default(),
-        },
-    );
-    let mut state = JournalState {
-        id: *journal,
-        founder,
-        genesis_admins,
-        genesis_knobs,
-        accepted,
-        admits: BTreeMap::new(),
-        removals: BTreeMap::new(),
-        quorum_digests: BTreeMap::new(),
-        posts_without_approval: BTreeSet::new(),
-        held_when_made: BTreeSet::new(),
-        rejected: Vec::new(),
-        not_placed: Vec::new(),
-        missing_bodies: Vec::new(),
-        bad_bodies: Vec::new(),
-        links: BTreeMap::new(),
-        signed: BTreeMap::from([(*journal, (genesis.envelope.signer, genesis.envelope.seq))]),
-        forks: Vec::new(),
-        pointing_at: BTreeMap::new(),
-        by_type: BTreeMap::new(),
-        posts_by_author: BTreeMap::new(),
-        settings_after: BTreeMap::new(),
-        lanes: BTreeMap::new(),
-        lane_ends: Vec::new(),
-        needs_newer: false,
-    };
-    state.index(*journal, founder, &genesis_facts);
-    state.place_in_lane(*journal, None, genesis.envelope.seq);
-    let after = state
-        .seen_by(journal)
-        .map(|seen| state.settings_at(&seen))
-        .unwrap_or_else(|| state.settings_at(&Past::nothing()));
-    let made_by = *journal;
-    state.settings_after.insert(
-        made_by,
-        SharedSettings {
-            settings: Arc::new(after),
-            made_by,
-        },
-    );
     Ok(state)
 }
 
@@ -316,6 +266,9 @@ fn judge_one(
     facts: JournalFacts,
     how: &Judging,
 ) -> Outcome {
+    if !entry.envelope.parents.iter().all(|p| state.is_own(p)) {
+        return refuse(state, entry, JournalError::LinksOutsideFork);
+    }
     let Some(past) = state.past_of(&entry.envelope.parents) else {
         return Outcome::Waits;
     };

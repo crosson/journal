@@ -80,6 +80,7 @@ impl JournalState {
     fn knobs_at(&self, past: &Past) -> Knobs {
         let changes: Vec<(Id, KnobChanges)> = self
             .of_type_in(JOURNAL_KNOBS, past)
+            .filter(|(id, _)| self.is_own(id))
             .filter_map(|(id, e)| match &e.facts {
                 JournalFacts::Knobs(changes) => Some((id, *changes)),
                 _ => None,

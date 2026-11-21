@@ -68,7 +68,7 @@ fn revocation_order(state: &JournalState) -> Vec<Id> {
     let mut left: Vec<Id> = state
         .accepted
         .iter()
-        .filter(|(_, e)| is_revocation(&e.facts))
+        .filter(|(id, e)| state.is_own(id) && is_revocation(&e.facts))
         .map(|(id, _)| *id)
         .collect();
     let mut order = Vec::with_capacity(left.len());
@@ -193,7 +193,8 @@ fn identity_cuts(
     identities: &Identities,
 ) -> Vec<Id> {
     let mut voided = Vec::new();
-    for (id, accepted) in &state.accepted {
+    // Inherited entries had their identity cuts in the parent (SPEC §7.1).
+    for (id, accepted) in state.accepted.iter().filter(|(id, _)| state.is_own(id)) {
         if let Some(entry) = entries.get(id)
             && identity_cut_applies(state, identities, entry, &accepted.facts)
         {

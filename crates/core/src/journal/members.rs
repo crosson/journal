@@ -21,7 +21,7 @@ pub struct AdmitInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Member {
     pub identity: Id,
-    /// None for the founder and genesis admins, the roots of the invite tree.
+    /// None for the roots of the invite tree (see `Root`).
     pub admit: Option<Id>,
     pub invite: Option<Id>,
     pub bar: u16,
@@ -33,10 +33,11 @@ impl JournalState {
     /// Members as seen by an entry whose causal past is `past`. Sorted by identity.
     pub fn members_at(&self, past: &Past) -> Vec<Member> {
         let mut members = Vec::new();
-        for identity in &self.genesis_admins {
-            if !self.removed_after(identity, &self.id, past) {
+        for root in &self.roots {
+            let known = members.iter().any(|m: &Member| m.identity == root.identity);
+            if !known && !self.removed_after(&root.identity, &root.genesis, past) {
                 members.push(Member {
-                    identity: *identity,
+                    identity: root.identity,
                     admit: None,
                     invite: None,
                     bar: 0,
@@ -117,6 +118,7 @@ impl JournalState {
     /// Invite seats `author` has used in `past`: the sum of their invites' uses.
     pub fn seats_used(&self, author: &Id, past: &Past) -> u64 {
         self.of_type_in(INVITE_CREATE, past)
+            .filter(|(id, _)| self.is_own(id))
             .map(|(_, e)| e)
             .filter(|e| e.author == *author)
             .filter_map(|e| match e.facts {

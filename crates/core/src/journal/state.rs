@@ -26,6 +26,11 @@ pub struct JournalState {
     pub founder: Id,
     pub genesis_admins: Vec<Id>,
     pub genesis_knobs: Knobs,
+    /// Members from the start: genesis admins of this journal and of every
+    /// journal it was forked from (SPEC §7.1).
+    pub roots: Vec<Root>,
+    /// Entries a fork inherited from its parent: settled, never judged here.
+    pub inherited: BTreeSet<Id>,
     /// Accepted entries, genesis included.
     pub accepted: BTreeMap<Id, Accepted>,
     /// Facts about each accepted `member.admit`, keyed by its entry ID.
@@ -75,6 +80,13 @@ pub struct JournalState {
     pub needs_newer: bool,
 }
 
+/// A member from the start, and the genesis that made them one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Root {
+    pub identity: Id,
+    pub genesis: Id,
+}
+
 /// Two entries from one device with the same sequence number in this
 /// journal: proof the device key is in someone else's hands (SPEC §9.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +106,11 @@ pub struct BadBody {
 }
 
 impl JournalState {
+    /// Is this entry the journal's own, not inherited from a parent?
+    pub fn is_own(&self, id: &Id) -> bool {
+        !self.inherited.contains(id)
+    }
+
     /// Did entry `a` happen before entry `b`? True if `a` is in `b`'s causal past.
     pub fn is_before(&self, a: &Id, b: &Id) -> bool {
         self.accepted

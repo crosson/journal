@@ -299,6 +299,14 @@ pub enum JournalError {
     NoParents,
     NotAdmin,
     ProtocolNotNext,
+    ParentHistoryMissing,
+    SplitNotPlaced,
+    SplitOutsideParent,
+    ForkMustBePrivate,
+    ForkTooDeep,
+    SuccessorNotYet,
+    LinksOutsideFork,
+    InheritedInvite,
     UnknownTopic,
 }
 
@@ -321,7 +329,7 @@ impl fmt::Display for JournalError {
             JournalError::TooManyAdmins => "too many admins",
             JournalError::RepeatedAdmin => "an admin is listed twice",
             JournalError::FounderNotAdmin => "the founder must be an admin",
-            JournalError::BadSplit => "split must be a list with no repeats",
+            JournalError::BadSplit => "split must list 1 to 16 entries with no repeats",
             JournalError::UnknownParentKind => "parent kind must be fork or successor",
             JournalError::UnknownVisibility => "unknown visibility",
             JournalError::UnknownAdmission => "unknown admission mode",
@@ -389,6 +397,18 @@ impl fmt::Display for JournalError {
             JournalError::NotAdmin => "only an admin may do this",
             JournalError::ProtocolNotNext => "protocol may only go up by one",
             JournalError::UnknownTopic => "topic is not in this entry's past",
+            JournalError::ParentHistoryMissing => {
+                "the parent journal's history up to the split has not arrived yet"
+            }
+            JournalError::SplitNotPlaced => "a split entry has no verdict in the parent journal",
+            JournalError::SplitOutsideParent => "a split entry is not from the parent journal",
+            JournalError::ForkMustBePrivate => "a fork of a private journal must be private",
+            JournalError::ForkTooDeep => "too many forks of forks",
+            JournalError::SuccessorNotYet => "successor journals are not supported yet",
+            JournalError::LinksOutsideFork => {
+                "a fork's entries may only link to the fork's entries"
+            }
+            JournalError::InheritedInvite => "invites made before a fork don't work in it",
         };
         f.write_str(text)
     }
