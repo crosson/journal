@@ -360,9 +360,9 @@ Everything else is community norms, written in the pinned Rules post.
 ### 6.6 Invites & joining
 **Journal link** (QR codes encode the same string):
 ```
-jrnl:<journal-id>?peer=<node-id>&peer=<node-id>[&invite=<secret>&entry=<invite-entry-id>]
+jrnl:<journal-id>?peer=<node-id>&peer=<node-id>[&invite=<secret>&entry=<invite-entry-id>][&from=<parent-id>][&snapshot=<last-part-id>]
 ```
-The journal ID (all 33 bytes), node IDs, the invite secret, and the invite entry ID are written as lowercase hex. Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" landing page that deep-links to the app or offers web participation.
+The journal ID (all 33 bytes), node IDs, the invite secret, and the entry IDs are written as lowercase hex. A fork's or successor's link names its parent (`from`); a successor's also names its snapshot's last part (`snapshot`, §7.3), so a joiner can fetch the snapshot: from that part back to the genesis, each part's `prev`. A wrong one just fails the join. Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" landing page that deep-links to the app or offers web participation.
 
 **Reading vs. posting:** reading a **public** journal requires no membership. Posting depends on admission mode:
 
@@ -517,7 +517,7 @@ Right after a successor's genesis, its creator publishes signed `journal.snapsho
 Rules:
 - **The snapshot is the successor's starting state.** Every other entry in the successor must have the last part in its past.
 - **Carried entries** are the old journal's entries the snapshot lists: carried posts, their comments, their topics, edits of any of these, and moves of carried posts (other kinds are ignored). Each keeps its original ID, signature, and `log`. Their own pasts stay behind, so the list's order says which came before which (say, which edit is newer), and they all count as before the successor's genesis. They are checked only for their signature and device (§9.2 steps 1–2, against the old journal) and that the snapshot brings them; they are never judged again, and identity cuts made later don't reach them. In the successor they work like its own posts: people comment and star, and authors edit or delete their own.
-- **Newcomers sync the snapshot, the carried entries, and new entries only.** Older history is fetched lazily or never.
+- **Newcomers sync the snapshot, the carried entries, and new entries only.** Older history is fetched lazily or never. Members of the old journal join with a link that needs no invite, like a fork's (§7.4); others need an invite to the successor.
 - **Trust.** A newcomer can't check a snapshot without the old history, so they trust its creator, just as they would trust the founder of any new journal. Members who hold the old history can check it, and their clients do so automatically. The quorum-signed archive names the successor and its snapshot, so members see that the admins approved this exact start; clients show the redirect only when they match. A false snapshot is signed, provable fraud.
 
 ### 7.4 Making forks smooth (client UX)
