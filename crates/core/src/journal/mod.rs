@@ -40,7 +40,7 @@ pub use build::build_journal;
 pub use checker::{Changes, JournalChecker};
 pub use device::Identities;
 pub use facts::{JournalFacts, read_journal_facts};
-pub use fork::MAX_FORK_DEPTH;
+pub use fork::{MAX_FORK_DEPTH, fork_history};
 pub use genesis::{Parent, ParentKind, PostRights};
 pub use knobs::{Admission, KnobChanges, Knobs, Visibility};
 pub use member_facts::{InviteProof, LeaveCut};

@@ -105,6 +105,13 @@ fn history_up_to<'a>(
     history
 }
 
+/// What a fork inherits from these entries: the split heads and all they
+/// had seen. A store copies these when it starts a fork.
+pub fn fork_history(split: &[Id], entries: &BTreeMap<Id, SignedEnvelope>) -> Vec<SignedEnvelope> {
+    let by_id: BTreeMap<Id, &SignedEnvelope> = entries.iter().map(|(id, e)| (*id, e)).collect();
+    history_up_to(split, &by_id).into_iter().cloned().collect()
+}
+
 /// A fork's state before its genesis is placed: everything the parent had
 /// placed, inherited and settled, with nothing of the parent's own left
 /// pending. Also the genesis's past: the split and all it had seen.

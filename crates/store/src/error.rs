@@ -21,6 +21,8 @@ pub enum StoreError {
     NotAnIdentityEntry,
     /// This entry belongs to a different journal.
     WrongJournal,
+    /// This genesis is not a fork of that journal.
+    NotAFork,
     /// The journal can't be read at all, e.g. its genesis doesn't check out.
     Journal(JournalError),
     /// The SQLite index failed, with SQLite's error code (-1 if none).
@@ -33,6 +35,7 @@ impl fmt::Display for StoreError {
             StoreError::Io(kind) => write!(f, "file error: {kind}"),
             StoreError::Locked => f.write_str("the file is in use by another program"),
             StoreError::NotAJournalFile => f.write_str("this is not a journal file"),
+            StoreError::NotAFork => f.write_str("this is not a fork of that journal"),
             StoreError::UnknownFileVersion(v) => write!(f, "unknown journal file version {v}"),
             StoreError::BadLength(at) => write!(f, "bad record length at byte {at}"),
             StoreError::BadEntry(at, error) => write!(f, "bad entry at byte {at}: {error}"),

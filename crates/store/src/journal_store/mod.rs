@@ -21,6 +21,7 @@ use crate::verdict::{Batch, BodyVerdict, Caps, Verdict};
 use bodies::load_bodies;
 
 mod bodies;
+mod fork;
 
 #[derive(Debug)]
 pub struct JournalStore {
@@ -68,21 +69,36 @@ impl JournalStore {
     ) -> Result<JournalStore, StoreError> {
         let mut bodies = Bodies::new();
         bodies.insert(Id::hash_of(genesis_body), genesis_body.to_vec());
-        let checker = JournalChecker::new(
-            &genesis.id,
-            std::slice::from_ref(genesis),
-            &bodies,
-            identities,
-        )
-        .map_err(StoreError::Journal)?;
+        let entries = std::slice::from_ref(genesis);
+        JournalStore::create_from(dir, entries, bodies, identities, owners)
+    }
+
+    /// Start a new journal folder holding these entries, genesis first.
+    /// Bodies no entry needs are dropped.
+    fn create_from(
+        dir: &Path,
+        entries: &[SignedEnvelope],
+        bodies: Bodies,
+        identities: &Identities,
+        owners: &BTreeSet<Id>,
+    ) -> Result<JournalStore, StoreError> {
+        let genesis = entries
+            .first()
+            .ok_or(StoreError::Journal(JournalError::NoGenesis))?;
+        let checker = JournalChecker::new(&genesis.id, entries, &bodies, identities)
+            .map_err(StoreError::Journal)?;
         fs::create_dir_all(dir)?;
         let mut journal_file = JournalFile::create(&dir.join(JOURNAL_FILE))?;
         let pending_file = JournalFile::create(&dir.join(PENDING_FILE))?;
         let refused_file = JournalFile::create(&dir.join(REFUSED_FILE))?;
         let body_store = BodyStore::open(&dir.join(BODIES_DIR))?;
         let kept_store = BodyStore::open(&dir.join(KEPT_DIR))?;
-        body_store.put(genesis_body)?;
-        journal_file.append(genesis)?;
+        for body in bodies.values() {
+            body_store.put(body)?;
+        }
+        for entry in entries {
+            journal_file.append(entry)?;
+        }
         let index = Index::create(&dir.join(INDEX_FILE))?;
         let mut store = JournalStore {
             id: genesis.id,
@@ -93,7 +109,7 @@ impl JournalStore {
             body_store,
             kept_store,
             owners: owners.clone(),
-            placed: vec![genesis.clone()],
+            placed: entries.to_vec(),
             waiting: Vec::new(),
             refused: Vec::new(),
             bodies,
@@ -103,6 +119,10 @@ impl JournalStore {
             index,
             members: Vec::new(),
         };
+        if store.drop_removed_bodies(None)? {
+            store.check_all(identities)?;
+        }
+        store.settle()?;
         store.refresh_index()?;
         Ok(store)
     }
