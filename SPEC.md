@@ -486,7 +486,7 @@ journal.genesis { name, description, admins, knobs,
 One admin quorum action (§6.9) produces:
 1. **Successor journal:** genesis with `parent: { journal, split, kind: "successor" }`, plus a snapshot (§7.3) carrying members + invite tree, **roles**, topics, pinned posts, and a **chosen history window** (e.g., last 12 months).
    - Window rule: include every post with activity in the window (created or commented on) **with its full comment thread** — no conversation is cut in half. The snapshot lists carried posts explicitly; nothing depends on timestamps for validity.
-2. **Frozen original:** `journal.archive { successor?, final_heads }` makes it read-only. Entries not in the archive's causal past are voided (revocation cut); the client keeps the text and offers to repost in the successor.
+2. **Frozen original:** `journal.archive { successor?, final_heads }` makes it read-only. The freeze line is `final_heads`, exactly what the admin quorum signed; the archive must have seen them. Every other entry not in their causal past is voided (revocation cut); the client keeps the text and offers to repost in the successor. An entry that has the archive in its past is rejected: its author knew the journal was archived. Good communities say when an archive is coming, so few posts are caught out.
 3. **Automatic redirect:** because the archive entry names the successor, clients show *"This journal was archived on <date> and continues in <name>"* with one-click move (members are already carried — no invite). Admins may also pin a farewell post.
 
 - **Archive without a successor** is allowed (a community winding down); it stays readable as long as anyone seeds it.
@@ -582,6 +582,7 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
   | `invite.revoke` | admits that used that invite |
   | `id.device_revoke` | that device's entries not in its cut's causal past (§4.5) |
   | `id.retire` | all that identity's entries not in its cut's causal past |
+  | `journal.archive` | every entry not in the causal past of its `final_heads` (§7.2) |
 
   - **Clashing revocations** take effect in causal order; concurrent ones go lower hash first. A revocation voided by one ahead of it never takes effect (e.g., mutual admin removal: exactly one side wins).
   - **Void entries stay as links.** A void entry keeps its place in the history, so honest entries that list it as a parent are not stuck, but it has no effect: it counts for nothing, grants nothing, and needs no body (§9.7). It never vanishes without a trace: clients show a marker in its place saying why it is void (e.g., *"withdrawn: this device was reported lost on <date>"*), with its words one click away if this peer has them, like a hide. An entry that *targets* it (a comment on a void post, a star, an edit) is judged as if it never existed. The one exception is an admin's `mod.prune` (§9.5), so words a thief posted can still be removed. Only an entry that would otherwise pass becomes void or waits for its body; one that fails its own checks is rejected.
