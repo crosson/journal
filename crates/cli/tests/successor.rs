@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Two, alice_and_bob, id_in, journal, usb};
+use journal_cli::journals;
 
 /// Bob comments on Alice's post; Alice imports it and approves it, since
 /// Bob is on probation. Returns the comment.
@@ -85,4 +86,12 @@ fn then_the_old_one_is_archived() {
     journal(&two.alice, &["RC", "archive", "--successor", &next]).unwrap();
     let list = journal(&two.alice, &["RC", "list"]).unwrap();
     assert!(list.contains(&format!("continues in {next}")), "{list}");
+
+    // The admins approved exactly the start Vol. 2 has.
+    let old = journals::open(&two.alice_home, "RC").unwrap();
+    let vol2 = journals::open(&two.alice_home, &next).unwrap();
+    let end = vol2.store.state().snapshot.as_ref().map(|s| s.end);
+    let archived = old.store.view().archived.unwrap();
+    assert_eq!(archived.snapshot, end);
+    assert!(end.is_some());
 }

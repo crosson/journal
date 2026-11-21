@@ -444,7 +444,7 @@ moderation (the journal decides who may; REASON is spam, off_topic, rules, other
                                     months (12 if not given) come along
   JOURNAL archive [--successor ID]  freeze the journal for good (only when you are
                                     its one admin); ID is the journal it continues
-                                    in, as create, fork, or successor printed it
+                                    in, as successor printed it
   JOURNAL members                   who is in the journal, and their roles
   JOURNAL modlog                    every mod action, with who and why
 

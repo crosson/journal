@@ -9,8 +9,8 @@ use common::{alice_and_bob, journal};
 fn the_one_admin_archives_and_names_a_successor() {
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);
-    let forked = journal(&two.alice, &["RC", "fork", "RC Vol 2"]).unwrap();
-    let next = forked.lines().next().unwrap().rsplit(' ').next().unwrap();
+    let started = journal(&two.alice, &["RC", "successor", "RC Vol 2"]).unwrap();
+    let next = started.lines().next().unwrap().rsplit(' ').next().unwrap();
     let said = journal(&two.alice, &["RC", "archive", "--successor", next]).unwrap();
     assert!(said.contains("Archived"), "{said}");
 
@@ -48,4 +48,16 @@ fn a_successor_must_be_an_id() {
     let two = alice_and_bob(&dir);
     let refused = journal(&two.alice, &["RC", "archive", "--successor", "nope"]).unwrap_err();
     assert!(refused.to_string().contains("nope"), "{refused}");
+}
+
+#[test]
+fn a_fork_is_not_a_successor() {
+    let dir = tempfile::tempdir().unwrap();
+    let two = alice_and_bob(&dir);
+    let forked = journal(&two.alice, &["RC", "fork", "RC2"]).unwrap();
+    let fork = forked.lines().next().unwrap().rsplit(' ').next().unwrap();
+    let refused = journal(&two.alice, &["RC", "archive", "--successor", fork]).unwrap_err();
+    assert!(refused.to_string().contains("not a successor"), "{refused}");
+    let list = journal(&two.alice, &["RC", "list"]).unwrap();
+    assert!(!list.contains("read-only"), "not archived: {list}");
 }

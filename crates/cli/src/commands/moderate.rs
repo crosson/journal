@@ -78,7 +78,7 @@ pub fn run_moderation(home: &Home, command: Command, out: &mut impl Write) -> Re
         }
         Command::Archive { journal, successor } => {
             let mut open = journals::open(home, &journal)?;
-            archive::archive(&mut open, successor.as_deref())?;
+            archive::archive(home, &mut open, successor.as_deref())?;
             writeln!(out, "Archived. The journal is read-only now.")?;
         }
         Command::Members { journal } => {

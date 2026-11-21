@@ -39,6 +39,8 @@ pub enum CliError {
     NeedsQuorum(usize),
     /// The snapshot would need more than 64 parts.
     TooMuchToCarry,
+    /// No successor of this journal here with this ID.
+    NotASuccessor(String),
     /// `import` is for journals you are in; use `join` first.
     JoinFirst,
     NoGenesisInExport,
@@ -85,6 +87,10 @@ impl fmt::Display for CliError {
             CliError::NeedsQuorum(n) => write!(
                 f,
                 "this needs {n} admins to agree; the CLI can't gather approvals yet"
+            ),
+            CliError::NotASuccessor(id) => write!(
+                f,
+                "'{id}' is not a successor of this journal here; start one with successor"
             ),
             CliError::TooMuchToCarry => {
                 f.write_str("that is too much to carry; try fewer months with --carry-months")
