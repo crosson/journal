@@ -18,7 +18,7 @@ use crate::signed::SignedEnvelope;
 
 /// How many forks of forks we follow. Each one is a whole journal to check,
 /// and a long line of them must not wear us out.
-pub const MAX_FORK_DEPTH: usize = 16;
+pub const MAX_FORK_DEPTH: usize = 64;
 
 /// The parent's state as of the split, if this journal is a fork. None for
 /// a journal with no parent.

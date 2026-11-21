@@ -346,12 +346,17 @@ fn a_fork_of_a_fork_carries_both_histories() {
 
 #[test]
 fn forks_of_forks_stop_at_the_limit() {
+    // Founders take turns, so nobody runs out of test devices.
+    let founders = [ALICE, BOB, CAROL, DAVE, MALLORY, ERIN];
+    let founder = |n: usize| founders[n % founders.len()];
     let mut line = Journal::new();
-    for _ in 0..MAX_FORK_DEPTH {
-        line = line.fork(ERIN, &[ERIN.id()], knobs(), &[line.id()]);
+    for n in 0..MAX_FORK_DEPTH {
+        let who = founder(n);
+        line = line.fork(who, &[who.id()], knobs(), &[line.id()]);
     }
     assert!(build_journal(&line.id(), &line.entries, &line.bodies, &line.identities).is_ok());
-    let too_deep = line.fork(ERIN, &[ERIN.id()], knobs(), &[line.id()]);
+    let who = founder(MAX_FORK_DEPTH);
+    let too_deep = line.fork(who, &[who.id()], knobs(), &[line.id()]);
     assert_eq!(build_error(&too_deep), JournalError::ForkTooDeep);
 }
 
