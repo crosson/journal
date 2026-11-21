@@ -18,13 +18,14 @@ use crate::journal::member_facts::{
 use crate::journal::mod_facts::{read_hide, read_lock, read_move, read_pin, read_prune};
 use crate::journal::reason::{ReasonCode, Sweep};
 use crate::journal::role_facts::{Quorum, Role, read_role_grant, read_role_revoke};
+use crate::journal::snapshot::{SnapshotPart, read_snapshot};
 use crate::keys::PublicKey;
 use crate::registry::{
     COMMENT_CREATE, CONTENT_DELETE, CONTENT_EDIT, INVITE_CREATE, INVITE_REVOKE, JOURNAL_ARCHIVE,
-    JOURNAL_GENESIS, JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE,
-    MOD_HIDE, MOD_LOCK, MOD_MOVE, MOD_PIN, MOD_PRUNE, POST_CREATE, ROLE_GRANT, ROLE_REVOKE,
-    STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, genesis_key, journal_knobs_key, topic_create_key,
-    topic_update_key,
+    JOURNAL_GENESIS, JOURNAL_KNOBS, JOURNAL_SNAPSHOT, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE,
+    MOD_APPROVE, MOD_HIDE, MOD_LOCK, MOD_MOVE, MOD_PIN, MOD_PRUNE, POST_CREATE, ROLE_GRANT,
+    ROLE_REVOKE, STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, genesis_key, journal_knobs_key,
+    topic_create_key, topic_update_key,
 };
 
 /// The facts of one journal entry. More types come in later steps.
@@ -128,6 +129,8 @@ pub enum JournalFacts {
         reason: Option<ReasonCode>,
         quorum: Option<Quorum>,
     },
+    /// One part of a successor's starting state (SPEC §7.3).
+    Snapshot(SnapshotPart),
     /// Freezes the journal at `final_heads` (SPEC §7.2). Always a quorum.
     Archive {
         successor: Option<Id>,
@@ -162,6 +165,7 @@ impl JournalFacts {
             JournalFacts::RoleGrant { .. } => ROLE_GRANT,
             JournalFacts::RoleRevoke { .. } => ROLE_REVOKE,
             JournalFacts::Archive { .. } => JOURNAL_ARCHIVE,
+            JournalFacts::Snapshot(_) => JOURNAL_SNAPSHOT,
         }
     }
 }
@@ -290,6 +294,7 @@ pub fn read_journal_facts(envelope: &Envelope) -> Result<JournalFacts, JournalEr
             }
         }
         JOURNAL_ARCHIVE => read_archive(facts)?,
+        JOURNAL_SNAPSHOT => JournalFacts::Snapshot(read_snapshot(facts)?),
         _ => return Err(JournalError::NotAJournalType),
     };
     check_body_presence(&read, envelope.body_hash.is_some())?;
@@ -332,6 +337,7 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
         | JournalFacts::MemberLeave { .. }
         | JournalFacts::RoleGrant { .. }
         | JournalFacts::Archive { .. }
+        | JournalFacts::Snapshot(_)
         | JournalFacts::StarSet { .. }
         | JournalFacts::ContentDelete { .. } => {
             return match has_body {

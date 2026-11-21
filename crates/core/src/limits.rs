@@ -4,6 +4,9 @@ pub const MAX_ENTRY_BYTES: usize = 64 * 1024;
 /// Most causal parents one entry may list (SPEC §13.8).
 pub const MAX_PARENTS: usize = 16;
 
+/// Most parts in one successor's snapshot (SPEC §7.3).
+pub const MAX_SNAPSHOT_PARTS: u16 = 64;
+
 /// Longest device label, in characters (SPEC §13.8).
 pub const MAX_LABEL_CHARS: usize = 64;
 

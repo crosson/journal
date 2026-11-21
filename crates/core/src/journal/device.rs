@@ -108,6 +108,7 @@ fn action_for(state: &JournalState, facts: &JournalFacts, author: &Id) -> Option
         | JournalFacts::RoleGrant { .. }
         | JournalFacts::RoleRevoke { .. }
         | JournalFacts::Archive { .. }
+        | JournalFacts::Snapshot(_)
         | JournalFacts::ModApprove { .. }
         | JournalFacts::ModPin { .. }
         | JournalFacts::ModLock { .. }

@@ -9,6 +9,7 @@ use crate::journal::knobs::Knobs;
 use crate::journal::members::AdmitInfo;
 use crate::journal::past::{Lane, Past};
 use crate::journal::shared_settings::SharedSettings;
+use crate::journal::snapshot::SnapshotStart;
 use crate::keys::PublicKey;
 
 /// One entry that passed every check.
@@ -29,8 +30,11 @@ pub struct JournalState {
     /// Members from the start: genesis admins of this journal and of every
     /// journal it was forked from (SPEC §7.1).
     pub roots: Vec<Root>,
-    /// Entries a fork inherited from its parent: settled, never judged here.
+    /// Entries a fork inherited from its parent, or a successor's carried
+    /// entries: settled, never judged here.
     pub inherited: BTreeSet<Id>,
+    /// A successor's snapshot (SPEC §7.3).
+    pub snapshot: Option<SnapshotStart>,
     /// Accepted entries, genesis included.
     pub accepted: BTreeMap<Id, Accepted>,
     /// Facts about each accepted `member.admit`, keyed by its entry ID.

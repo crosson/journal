@@ -54,6 +54,7 @@ pub const MOD_PRUNE: &str = "mod.prune";
 pub const ROLE_GRANT: &str = "role.grant";
 pub const ROLE_REVOKE: &str = "role.revoke";
 pub const JOURNAL_ARCHIVE: &str = "journal.archive";
+pub const JOURNAL_SNAPSHOT: &str = "journal.snapshot";
 
 /// Highest journal feature level this code knows (SPEC §13.4, §13.5).
 pub const PROTOCOL_LEVEL: u16 = 1;
@@ -258,6 +259,29 @@ pub mod journal_archive_key {
     pub const FINAL_HEADS: u64 = 1;
     pub const NONCE: u64 = 2;
     pub const APPROVALS: u64 = 3;
+}
+
+pub mod journal_snapshot_key {
+    pub const PART: u64 = 0;
+    pub const OF: u64 = 1;
+    pub const MODS: u64 = 2;
+    pub const MEMBERS: u64 = 3;
+    pub const PINNED: u64 = 4;
+    pub const CARRIED: u64 = 5;
+}
+
+/// One member in a snapshot (SPEC §7.3).
+pub mod snapshot_member_key {
+    pub const IDENTITY: u64 = 0;
+    pub const INVITED_BY: u64 = 1;
+    /// Posts they still need to graduate; absent if not on probation.
+    pub const NEEDS: u64 = 2;
+}
+
+/// One pinned post in a snapshot.
+pub mod snapshot_pin_key {
+    pub const POST: u64 = 0;
+    pub const POSITION: u64 = 1;
 }
 
 /// One admin's approval inside a quorum action (SPEC §6.9).

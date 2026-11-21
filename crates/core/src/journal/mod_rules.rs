@@ -62,11 +62,23 @@ impl JournalState {
 
     /// The pin position, or None if not pinned.
     pub fn pin_position(&self, post: &Id, past: &Past) -> Option<u16> {
-        let pins = self.post_changes(post, past, |facts| match facts {
+        let mut pins = self.post_changes(post, past, |facts| match facts {
             JournalFacts::ModPin { position, .. } => Some(*position),
             _ => None,
         });
+        pins.extend(self.snapshot_pin(post, past));
         self.latest(&pins).flatten()
+    }
+
+    /// A successor's snapshot pins count as made by its last part, so a
+    /// later unpin wins (SPEC §7.3).
+    fn snapshot_pin(&self, post: &Id, past: &Past) -> Option<(Id, Option<u16>)> {
+        let snapshot = self.snapshot.as_ref()?;
+        if !self.in_past(past, &snapshot.end) {
+            return None;
+        }
+        let pin = snapshot.pinned.iter().find(|pin| pin.post == *post)?;
+        Some((snapshot.end, Some(pin.position)))
     }
 
     pub fn is_locked(&self, post: &Id, past: &Past) -> bool {
@@ -79,13 +91,16 @@ impl JournalState {
 
     /// Pinned posts in a topic: by position, then lower hash first.
     pub fn pinned_in(&self, topic: &Id, past: &Past) -> Vec<Id> {
-        let pinned_posts: std::collections::BTreeSet<Id> = self
+        let mut pinned_posts: std::collections::BTreeSet<Id> = self
             .of_type_in(MOD_PIN, past)
             .filter_map(|(_, e)| match e.facts {
                 JournalFacts::ModPin { post, .. } => Some(post),
                 _ => None,
             })
             .collect();
+        if let Some(snapshot) = &self.snapshot {
+            pinned_posts.extend(snapshot.pinned.iter().map(|pin| pin.post));
+        }
         let mut pinned: Vec<(u16, Id)> = pinned_posts
             .iter()
             .filter(|id| self.post_topic(id, past) == Some(*topic))

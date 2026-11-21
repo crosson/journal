@@ -149,11 +149,16 @@ pub fn assert_same_meaning(fast: &JournalState, full: &JournalState, step: &str)
 
 /// Feed a journal's entries to a checker one at a time, in this order.
 pub fn checker_fed(journal: &Journal, order: &[SignedEnvelope]) -> JournalState {
-    // A fork starts with what it inherited, like a store would.
+    // A fork starts with what it inherited, and a successor with its
+    // snapshot and carried entries, like a store would.
     let start: Vec<SignedEnvelope> = journal
         .entries
         .iter()
-        .filter(|e| e.id == journal.id() || e.envelope.log != Some(journal.id()))
+        .filter(|e| {
+            e.id == journal.id()
+                || e.envelope.log != Some(journal.id())
+                || e.envelope.entry_type == "journal.snapshot"
+        })
         .cloned()
         .collect();
     let mut checker =

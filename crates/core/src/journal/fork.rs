@@ -38,8 +38,9 @@ pub(crate) fn parent_state(
     else {
         return Ok(None);
     };
+    // A successor starts from its snapshot, not its parent's history.
     if parent.kind == ParentKind::Successor {
-        return Err(JournalError::SuccessorNotYet);
+        return Ok(None);
     }
     if depth >= MAX_FORK_DEPTH {
         return Err(JournalError::ForkTooDeep);
@@ -93,16 +94,25 @@ fn history_up_to<'a>(
             continue;
         };
         history.push(*entry);
-        todo.extend(entry.envelope.parents.iter().copied());
-        if let Ok(JournalFacts::Genesis {
-            parent: Some(older),
-            ..
-        }) = read_journal_facts(&entry.envelope)
-        {
-            todo.extend(older.split);
-        }
+        todo.extend(links_back(entry));
     }
     history
+}
+
+/// What an entry's history leads back to: its parents; for a fork's
+/// genesis, the split; for a successor's snapshot, its carried entries. A
+/// successor's genesis leads nowhere: its old history stays behind.
+pub fn links_back(entry: &SignedEnvelope) -> Vec<Id> {
+    let mut links = entry.envelope.parents.clone();
+    match read_journal_facts(&entry.envelope) {
+        Ok(JournalFacts::Genesis {
+            parent: Some(older),
+            ..
+        }) if older.kind == ParentKind::Fork => links.extend(older.split),
+        Ok(JournalFacts::Snapshot(part)) => links.extend(part.carried),
+        _ => {}
+    }
+    links
 }
 
 /// What a fork inherits from these entries: the split heads and all they

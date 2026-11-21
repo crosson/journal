@@ -21,6 +21,15 @@ impl JournalState {
                 changes.push((self.id, *admin, true));
             }
         }
+        // A successor's mods count as granted by its snapshot (SPEC §7.3).
+        if let Some(snapshot) = &self.snapshot
+            && role == Role::Mod
+            && self.in_past(past, &snapshot.end)
+        {
+            for listed in &snapshot.mods {
+                changes.push((snapshot.end, *listed, true));
+            }
+        }
         let grants = self.of_type_in(ROLE_GRANT, past);
         let revokes = self.of_type_in(ROLE_REVOKE, past);
         // A fork starts with fresh admins and no mods (SPEC §7.1).

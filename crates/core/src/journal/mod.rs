@@ -31,8 +31,10 @@ mod roles;
 mod settings;
 mod settle;
 mod shared_settings;
+mod snapshot;
 mod start;
 mod state;
+mod successor;
 mod view;
 mod words;
 
@@ -41,7 +43,7 @@ pub use build::build_journal;
 pub use checker::{Changes, JournalChecker};
 pub use device::Identities;
 pub use facts::{JournalFacts, read_journal_facts};
-pub use fork::{MAX_FORK_DEPTH, fork_history};
+pub use fork::{MAX_FORK_DEPTH, fork_history, links_back};
 pub use genesis::{Parent, ParentKind, PostRights};
 pub use knobs::{Admission, KnobChanges, Knobs, Visibility};
 pub use member_facts::{InviteProof, LeaveCut};
@@ -52,6 +54,7 @@ pub use reason::{ReasonCode, Sweep};
 pub use role_facts::{Approval, Quorum, Role};
 pub use settings::{Settings, Topic, highest_protocol};
 pub use shared_settings::SharedSettings;
+pub use snapshot::{SnapshotMember, SnapshotPart, SnapshotPin, SnapshotStart};
 pub use state::{Accepted, BadBody, ForkProof, JournalState, Root};
 pub use view::{
     ArchiveView, CommentView, JournalView, MemberView, ModAction, PostView, Status, TopicView,

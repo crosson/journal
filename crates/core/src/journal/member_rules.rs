@@ -199,7 +199,8 @@ pub fn revoked_people(
             let inviter = member
                 .invite
                 .and_then(|invite| state.accepted.get(&invite))
-                .map(|e| e.author);
+                .map(|e| e.author)
+                .or(member.invited_by);
             if inviter.is_some_and(|inviter| removed.contains(&inviter)) {
                 removed.push(member.identity);
                 grew = true;
@@ -264,6 +265,7 @@ mod tests {
             identity: id(name),
             admit: None,
             invite: invited_by.map(|inviter| id(&format!("invite from {inviter}"))),
+            invited_by: None,
             bar: 0,
             graduated: true,
         }
@@ -283,6 +285,7 @@ mod tests {
             genesis_knobs: knobs(),
             roots: Vec::new(),
             inherited: BTreeSet::new(),
+            snapshot: None,
             accepted,
             admits: BTreeMap::new(),
             removals: BTreeMap::new(),

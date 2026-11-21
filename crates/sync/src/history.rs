@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use iroh::endpoint::{RecvStream, SendStream};
-use journal_core::journal::{JournalFacts, read_journal_facts};
+use journal_core::journal::{JournalFacts, links_back, read_journal_facts};
 use journal_core::{Id, SignedEnvelope, open_envelope};
 
 use crate::net::{NetError, read, write};
@@ -64,7 +64,7 @@ async fn fetch_entries(
         )
         .await?;
         for entry in entry_answers(recv, &batch).await? {
-            for next in links_of(&entry) {
+            for next in links_back(&entry) {
                 if !have.contains_key(&next) {
                     todo.insert(next);
                 }
@@ -77,19 +77,6 @@ async fn fetch_entries(
         }
     }
     Ok(have.into_values().collect())
-}
-
-/// What an entry points back to: its parents, or a fork genesis's split.
-fn links_of(entry: &SignedEnvelope) -> Vec<Id> {
-    let mut links = entry.envelope.parents.clone();
-    if let Ok(JournalFacts::Genesis {
-        parent: Some(older),
-        ..
-    }) = read_journal_facts(&entry.envelope)
-    {
-        links.extend(older.split);
-    }
-    links
 }
 
 /// The answers to one `WANT` of envelopes: every one, or we stop.

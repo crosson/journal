@@ -168,6 +168,13 @@ impl JournalChecker {
         if fresh.is_empty() && named.is_empty() {
             return Ok(());
         }
+        // A successor's carried entries come from older journals (SPEC §7.3).
+        let journal = Some(self.journal);
+        let entries = &self.entries;
+        let carried = |id: &Id| entries.get(id).is_some_and(|e| e.envelope.log != journal);
+        if self.state.snapshot.is_some() && fresh.iter().any(carried) {
+            return self.check_all(bodies, identities);
+        }
         match self.judge_new(&fresh, &named, bodies, identities) {
             Ok(judged) => self.note_added(&judged),
             Err(NeedsFullCheck) => self.check_all(bodies, identities)?,

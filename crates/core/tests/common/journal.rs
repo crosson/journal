@@ -6,8 +6,8 @@ use journal_core::identity::{
 };
 use journal_core::journal::{
     Admission, Approval, Bodies, Identities, InviteProof, JournalFacts, JournalState, KnobChanges,
-    Knobs, Parent, ParentKind, PostRights, Quorum, ReasonCode, Role, Sweep, Visibility,
-    build_journal, quorum_digest, read_journal_facts,
+    Knobs, Parent, ParentKind, PostRights, Quorum, ReasonCode, Role, SnapshotPart, Sweep,
+    Visibility, build_journal, links_back, quorum_digest,
 };
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
 use journal_core::{
@@ -251,6 +251,77 @@ impl Journal {
         fork
     }
 
+    /// A successor of this journal (SPEC §7.2), founded by `who` with these
+    /// admins: its genesis, then these snapshot parts, numbered here. It
+    /// holds only the entries the parts carry, as a newcomer would.
+    pub fn successor(
+        &self,
+        who: Person,
+        admins: &[Id],
+        split: &[Id],
+        mut parts: Vec<SnapshotPart>,
+    ) -> Journal {
+        let of = parts.len() as u16;
+        for (n, part) in parts.iter_mut().enumerate() {
+            part.part = n as u16 + 1;
+            part.of = of;
+        }
+        self.successor_with(who, admins, split, parts)
+    }
+
+    /// Like `successor`, with the parts exactly as given.
+    pub fn successor_with(
+        &self,
+        who: Person,
+        admins: &[Id],
+        split: &[Id],
+        parts: Vec<SnapshotPart>,
+    ) -> Journal {
+        let facts = JournalFacts::Genesis {
+            admins: admins.to_vec(),
+            knobs: knobs(),
+            parent: Some(Parent {
+                journal: self.id(),
+                split: split.to_vec(),
+                kind: ParentKind::Successor,
+            }),
+        };
+        let mut next = Journal {
+            entries: Vec::new(),
+            bodies: self.bodies.clone(),
+            identities: self.identities.clone(),
+            next_device: self.next_device.clone(),
+        };
+        let key = next.fresh_device(who);
+        let content = words_for(&facts, "RC Hobbyist Forum, Vol. 2");
+        let genesis = next.push_signed(who, &key, &facts, &[], content);
+        let mut before = genesis;
+        let mut carried = Vec::new();
+        for (n, part) in parts.into_iter().enumerate() {
+            carried.extend(part.carried.iter().copied());
+            let facts = JournalFacts::Snapshot(part);
+            let seq = n as u64 + 1;
+            before = next.add_custom(who, &key, &facts, &[before], seq, Some(before));
+        }
+        for id in carried {
+            if let Some(entry) = self.entries.iter().find(|e| e.id == id) {
+                next.entries.push(entry.clone());
+            }
+        }
+        next
+    }
+
+    /// The last snapshot part: new entries in a successor build on it.
+    pub fn snapshot_end(&self) -> Id {
+        let id = self.id();
+        self.entries
+            .iter()
+            .filter(|e| e.envelope.log == Some(id) && e.envelope.entry_type == "journal.snapshot")
+            .max_by_key(|e| e.envelope.seq)
+            .unwrap()
+            .id
+    }
+
     /// These entries and everything they had seen, through older forks too.
     pub fn history_up_to(&self, split: &[Id]) -> Vec<SignedEnvelope> {
         let mut todo = split.to_vec();
@@ -262,15 +333,7 @@ impl Journal {
             let Some(entry) = self.entries.iter().find(|e| e.id == id) else {
                 continue;
             };
-            todo.extend(entry.envelope.parents.iter().copied());
-            let facts = read_journal_facts(&entry.envelope).unwrap();
-            if let JournalFacts::Genesis {
-                parent: Some(older),
-                ..
-            } = facts
-            {
-                todo.extend(older.split);
-            }
+            todo.extend(links_back(entry));
         }
         self.entries
             .iter()
@@ -543,6 +606,7 @@ fn needs_body(facts: &JournalFacts) -> bool {
         | JournalFacts::ModHide { .. }
         | JournalFacts::ModPrune { .. }
         | JournalFacts::Archive { .. }
+        | JournalFacts::Snapshot(_)
         | JournalFacts::RoleGrant { .. }
         | JournalFacts::RoleRevoke { .. } => false,
     }

@@ -47,6 +47,7 @@ pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), Jour
         | JournalFacts::MemberLeave { .. }
         | JournalFacts::RoleGrant { .. }
         | JournalFacts::Archive { .. }
+        | JournalFacts::Snapshot(_)
         | JournalFacts::StarSet { .. }
         | JournalFacts::ContentDelete { .. } => Ok(false),
         JournalFacts::PostCreate { .. } => check_post_words(words),

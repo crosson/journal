@@ -95,7 +95,7 @@ fn check_genesis(
     bodies: &Bodies,
     identities: &Identities,
 ) -> Result<(), JournalError> {
-    let state = start_from_genesis(journal, list, base)?;
+    let state = start_from_genesis(journal, list, base, identities)?;
     let Some(genesis) = list.iter().find(|entry| entry.id == *journal) else {
         return Err(JournalError::NoGenesis);
     };
@@ -127,7 +127,7 @@ pub(crate) fn judge_envelopes(
     voided: &BTreeSet<Id>,
     identities: &Identities,
 ) -> Result<JournalState, JournalError> {
-    let mut state = start_from_genesis(journal, list, base)?;
+    let mut state = start_from_genesis(journal, list, base, identities)?;
     let mut waiting = Vec::new();
     for entry in list.iter().copied() {
         if entry.id == *journal || state.inherited.contains(&entry.id) {

@@ -6,7 +6,7 @@
 
 use iroh::endpoint::{RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr};
-use journal_core::journal::{JournalFacts, read_journal_facts};
+use journal_core::journal::{JournalFacts, ParentKind, read_journal_facts};
 use journal_core::{Id, SignedEnvelope, open_envelope};
 
 use crate::history::{History, fetch_history};
@@ -93,7 +93,9 @@ async fn fetch(
         Ok(JournalFacts::Genesis {
             parent: Some(parent),
             ..
-        }) if login.needs_history => Some(fetch_history(send, recv, &parent.split).await?),
+        }) if login.needs_history && parent.kind == ParentKind::Fork => {
+            Some(fetch_history(send, recv, &parent.split).await?)
+        }
         _ => None,
     };
     Ok(Start {

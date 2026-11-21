@@ -21,9 +21,12 @@ pub struct AdmitInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Member {
     pub identity: Id,
-    /// None for the roots of the invite tree (see `Root`).
+    /// None for the roots of the invite tree (see `Root`). For someone a
+    /// successor's snapshot brought along, its last part.
     pub admit: Option<Id>,
     pub invite: Option<Id>,
+    /// Who invited them, when a snapshot says so (there is no invite entry).
+    pub invited_by: Option<Id>,
     pub bar: u16,
     /// Off probation, as seen from the same past (SPEC §6.4).
     pub graduated: bool,
@@ -40,11 +43,13 @@ impl JournalState {
                     identity: root.identity,
                     admit: None,
                     invite: None,
+                    invited_by: None,
                     bar: 0,
                     graduated: true,
                 });
             }
         }
+        self.add_snapshot_members(&mut members, past);
         // Admits are sorted, so if someone has two, the lower ID counts.
         for (id, info) in self.admits.iter().filter(|(id, _)| self.in_past(past, id)) {
             let counts = !info.needs_approval || self.is_approved(id, past);
@@ -54,6 +59,7 @@ impl JournalState {
                     identity: info.identity,
                     admit: Some(*id),
                     invite: info.invite,
+                    invited_by: None,
                     bar: info.bar,
                     graduated: false,
                 });
@@ -65,6 +71,30 @@ impl JournalState {
         }
         members.sort_by_key(|m| m.identity);
         members
+    }
+
+    /// Members a successor's snapshot brought along (SPEC §7.3). Those on
+    /// probation keep the posts they still need, counted from here.
+    fn add_snapshot_members(&self, members: &mut Vec<Member>, past: &Past) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        if !self.in_past(past, &snapshot.end) {
+            return;
+        }
+        for listed in &snapshot.members {
+            let known = members.iter().any(|m| m.identity == listed.identity);
+            if !known && !self.removed_after(&listed.identity, &snapshot.end, past) {
+                members.push(Member {
+                    identity: listed.identity,
+                    admit: Some(snapshot.end),
+                    invite: None,
+                    invited_by: listed.invited_by,
+                    bar: listed.needs.unwrap_or(0),
+                    graduated: false,
+                });
+            }
+        }
     }
 
     pub fn admins_at(&self, past: &Past) -> Vec<Id> {

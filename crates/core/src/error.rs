@@ -304,12 +304,15 @@ pub enum JournalError {
     SplitOutsideParent,
     ForkMustBePrivate,
     ForkTooDeep,
-    SuccessorNotYet,
     LinksOutsideFork,
     InheritedInvite,
     JournalArchived,
     BadFinalHeads,
     FinalHeadsNotSeen,
+    SnapshotMissing,
+    BadSnapshot,
+    SnapshotOutOfPlace,
+    SnapshotNotSeen,
     UnknownTopic,
 }
 
@@ -407,7 +410,6 @@ impl fmt::Display for JournalError {
             JournalError::SplitOutsideParent => "a split entry is not from the parent journal",
             JournalError::ForkMustBePrivate => "a fork of a private journal must be private",
             JournalError::ForkTooDeep => "too many forks of forks",
-            JournalError::SuccessorNotYet => "successor journals are not supported yet",
             JournalError::LinksOutsideFork => {
                 "a fork's entries may only link to the fork's entries"
             }
@@ -415,6 +417,12 @@ impl fmt::Display for JournalError {
             JournalError::JournalArchived => "this journal is archived; nothing new counts",
             JournalError::BadFinalHeads => "final heads must list 1 to 16 entries with no repeats",
             JournalError::FinalHeadsNotSeen => "an archive must have seen its final heads",
+            JournalError::SnapshotMissing => "the successor's snapshot has not all arrived yet",
+            JournalError::BadSnapshot => "the successor's snapshot is not well formed",
+            JournalError::SnapshotOutOfPlace => {
+                "a snapshot comes only right after a successor's genesis"
+            }
+            JournalError::SnapshotNotSeen => "entries in a successor must come after its snapshot",
         };
         f.write_str(text)
     }

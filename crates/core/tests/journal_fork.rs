@@ -361,18 +361,6 @@ fn forks_of_forks_stop_at_the_limit() {
 }
 
 #[test]
-fn successors_are_not_supported_yet() {
-    let club = club();
-    let parent = Parent {
-        journal: club.journal.id(),
-        split: vec![club.last],
-        kind: ParentKind::Successor,
-    };
-    let successor = club.journal.fork_with(ERIN, &[ERIN.id()], knobs(), parent);
-    assert_eq!(build_error(&successor), JournalError::SuccessorNotYet);
-}
-
-#[test]
 fn the_forks_own_knobs_win_over_the_parents_changes() {
     let mut club = club();
     let raised = club.journal.add(ALICE, &set_probation(10), &[club.last]);

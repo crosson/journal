@@ -37,6 +37,12 @@ pub fn check_entry(
     if state.archived_in(past) {
         return Err(JournalError::JournalArchived);
     }
+    // A successor starts from its snapshot; everything comes after it (§7.3).
+    if let Some(snapshot) = &state.snapshot
+        && !state.in_past(past, &snapshot.end)
+    {
+        return Err(JournalError::SnapshotNotSeen);
+    }
     match facts {
         JournalFacts::Genesis { .. } => Err(JournalError::GenesisNotFirst),
         JournalFacts::Knobs(changes) => {
@@ -94,6 +100,8 @@ pub fn check_entry(
             check_role_revoke(settings, &author, target, *role)?;
             check_any_quorum(state, settings, identities, past, entry, facts)
         }
+        // Snapshot parts are placed with the genesis; one anywhere else is out of place.
+        JournalFacts::Snapshot(_) => Err(JournalError::SnapshotOutOfPlace),
         JournalFacts::Archive { final_heads, .. } => {
             check_archive(state, past, final_heads)?;
             check_any_quorum(state, settings, identities, past, entry, facts)

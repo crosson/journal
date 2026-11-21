@@ -40,7 +40,8 @@ impl Viewer<'_> {
             match &accepted.facts {
                 JournalFacts::Genesis { .. }
                 | JournalFacts::Knobs(_)
-                | JournalFacts::Archive { .. } => {
+                | JournalFacts::Archive { .. }
+                | JournalFacts::Snapshot(_) => {
                     return Touched::Everything;
                 }
                 JournalFacts::TopicCreate { .. } => {
