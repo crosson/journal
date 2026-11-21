@@ -375,7 +375,7 @@ The journal ID (all 33 bytes), node IDs, the invite secret, and the invite entry
 **Self-signed admission (works offline / over USB):**
 1. `invite.create { invite_pub, uses }` — the inviter makes a random 32-byte secret, turns it into an **invite key** (Ed25519 secret key = `BLAKE3-derive_key("jrnl invite key v1", secret)`), and signs an invite holding only the invite key's public half. They share the link/QR with the secret.
 2. `member.admit { invite, invite_sig }` — the **invitee signs their own admission**, and `invite_sig` is the invite key's signature over the `jrnl invite v1` label with journal ID ‖ the joining identity ID. The inviter need not be online.
-3. Valid if: invite created by a member with seats left in their quota; `invite_sig` checks out against `invite_pub`; uses not exhausted **in the admit's own causal past** (two admits made at the same moment may both get in, like the quota leak below — only people holding the secret can cause it, and nobody's membership ever flips after the fact); invite not revoked (revocation cut). Revoking a member also revokes all of their invites (same cut).
+3. Valid if: invite created in this journal (not inherited by a fork, §7.1) by a member with seats left in their quota; `invite_sig` checks out against `invite_pub`; uses not exhausted **in the admit's own causal past** (two admits made at the same moment may both get in, like the quota leak below — only people holding the secret can cause it, and nobody's membership ever flips after the fact); invite not revoked (revocation cut). Revoking a member also revokes all of their invites (same cut).
 
 **Joining over the network** (public or private alike): the link names the invite entry, so the joiner can sign their `member.admit` at once, with that entry as its parent, before holding any of the journal. They log in to a listed peer carrying the admit (§14.7), which the peer checks like any synced entry; then they fetch the genesis (its hash is the journal ID, so it checks itself) and the founder's identity log, start their copy, and sync the rest. Until they hold the journal they can't check that the peer is a member, which is harmless: they have nothing to leak yet, and everything they receive is validated.
 
@@ -458,8 +458,13 @@ Both start with a `journal.genesis` that points backward via `parent`. A **fork*
 journal.genesis { name, description, admins, knobs,
                   parent: { journal, split: [head IDs], kind: "fork" } }
 ```
-- **New ID, shared history.** Everything in the parent's causal past up to `split` is inherited **by reference**. Peers store each entry once (keyed by hash), so forks cost almost no extra disk.
-- **Inherited history is settled** — validated under the parent's rules; not re-checked against the fork's knobs.
+- **New ID, shared history.** Everything in the causal past of `split` is the fork's **inherited history**. Those entries keep their IDs, signatures, and `log` (the parent's ID, or an older journal's in a fork of a fork). A peer may store them once for all journals or keep a copy in each; v1 keeps a copy.
+- **Inherited history is settled.** Each inherited entry gets the verdict the parent would give it if the split and its causal past were all it had. The parent's later entries never count, and the fork's knobs never re-check it. The fork's own entries can't change these verdicts either: genesis is in every fork entry's causal past, so the inherited history is in every fork revocation's causal past (§9.4). Identity logs are the one exception: they belong to people, not journals, so a device revoke or retire cuts in every journal (§4.5).
+- **Split heads** are 1–16 entries of the parent journal. They work like `parents`: genesis waits until the peer holds them and their causal past. A split head that is void in the parent is fine; the fork inherits it as void.
+- **Starting state.** The fork starts from the parent's state as of the split, with three changes from its genesis: the admins are the genesis `admins` only, there are **no mods**, and the knobs are the genesis knobs. Genesis admins who were not members become members, as in any genesis. Everyone else keeps their place: members stay members, members on probation stay on probation (posts they already made still count), and removed people stay removed.
+- **Fresh chains.** Each device starts again at `seq` 0 in the fork (§9.2 step 4). The same `seq` in the parent and the fork is not a fork proof.
+- **Links stay inside the fork.** A fork entry's `parents` name only entries whose `log` is the fork (or its genesis). The fork reaches its inherited history only through genesis, so the parent's later entries can't slip in.
+- **Old invites don't work.** An admit must use an invite made in the fork itself. Otherwise a public invite link from the parent would let strangers into the fork, even a private one. Carried members can make new invites.
 - **Anyone can fork.** A fork only matters if people move to it.
 - **Clean break; no merging.** After the split the journals are independent: the parent's later posts, edits, mod actions **and deletes** never flow into the fork (and vice versa). The original community cannot change a fork's history.
 - **Authors keep control of their own words**, per journal: authors are carried into the fork as members, so they may `content.edit` / `content.delete` their own entries *in the fork* directly. Nobody can edit or delete anyone else's content, and edit history stays visible — so no one can falsify what someone else said.
@@ -470,9 +475,10 @@ journal.genesis { name, description, admins, knobs,
 | Posts, comments, stars, edits | Yes | By reference; original signatures/authorship |
 | Topics | Yes | New admins can reorganize |
 | **Members + invite tree** | **Yes** | No re-invites needed |
+| Probation | Yes, as it was | Posts already made still count |
 | Hides, pins, locks | Yes, as history | New admins can undo |
 | Admins | **No** | Listed fresh in the fork's genesis |
-| Mods | **Optional** | Wizard checkbox → `role.grant` entries |
+| Mods | **No** | A sour fork shouldn't keep the mods it left. New admins may grant again (`role.grant`; wizard checkbox) |
 | Knobs | Copied by default | Forker may change |
 
 ### 7.2 Archive and continue (replaces "chapters")
@@ -541,7 +547,7 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 1. **Structural** (envelope alone): canonical encoding, known version, required fields and facts per type, hash = ID, signature valid. Size limits are checked on `body_len`, before any body is fetched.
 2. **Identity** (identity log): device key certified by current root; cert scope covers journal + action; cert not revoked as of causal past.
 3. **Authorization** (journal causal past): role permits action; target exists; target state allows it (e.g., post not locked).
-4. **Per-device chain**: within each journal, each device's entries carry a sequence number and reference that device's previous entry: the first is `seq` 0 with no `prev`; each later one has `seq` one more than its `prev`, which must be the same device's entry in this journal. Two entries whose envelopes pass (whatever their bodies) with the same sequence number = **cryptographic proof of misbehavior** (the key is in someone else's hands): **both are void**, anything that device builds on either waits, and the proof is kept against the **device** (like a bad-body proof, §9.7). The owner recovers by revoking the device. This prevents backdating. An entry rejected for its envelope, or still waiting, never counts toward a fork: peers that dropped it must reach the same verdict as peers that saw it. Each entry of a fork is checked as if that fork were not there, so voiding one side can't undo the fork. Bodies never matter here, so peers with and without a body agree.
+4. **Per-device chain**: within each journal, each device's entries carry a sequence number and reference that device's previous entry: the first is `seq` 0 with no `prev`; each later one has `seq` one more than its `prev`, which must be the same device's entry in this journal (its `log` is this journal; entries inherited by a fork never count, §7.1). Two entries whose envelopes pass (whatever their bodies) with the same sequence number = **cryptographic proof of misbehavior** (the key is in someone else's hands): **both are void**, anything that device builds on either waits, and the proof is kept against the **device** (like a bad-body proof, §9.7). The owner recovers by revoking the device. This prevents backdating. An entry rejected for its envelope, or still waiting, never counts toward a fork: peers that dropped it must reach the same verdict as peers that saw it. Each entry of a fork is checked as if that fork were not there, so voiding one side can't undo the fork. Bodies never matter here, so peers with and without a body agree.
 5. **Body** (§9.7): the body matches `body_hash` and passes the body rules (§8), unless the entry is covered by a delete, prune, or hide.
 
 ### 9.3 Authorization table
@@ -766,7 +772,7 @@ Body {                   // stored alongside the envelope, not inside it
 
 One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), and an **archive successor** (`parent.kind = successor`).
 
-**Genesis rules:** it is the journal's first entry (`seq` 0, `prev` null, no `parents`). It lists every knob; code never fills in defaults, so changing a default can't change what an old journal means. `admins` includes the founder (the entry's `author`), has no repeats, and holds at most 16. Every other entry lists at least one parent, so genesis is in every entry's causal past. The founder and the genesis admins are **members from the start**: never on probation, with no inviter — they are the roots of the invite tree.
+**Genesis rules:** it is the journal's first entry (`seq` 0, `prev` null, no `parents`). It lists every knob; code never fills in defaults, so changing a default can't change what an old journal means. `admins` includes the founder (the entry's `author`), has no repeats, and holds at most 16. Every other entry of the journal lists at least one parent, so genesis is in every entry's causal past. A fork or successor genesis still has no `parents`; it reaches its parent journal only through `parent.split` (§7.1). The founder and the genesis admins are **members from the start**: never on probation, with no inviter — they are the roots of the invite tree.
 
 **Membership**
 | Type | Facts | Words |
