@@ -42,6 +42,9 @@ pub enum CliError {
     Io(io::ErrorKind),
     Store(StoreError),
     BadNodeKeyFile,
+    /// An older invite link, without the invite entry a network join needs.
+    NoEntryInLink,
+    NoPeersInLink,
     /// Not a node ID, or a node ID with a bad `@IP:PORT`.
     BadPeer(String),
     Network(String),
@@ -77,6 +80,12 @@ impl fmt::Display for CliError {
             CliError::NoGenesisInExport => f.write_str("the export is missing the journal's start"),
             CliError::ManyJournalsInExport => f.write_str("the export holds more than one journal"),
             CliError::BadNodeKeyFile => f.write_str("the node key file is damaged"),
+            CliError::NoEntryInLink => {
+                f.write_str("this link is too old to join over the network; ask for a new one")
+            }
+            CliError::NoPeersInLink => {
+                f.write_str("this link names no peers; add one with --via PEER")
+            }
             CliError::BadPeer(text) => {
                 write!(f, "not a peer: {text} (use NODE_ID or NODE_ID@IP:PORT)")
             }

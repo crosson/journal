@@ -25,19 +25,20 @@ fn second_word(printed: &str) -> String {
 }
 
 /// Start `journal serve --lan` and read its node ID and an IPv4 address.
-fn serve(home: &Path) -> (Child, String) {
+fn serve(home: &Path) -> (Server, String) {
     serve_on(home, "0")
 }
 
-fn serve_on(home: &Path, port: &str) -> (Child, String) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_journal"))
+fn serve_on(home: &Path, port: &str) -> (Server, String) {
+    let child = Command::new(env!("CARGO_BIN_EXE_journal"))
         .arg("--home")
         .arg(home)
         .args(["serve", "--lan", "--port", port])
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut server = Server(child);
+    let mut lines = BufReader::new(server.0.stdout.take().unwrap()).lines();
     let mut node = String::new();
     let mut address = String::new();
     for line in lines.by_ref() {
@@ -59,14 +60,23 @@ fn serve_on(home: &Path, port: &str) -> (Child, String) {
         !node.is_empty() && !address.is_empty(),
         "serve printed no address"
     );
-    (child, format!("{node}@{address}"))
+    (server, format!("{node}@{address}"))
 }
 
-/// Stop it the way a person would: Ctrl-C.
-fn stop(mut child: Child) {
-    let pid = child.id().to_string();
-    let _ = Command::new("kill").args(["-INT", &pid]).status();
-    child.wait().unwrap();
+/// A running `journal serve`, stopped even when a test fails partway.
+struct Server(Child);
+
+impl Drop for Server {
+    /// Stop it the way a person would: Ctrl-C.
+    fn drop(&mut self) {
+        let pid = self.0.id().to_string();
+        let _ = Command::new("kill").args(["-INT", &pid]).status();
+        let _ = self.0.wait();
+    }
+}
+
+fn stop(server: Server) {
+    drop(server);
 }
 
 #[test]
@@ -163,4 +173,87 @@ fn peers_file(home: &Path) -> std::path::PathBuf {
         .unwrap()
         .path();
     folder.join("peers")
+}
+
+/// Run `journal`, expecting it to fail; returns what it said on stderr.
+fn run_failing(home: &Path, words: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_journal"))
+        .arg("--home")
+        .arg(home)
+        .args(words)
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "journal {words:?} should fail");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+/// Alice founds a journal and posts; Bob joins it over the network alone.
+fn join_over_the_network(private: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let alice = dir.path().join("alice");
+    let bob = dir.path().join("bob");
+    run(&alice, &["init"]);
+    run(&bob, &["init"]);
+    let mut create = vec!["create", "Club"];
+    if private {
+        create.push("--private");
+    }
+    run(&alice, &create);
+    run(
+        &alice,
+        &["Club", "post", "General", "Welcome", "--text", "hello all"],
+    );
+    let invite = run(&alice, &["Club", "invite"]);
+    let link = invite.lines().last().unwrap().to_string();
+    assert!(link.contains("&entry="), "{link}");
+
+    let (server, peer) = serve(&alice);
+    let joined = run(&bob, &["join", &link, "--via", &peer, "--lan"]);
+    stop(server);
+
+    assert!(joined.contains("Joined"), "{joined}");
+    assert!(
+        !joined.contains("hasn't counted"),
+        "Bob is a member: {joined}"
+    );
+    assert!(run(&bob, &["Club", "list"]).contains("Welcome"));
+    assert!(
+        run(&alice, &["Club", "members"]).contains("probation"),
+        "Alice has Bob"
+    );
+}
+
+#[test]
+fn joining_a_public_journal_over_the_network() {
+    join_over_the_network(false);
+}
+
+#[test]
+fn joining_a_private_journal_over_the_network() {
+    join_over_the_network(true);
+}
+
+#[test]
+fn a_wrong_invite_secret_joins_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let alice = dir.path().join("alice");
+    let bob = dir.path().join("bob");
+    run(&alice, &["init"]);
+    run(&bob, &["init"]);
+    run(&alice, &["create", "Club", "--private"]);
+    let invite = run(&alice, &["Club", "invite"]);
+    let link = invite.lines().last().unwrap();
+    // Change one hex digit of the secret.
+    let at = link.find("invite=").unwrap() + "invite=".len();
+    let digit = if &link[at..=at] == "0" { "1" } else { "0" };
+    let bad = format!("{}{digit}{}", &link[..at], &link[at + 1..]);
+
+    let (server, peer) = serve(&alice);
+    let said = run_failing(&bob, &["join", &bad, "--via", &peer, "--lan"]);
+    stop(server);
+    assert!(!said.is_empty());
+    assert!(
+        !run(&bob, &["journals"]).contains("Club"),
+        "nothing half joined"
+    );
 }

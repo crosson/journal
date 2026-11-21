@@ -1,0 +1,195 @@
+//! Joining over the network (SPEC §6.6): sign our admit from the link alone,
+//! fetch the journal's start from a peer (logging in with the admit if it
+//! is private), start our copy, then sync the rest.
+
+use std::fs;
+use std::sync::{Arc, Mutex};
+
+use journal_core::body::Body;
+use journal_core::cbor::Value;
+use journal_core::journal::{InviteProof, JournalFacts};
+use journal_core::registry::journal_words_key;
+use journal_core::{Id, Seed, SignedEnvelope, invite_key};
+use journal_daemon::{Node, PeerAddr};
+use journal_store::{IdentityStore, JournalStore};
+use journal_sync::join::{JoinLogin, Start};
+use journal_sync::net::{Ending, Shared};
+use journal_sync::peers::KnownPeers;
+use journal_sync::session::{Local, Me};
+
+use crate::error::CliError;
+use crate::home::Home;
+use crate::journals::{folder_for, my_ids};
+use crate::known_peers;
+use crate::me::{self, MyIdentity};
+use crate::sharing::{Link, read_link};
+use crate::sign::{Draft, sign_draft};
+
+/// How a network join went.
+pub struct Joined {
+    pub journal: Id,
+    pub branch: u32,
+    /// Our admit counts already: we are a member.
+    pub member: bool,
+    pub entries: usize,
+}
+
+/// Join with this link, from its peers and `via`.
+pub async fn join_online(
+    home: &Home,
+    seed: &Seed,
+    link_text: &str,
+    via: Option<PeerAddr>,
+    node: &Node,
+) -> Result<Joined, CliError> {
+    let link = read_link(link_text)?;
+    let secret = link.secret.ok_or(CliError::NoInviteInLink)?;
+    let entry = link.entry.ok_or(CliError::NoEntryInLink)?;
+    let folder = folder_for(home, &link.journal);
+    if folder.exists() {
+        return Err(CliError::AlreadyHere);
+    }
+    let peers = peers_to_try(&link, via);
+    let MyIdentity { branch, id, device } = me::new_identity(home, seed)?;
+    let admit = sign_admit(&link.journal, &entry, &secret, &id, &device)?;
+    let identity_store = IdentityStore::open(&home.identities_dir())?;
+    let login = JoinLogin {
+        me: Me {
+            identity: id,
+            device,
+        },
+        log: identity_store.entries(&id)?,
+        admit,
+    };
+    let (start, from) = fetch_from_any(node, &peers, link.journal, &login).await?;
+    let result = start_and_sync(home, &link, branch, login, start, from, node).await;
+    if result.is_err() && folder.exists() {
+        // Leave nothing half joined, so trying again starts clean.
+        fs::remove_dir_all(&folder)?;
+    }
+    result
+}
+
+/// `via` first, then the link's peers.
+fn peers_to_try(link: &Link, via: Option<PeerAddr>) -> Vec<PeerAddr> {
+    let mut peers: Vec<PeerAddr> = via.into_iter().collect();
+    for id in &link.peers {
+        if !peers.iter().any(|p| p.id == *id) {
+            peers.push(PeerAddr {
+                id: *id,
+                addr: None,
+            });
+        }
+    }
+    peers
+}
+
+/// Our admit, from the link alone: the invite entry is its parent.
+fn sign_admit(
+    journal: &Id,
+    invite: &Id,
+    secret: &[u8; 32],
+    me: &Id,
+    device: &journal_core::SecretKey,
+) -> Result<SignedEnvelope, CliError> {
+    let sig = invite_key(secret).sign_invite(journal, me);
+    let facts = JournalFacts::MemberAdmit {
+        invite: Some(InviteProof {
+            invite: *invite,
+            sig,
+        }),
+    };
+    let draft = Draft {
+        log: Some(*journal),
+        author: Some(*me),
+        entry_type: facts.entry_type().to_string(),
+        facts: facts.to_value(),
+        seq: 0,
+        prev: None,
+        parents: vec![*invite],
+        words: None,
+        not_before: 0,
+    };
+    Ok(sign_draft(draft, device)?.entry)
+}
+
+async fn fetch_from_any(
+    node: &Node,
+    peers: &[PeerAddr],
+    journal: Id,
+    login: &JoinLogin,
+) -> Result<(Start, PeerAddr), CliError> {
+    if peers.is_empty() {
+        return Err(CliError::NoPeersInLink);
+    }
+    let mut last = String::new();
+    for peer in peers {
+        match node.fetch_start(peer, journal, login).await {
+            Ok(start) => return Ok((start, *peer)),
+            Err(error) => last = error.to_string(),
+        }
+    }
+    Err(CliError::Network(last))
+}
+
+async fn start_and_sync(
+    home: &Home,
+    link: &Link,
+    branch: u32,
+    login: JoinLogin,
+    start: Start,
+    from: PeerAddr,
+    node: &Node,
+) -> Result<Joined, CliError> {
+    let identity_store = IdentityStore::open(&home.identities_dir())?;
+    identity_store.add_many(&start.founder_log)?;
+    let identities = identity_store.load_all()?;
+    let folder = folder_for(home, &link.journal);
+    let owners = my_ids(home)?;
+    let mut store =
+        JournalStore::create(&folder, &start.genesis, &start.body, &identities, &owners)?;
+    // It waits for its invite, which the sync brings.
+    let admit = login.admit.id;
+    store.add_batch(std::slice::from_ref(&login.admit), &[], &identities)?;
+    fs::write(folder.join("me"), branch.to_string())?;
+    fs::write(folder.join("name"), journal_name(&start.body))?;
+    let mut peers = KnownPeers::new();
+    peers.add(from.id, from.addr);
+    for id in &link.peers {
+        peers.add(*id, None);
+    }
+    let local: Shared = Arc::new(Mutex::new(Local {
+        store,
+        identity_store,
+        identities,
+        me: Some(login.me),
+        peers,
+    }));
+    let ending = node.sync_once(&local, &from).await?;
+    let local = local
+        .lock()
+        .map_err(|_| CliError::Network("the sync crashed".into()))?;
+    known_peers::save(home, &link.journal, &local.peers)?;
+    if ending == Ending::Closed {
+        return Err(CliError::Network(
+            "the peer stopped sharing this journal".into(),
+        ));
+    }
+    Ok(Joined {
+        journal: link.journal,
+        branch,
+        member: local.store.state().accepted.contains_key(&admit),
+        entries: local.store.placed().len(),
+    })
+}
+
+fn journal_name(genesis_body: &[u8]) -> String {
+    let body = Body::decode(genesis_body).ok();
+    match body
+        .as_ref()
+        .and_then(|b| b.content.map_get(journal_words_key::NAME))
+    {
+        Some(Value::Text(name)) => name.clone(),
+        _ => String::new(),
+    }
+}

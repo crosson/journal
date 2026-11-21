@@ -13,6 +13,7 @@ pub enum Command {
     CreateJournal {
         name: String,
         blank: bool,
+        private: bool,
     },
     ListJournals,
     CreateTopic {
@@ -74,6 +75,12 @@ pub enum Command {
     Join {
         link: String,
         dir: PathBuf,
+    },
+    /// Join over the network, from the link's peers or `via`.
+    JoinOnline {
+        link: String,
+        via: Option<String>,
+        lan: bool,
     },
     Import {
         dir: PathBuf,
@@ -152,6 +159,8 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let mods_only = take_flag(&mut words, "--mods-only");
     let reveal = take_flag(&mut words, "--reveal");
     let lan = take_flag(&mut words, "--lan");
+    let private = take_flag(&mut words, "--private");
+    let via = take_value(&mut words, "--via")?;
     let port = match take_value(&mut words, "--port")? {
         None => 0,
         Some(n) => n
@@ -186,6 +195,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         ["create", name] => Command::CreateJournal {
             name: name.to_string(),
             blank,
+            private,
         },
         ["journals"] => Command::ListJournals,
         [journal, "topic", "create", title] => Command::CreateTopic {
@@ -247,6 +257,11 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         [journal, "export", dir] => Command::Export {
             journal: journal.to_string(),
             dir: PathBuf::from(dir),
+        },
+        ["join", link] => Command::JoinOnline {
+            link: link.to_string(),
+            via,
+            lan,
         },
         ["join", link, dir] => Command::Join {
             link: link.to_string(),
@@ -338,8 +353,12 @@ not inside a journal:
   whoami                show where your data lives and your identities
   identity new          make a fresh identity (create and join make one too)
   journals              list your journals
-  create NAME [--blank] found a journal with a fresh identity; the Classic
-                        forum (Admin + General topics, pinned Rules) unless --blank
+  create NAME [--blank] [--private]
+                        found a journal with a fresh identity; the Classic
+                        forum (Admin + General topics, pinned Rules) unless
+                        --blank; --private shares it only with members
+  join LINK [--via PEER] [--lan]
+                        join over the network, from the link's peers or PEER
   join LINK DIR         join with an invite link, reading DIR (an export)
   import DIR            take in an export of a journal you are in
   serve [--lan] [--port N]

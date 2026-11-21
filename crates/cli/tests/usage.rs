@@ -21,6 +21,7 @@ fn filled(usage: &str) -> Vec<String> {
             "LINK" => "jrnl:00",
             "DIR" => "/tmp/usb",
             "N" => "2",
+            "PEER" => "abcd@127.0.0.1:1",
             other => other,
         })
         .map(str::to_string)
@@ -29,8 +30,11 @@ fn filled(usage: &str) -> Vec<String> {
 
 #[test]
 fn every_usage_line_is_a_real_command() {
-    for (_, usage, _) in TOP {
-        assert!(parse(&filled(usage)).is_ok(), "{usage}");
+    // A line may show more than one form: "join LINK ..., or join LINK DIR".
+    for (_, line, _) in TOP {
+        for usage in line.split(", or ") {
+            assert!(parse(&filled(usage)).is_ok(), "{usage}");
+        }
     }
     for (_, usage, _) in IN_JOURNAL {
         let mut words = vec!["RC".to_string()];

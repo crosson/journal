@@ -15,6 +15,7 @@ pub mod journals;
 pub mod known_peers;
 pub mod me;
 pub mod moderation;
+pub mod net_join;
 pub mod node_key;
 pub mod peer;
 pub mod read;

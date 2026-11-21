@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use journal_core::cbor::Value;
-use journal_core::journal::{Identities, JournalFacts, Knobs};
+use journal_core::journal::{Admission, Identities, JournalFacts, Knobs, Visibility};
 use journal_core::registry::journal_words_key;
 use journal_core::{Id, Seed};
 use journal_store::{IdentityStore, JournalStore};
@@ -34,11 +34,22 @@ pub struct JournalInfo {
 }
 
 /// Found a journal: a fresh identity for you, then the genesis.
-pub fn create(home: &Home, seed: &Seed, name: &str) -> Result<OpenJournal, CliError> {
+/// A private journal is shared only with members (SPEC §6.7).
+pub fn create(
+    home: &Home,
+    seed: &Seed,
+    name: &str,
+    private: bool,
+) -> Result<OpenJournal, CliError> {
     let me = me::new_identity(home, seed)?;
+    let mut knobs = Knobs::defaults();
+    if private {
+        knobs.visibility = Visibility::Private;
+        knobs.admission = Admission::Invite;
+    }
     let facts = JournalFacts::Genesis {
         admins: vec![me.id],
-        knobs: Knobs::defaults(),
+        knobs,
         parent: None,
     };
     let words = Value::Map(vec![

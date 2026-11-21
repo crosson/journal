@@ -17,7 +17,11 @@ pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<
         Command::Init => init(home, out)?,
         Command::WhoAmI => whoami(home, out)?,
         Command::NewIdentity => new_identity(home, out)?,
-        Command::CreateJournal { name, blank } => create_journal(home, &name, blank, out)?,
+        Command::CreateJournal {
+            name,
+            blank,
+            private,
+        } => create_journal(home, &name, blank, private, out)?,
         Command::ListJournals => list_journals(home, out)?,
         Command::CreateTopic {
             journal,
@@ -110,10 +114,11 @@ fn create_journal(
     home: &Home,
     name: &str,
     blank: bool,
+    private: bool,
     out: &mut impl Write,
 ) -> Result<(), CliError> {
     let seed = home.read_seed()?;
-    let mut open = journals::create(home, &seed, name)?;
+    let mut open = journals::create(home, &seed, name, private)?;
     if !blank {
         topics::classic_template(&mut open)?;
     }

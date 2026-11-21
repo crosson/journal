@@ -8,8 +8,12 @@ pub const TOP: &[(&str, &str, Option<Hint>)] = &[
     ("whoami", "whoami", None),
     ("identity", "identity new", None),
     ("journals", "journals", None),
-    ("create", "create NAME [--blank]", None),
-    ("join", "join LINK DIR", Some(Hint::Link)),
+    ("create", "create NAME [--blank] [--private]", None),
+    (
+        "join",
+        "join LINK [--via PEER] [--lan], or join LINK DIR",
+        Some(Hint::Link),
+    ),
     ("import", "import DIR", Some(Hint::Dir)),
     ("serve", "serve [--lan] [--port N]", None),
 ];

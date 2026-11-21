@@ -36,22 +36,26 @@ pub struct Link {
     pub secret: Option<[u8; 32]>,
     /// Node IDs to sync with first.
     pub peers: Vec<[u8; 32]>,
+    /// The invite entry, so a joiner can admit themselves before holding
+    /// the journal (SPEC §6.6).
+    pub entry: Option<Id>,
 }
 
 /// Make an invite and return its link:
-/// `jrnl:<journal>?peer=<our node>&invite=<secret>`.
+/// `jrnl:<journal>?peer=<our node>&invite=<secret>&entry=<invite entry>`.
 pub fn invite(open: &mut OpenJournal, uses: u16, node: &[u8; 32]) -> Result<String, CliError> {
     let secret = random_32()?;
     let facts = JournalFacts::InviteCreate {
         invite_pub: invite_key(&secret).public_key(),
         uses,
     };
-    write_entry(open, &facts, None)?;
+    let entry = write_entry(open, &facts, None)?;
     Ok(format!(
-        "jrnl:{}?peer={}&invite={}",
+        "jrnl:{}?peer={}&invite={}&entry={}",
         id_to_hex(&open.store.id()),
         to_hex(node),
-        to_hex(&secret)
+        to_hex(&secret),
+        id_to_hex(&entry)
     ))
 }
 
@@ -64,17 +68,21 @@ pub fn read_link(link: &str) -> Result<Link, CliError> {
     let journal = id_from_hex(journal).ok_or_else(bad)?;
     let mut secret = None;
     let mut peers = Vec::new();
+    let mut entry = None;
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         if let Some(value) = pair.strip_prefix("invite=") {
             secret = Some(bytes_32(value).ok_or_else(bad)?);
         } else if let Some(value) = pair.strip_prefix("peer=") {
             peers.push(bytes_32(value).ok_or_else(bad)?);
+        } else if let Some(value) = pair.strip_prefix("entry=") {
+            entry = Some(id_from_hex(value).ok_or_else(bad)?);
         }
     }
     Ok(Link {
         journal,
         secret,
         peers,
+        entry,
     })
 }
 
@@ -89,6 +97,7 @@ pub fn join(home: &Home, seed: &Seed, link: &str, dir: &Path) -> Result<OpenJour
         journal,
         secret,
         peers,
+        ..
     } = read_link(link)?;
     let secret = secret.ok_or(CliError::NoInviteInLink)?;
     let folder = folder_for(home, &journal);

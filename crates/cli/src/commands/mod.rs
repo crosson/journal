@@ -39,7 +39,9 @@ pub fn dispatch(
         | Command::GrantMod { .. }
         | Command::Members { .. }
         | Command::ModLog { .. } => moderate::run_moderation(home, command, out)?,
-        Command::Serve { .. } | Command::Sync { .. } => network::run_network(home, command, out)?,
+        Command::Serve { .. } | Command::Sync { .. } | Command::JoinOnline { .. } => {
+            network::run_network(home, command, out)?
+        }
         command => posts::run_content(home, command, input, out)?,
     }
     Ok(())

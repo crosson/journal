@@ -15,6 +15,7 @@ use crate::hex::{digest_hex, to_hex};
 use crate::home::Home;
 use crate::journals::{self, OpenJournal};
 use crate::known_peers;
+use crate::net_join::join_online;
 use crate::node_key::node_key;
 use crate::peer::{parse_peer, peer_text};
 
@@ -36,8 +37,33 @@ pub fn run_network(home: &Home, command: Command, out: &mut impl Write) -> Resul
             let open = journals::open(home, &journal)?;
             runtime.block_on(sync(home, open, &peers, network(lan, 0), out))
         }
+        Command::JoinOnline { link, via, lan } => {
+            let via = via.map(|p| parse_peer(&p)).transpose()?;
+            runtime.block_on(join(home, &link, via, network(lan, 0), out))
+        }
         _ => Ok(()),
     }
+}
+
+async fn join(
+    home: &Home,
+    link: &str,
+    via: Option<PeerAddr>,
+    network: Network,
+    out: &mut impl Write,
+) -> Result<(), CliError> {
+    let seed = home.read_seed()?;
+    let node = Node::start(node_key(home)?, network).await?;
+    let joined = join_online(home, &seed, link, via, &node).await;
+    node.close().await;
+    let joined = joined?;
+    writeln!(out, "Joined {}", digest_hex(&joined.journal))?;
+    writeln!(out, "You are identity {} in it.", joined.branch)?;
+    writeln!(out, "{} entries so far.", joined.entries)?;
+    if !joined.member {
+        writeln!(out, "Your admit hasn't counted yet; sync again later.")?;
+    }
+    Ok(())
 }
 
 fn network(lan: bool, port: u16) -> Network {
