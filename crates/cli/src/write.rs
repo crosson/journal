@@ -20,7 +20,7 @@ pub fn write_entry(
 ) -> Result<Id, CliError> {
     let my_device = open.me.device.public_key();
     let journal = open.store.id();
-    let mine = last_entry_by(open.store.placed(), &my_device);
+    let mine = last_entry_by(open.store.placed(), &my_device, &journal);
     let parents = choose_parents(open.store.state(), open.store.placed(), mine.map(|e| e.id));
     let not_before = open
         .store
@@ -54,25 +54,30 @@ pub fn write_entry(
     }
 }
 
-/// This device's latest entry in the journal: the end of its chain.
+/// This device's latest entry in the journal: the end of its chain. A
+/// fork's inherited entries don't count: a device starts again at 0 (SPEC §7.1).
 fn last_entry_by<'a>(
     entries: &'a [SignedEnvelope],
     device: &journal_core::PublicKey,
+    journal: &Id,
 ) -> Option<&'a SignedEnvelope> {
+    let own = |e: &SignedEnvelope| e.id == *journal || e.envelope.log == Some(*journal);
     entries
         .iter()
-        .filter(|e| e.envelope.signer == *device)
+        .filter(|e| e.envelope.signer == *device && own(e))
         .max_by_key(|e| e.envelope.seq)
 }
 
 /// The heads: placed entries nothing else points to yet. Newest first, at
-/// most 16, always with our own last entry (SPEC §9.2).
+/// most 16, always with our own last entry (SPEC §9.2). Never a fork's
+/// inherited entries: fork entries link only to fork entries (SPEC §7.1).
 pub fn choose_parents(
     state: &JournalState,
     placed: &[SignedEnvelope],
     mine: Option<Id>,
 ) -> Vec<Id> {
-    let usable = |id: &Id| state.accepted.contains_key(id) || state.links.contains_key(id);
+    let placed_here = |id: &Id| state.accepted.contains_key(id) || state.links.contains_key(id);
+    let usable = |id: &Id| state.is_own(id) && placed_here(id);
     let pointed_at: BTreeSet<Id> = placed
         .iter()
         .flat_map(|e| e.envelope.parents.iter().copied())

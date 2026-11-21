@@ -9,6 +9,7 @@ mod commands;
 pub mod content;
 pub mod error;
 pub mod export;
+pub mod fork;
 pub mod hex;
 pub mod home;
 pub mod journals;

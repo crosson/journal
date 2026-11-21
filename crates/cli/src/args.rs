@@ -16,6 +16,11 @@ pub enum Command {
         private: bool,
     },
     ListJournals,
+    Fork {
+        journal: String,
+        name: String,
+        private: bool,
+    },
     CreateTopic {
         journal: String,
         title: String,
@@ -204,6 +209,11 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             description,
             mods_only,
         },
+        [journal, "fork", name] => Command::Fork {
+            journal: journal.to_string(),
+            name: name.to_string(),
+            private,
+        },
         [journal, "topics"] => Command::ListTopics {
             journal: journal.to_string(),
         },
@@ -368,6 +378,8 @@ not inside a journal:
   help                  show this
 
 inside a journal (JOURNAL is its name, or the start of its ID):
+  JOURNAL fork NAME [--private]     start a new journal with the same members and
+                                    history, and you as its only admin
   JOURNAL topics
   JOURNAL topic create TITLE [--mods-only] [--description TEXT]
   JOURNAL list [TOPIC]              posts, pinned first, then latest activity

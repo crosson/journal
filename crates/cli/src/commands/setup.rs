@@ -10,7 +10,7 @@ use crate::args::Command;
 use crate::error::CliError;
 use crate::hex::{digest_hex, short};
 use crate::home::Home;
-use crate::{journals, me, topics};
+use crate::{fork, journals, me, topics};
 
 pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     match command {
@@ -23,6 +23,11 @@ pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<
             private,
         } => create_journal(home, &name, blank, private, out)?,
         Command::ListJournals => list_journals(home, out)?,
+        Command::Fork {
+            journal,
+            name,
+            private,
+        } => fork_journal(home, &journal, &name, private, out)?,
         Command::CreateTopic {
             journal,
             title,
@@ -124,6 +129,28 @@ fn create_journal(
     }
     writeln!(out, "Founded '{name}': {}", digest_hex(&open.store.id()))?;
     writeln!(out, "You are identity {} in it.", open.me.branch)?;
+    Ok(())
+}
+
+fn fork_journal(
+    home: &Home,
+    journal: &str,
+    name: &str,
+    private: bool,
+    out: &mut impl Write,
+) -> Result<(), CliError> {
+    home.read_seed()?;
+    let open = fork::fork(home, journal, name, private)?;
+    writeln!(
+        out,
+        "Forked into '{name}': {}",
+        digest_hex(&open.store.id())
+    )?;
+    writeln!(
+        out,
+        "You are its admin, as identity {}. Members and history came along.",
+        open.me.branch
+    )?;
     Ok(())
 }
 

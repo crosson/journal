@@ -6,12 +6,12 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use journal_core::cbor::Value;
 use journal_core::journal::{Admission, Identities, JournalFacts, Knobs, Visibility};
 use journal_core::registry::journal_words_key;
-use journal_core::{Id, Seed};
+use journal_core::{Id, Seed, SignedEnvelope};
 use journal_store::{IdentityStore, JournalStore};
 
 use crate::error::CliError;
@@ -52,6 +52,25 @@ pub fn create(
         knobs,
         parent: None,
     };
+    let (genesis, body) = sign_genesis(&me, &facts, name)?;
+    let identities = IdentityStore::open(&home.identities_dir())?.load_all()?;
+    let folder = folder_for(home, &genesis.id);
+    let owners = my_ids(home)?;
+    let store = JournalStore::create(&folder, &genesis, &body, &identities, &owners)?;
+    save_cli_files(&folder, &me, name)?;
+    Ok(OpenJournal {
+        store,
+        me,
+        identities,
+    })
+}
+
+/// Sign a genesis as you, named `name`. Returns it and its body.
+pub(crate) fn sign_genesis(
+    me: &MyIdentity,
+    facts: &JournalFacts,
+    name: &str,
+) -> Result<(SignedEnvelope, Vec<u8>), CliError> {
     let words = Value::Map(vec![
         (
             Value::Uint(journal_words_key::NAME),
@@ -75,17 +94,15 @@ pub fn create(
     };
     let signed = sign_draft(draft, &me.device)?;
     let body = signed.body.ok_or(CliError::NotAccepted)?;
-    let identities = IdentityStore::open(&home.identities_dir())?.load_all()?;
-    let folder = folder_for(home, &signed.entry.id);
-    let owners = my_ids(home)?;
-    let store = JournalStore::create(&folder, &signed.entry, &body, &identities, &owners)?;
+    Ok((signed.entry, body))
+}
+
+/// The CLI's two small files in a journal folder: which identity is yours
+/// there, and the journal's name.
+pub(crate) fn save_cli_files(folder: &Path, me: &MyIdentity, name: &str) -> Result<(), CliError> {
     fs::write(folder.join("me"), me.branch.to_string())?;
     fs::write(folder.join("name"), name)?;
-    Ok(OpenJournal {
-        store,
-        me,
-        identities,
-    })
+    Ok(())
 }
 
 /// Open a journal by its name or the start of its ID.

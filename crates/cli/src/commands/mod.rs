@@ -25,6 +25,7 @@ pub fn dispatch(
         | Command::NewIdentity
         | Command::CreateJournal { .. }
         | Command::ListJournals
+        | Command::Fork { .. }
         | Command::CreateTopic { .. }
         | Command::ListTopics { .. } => setup::run_setup(home, command, out)?,
         Command::Invite { .. }
