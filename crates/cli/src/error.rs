@@ -84,10 +84,13 @@ impl fmt::Display for CliError {
                 f.write_str("this link is too old to join over the network; ask for a new one")
             }
             CliError::NoPeersInLink => {
-                f.write_str("this link names no peers; add one with --via PEER")
+                f.write_str("this link names no peers; add one with --via NODE_ID@IP:PORT")
             }
             CliError::BadPeer(text) => {
-                write!(f, "not a peer: {text} (use NODE_ID or NODE_ID@IP:PORT)")
+                write!(
+                    f,
+                    "not a peer: {text} (use NODE_ID, NODE_ID@IP:PORT, or IP:PORT with join)"
+                )
             }
             CliError::Network(why) => write!(f, "{why}"),
             CliError::NotAnExport(dir) => {

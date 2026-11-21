@@ -22,6 +22,7 @@ use crate::home::Home;
 use crate::journals::{folder_for, my_ids};
 use crate::known_peers;
 use crate::me::{self, MyIdentity};
+use crate::peer::Via;
 use crate::sharing::{Link, read_link};
 use crate::sign::{Draft, sign_draft};
 
@@ -39,7 +40,7 @@ pub async fn join_online(
     home: &Home,
     seed: &Seed,
     link_text: &str,
-    via: Option<PeerAddr>,
+    via: Option<Via>,
     node: &Node,
 ) -> Result<Joined, CliError> {
     let link = read_link(link_text)?;
@@ -70,9 +71,21 @@ pub async fn join_online(
     result
 }
 
-/// `via` first, then the link's peers.
-fn peers_to_try(link: &Link, via: Option<PeerAddr>) -> Vec<PeerAddr> {
-    let mut peers: Vec<PeerAddr> = via.into_iter().collect();
+/// `via` first, then the link's peers. An address alone goes with the
+/// link's peers: the node there must prove it is one of them.
+pub fn peers_to_try(link: &Link, via: Option<Via>) -> Vec<PeerAddr> {
+    let mut peers: Vec<PeerAddr> = match via {
+        Some(Via::Peer(peer)) => vec![peer],
+        Some(Via::Address(addr)) => link
+            .peers
+            .iter()
+            .map(|id| PeerAddr {
+                id: *id,
+                addr: Some(addr),
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     for id in &link.peers {
         if !peers.iter().any(|p| p.id == *id) {
             peers.push(PeerAddr {

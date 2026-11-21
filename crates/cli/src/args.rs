@@ -357,8 +357,9 @@ not inside a journal:
                         found a journal with a fresh identity; the Classic
                         forum (Admin + General topics, pinned Rules) unless
                         --blank; --private shares it only with members
-  join LINK [--via PEER] [--lan]
-                        join over the network, from the link's peers or PEER
+  join LINK [--via ADDRESS] [--lan]
+                        join over the network, from the link's peers;
+                        ADDRESS (IP:PORT, or NODE_ID@IP:PORT) says where
   join LINK DIR         join with an invite link, reading DIR (an export)
   import DIR            take in an export of a journal you are in
   serve [--lan] [--port N]

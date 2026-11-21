@@ -1,5 +1,7 @@
 //! Peers as typed: a node ID in hex, maybe with `@IP:PORT`.
 
+use std::net::SocketAddr;
+
 use journal_daemon::PeerAddr;
 
 use crate::error::CliError;
@@ -19,6 +21,21 @@ pub fn parse_peer(text: &str) -> Result<PeerAddr, CliError> {
         None => None,
     };
     Ok(PeerAddr { id, addr })
+}
+
+/// Where `join --via` should look: a whole peer, or only an address for
+/// the node the link names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    Peer(PeerAddr),
+    Address(SocketAddr),
+}
+
+pub fn parse_via(text: &str) -> Result<Via, CliError> {
+    match text.parse::<SocketAddr>() {
+        Ok(addr) => Ok(Via::Address(addr)),
+        Err(_) => parse_peer(text).map(Via::Peer),
+    }
 }
 
 pub fn peer_text(peer: &PeerAddr) -> String {

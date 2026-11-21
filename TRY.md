@@ -205,11 +205,12 @@ Now Alice serves her journals. Leave this running:
 journal --home /tmp/alice serve --lan
 ```
 
-It prints `node <NODE>` and some `address <ADDRESS>` lines. In a second
-terminal, Bob joins through Alice. Use an address that doesn't start with `[`:
+It prints its node ID and some `address <ADDRESS>` lines. In a second
+terminal, Bob joins through Alice. The link already names Alice's node, so Bob
+only adds where to find it. Use an address that doesn't start with `[`:
 
 ```
-journal --home /tmp/bob join "<LINK>" --via <NODE>@<ADDRESS> --lan
+journal --home /tmp/bob join "<LINK>" --via <ADDRESS> --lan
 journal --home /tmp/bob Club list
 journal --home /tmp/bob Club comment <POST> --text "Hi Alice"
 journal --home /tmp/bob Club sync --lan

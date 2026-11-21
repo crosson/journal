@@ -17,7 +17,7 @@ use crate::journals::{self, OpenJournal};
 use crate::known_peers;
 use crate::net_join::join_online;
 use crate::node_key::node_key;
-use crate::peer::{parse_peer, peer_text};
+use crate::peer::{Via, parse_peer, parse_via, peer_text};
 
 pub fn run_network(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -38,7 +38,7 @@ pub fn run_network(home: &Home, command: Command, out: &mut impl Write) -> Resul
             runtime.block_on(sync(home, open, &peers, network(lan, 0), out))
         }
         Command::JoinOnline { link, via, lan } => {
-            let via = via.map(|p| parse_peer(&p)).transpose()?;
+            let via = via.map(|p| parse_via(&p)).transpose()?;
             runtime.block_on(join(home, &link, via, network(lan, 0), out))
         }
         _ => Ok(()),
@@ -48,7 +48,7 @@ pub fn run_network(home: &Home, command: Command, out: &mut impl Write) -> Resul
 async fn join(
     home: &Home,
     link: &str,
-    via: Option<PeerAddr>,
+    via: Option<Via>,
     network: Network,
     out: &mut impl Write,
 ) -> Result<(), CliError> {

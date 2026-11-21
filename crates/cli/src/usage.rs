@@ -11,7 +11,7 @@ pub const TOP: &[(&str, &str, Option<Hint>)] = &[
     ("create", "create NAME [--blank] [--private]", None),
     (
         "join",
-        "join LINK [--via PEER] [--lan], or join LINK DIR",
+        "join LINK [--via ADDRESS] [--lan], or join LINK DIR",
         Some(Hint::Link),
     ),
     ("import", "import DIR", Some(Hint::Dir)),

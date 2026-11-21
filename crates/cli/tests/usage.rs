@@ -21,6 +21,7 @@ fn filled(usage: &str) -> Vec<String> {
             "LINK" => "jrnl:00",
             "DIR" => "/tmp/usb",
             "N" => "2",
+            "ADDRESS" => "127.0.0.1:1",
             "PEER" => "abcd@127.0.0.1:1",
             other => other,
         })

@@ -108,7 +108,8 @@ fn the_try_md_network_walkthrough_works() {
     let link = invite.lines().last().unwrap();
 
     let (server, peer) = serve(&alice);
-    assert!(run(&bob, &["join", link, "--via", &peer, "--lan"]).contains("Joined"));
+    let address = peer.split('@').nth(1).unwrap();
+    assert!(run(&bob, &["join", link, "--via", address, "--lan"]).contains("Joined"));
     assert!(run(&bob, &["Club", "list"]).contains("Welcome"));
     let comment = second_word(&run(
         &bob,
