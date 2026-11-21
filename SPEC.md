@@ -490,7 +490,7 @@ One admin quorum action (§6.9) produces:
 3. **Automatic redirect:** because the archive entry names the successor, clients show *"This journal was archived on <date> and continues in <name>"* with one-click move (members are already carried — no invite). Admins may also pin a farewell post.
 
 - **Archive without a successor** is allowed (a community winding down); it stays readable as long as anyone seeds it.
-- **Authors may still delete their own content in archived journals.** Freezing stops new posts, not author control.
+- **An archived journal is fully frozen.** Nothing new counts after the archive, not even an author's delete: it is the community's finished record, and authors had the journal's whole life to delete. Deletes made before the archive still hold.
 - The successor is **displayed as the same community, as a new volume** ("RC Hobbyist Forum, Vol. 2"), linked to its archived predecessors.
 - Naming: "journal" is the protocol/code term; the app UI may say "community" or "forum" where clearer.
 
