@@ -19,7 +19,8 @@ mod private;
 mod serve;
 
 use fetch::Fetch;
-pub use login::Me;
+pub(crate) use fetch::{MAX_LOG_ENTRIES, belongs_to};
+pub use login::{Me, make_auth, new_nonce, signed_our_nonce};
 use private::Login;
 
 /// The iroh node IDs at both ends of the connection, which it proves.

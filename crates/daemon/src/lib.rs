@@ -10,6 +10,8 @@ use iroh::endpoint::presets;
 use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use iroh_gossip::Gossip;
+use journal_core::Id;
+use journal_sync::join::{JoinLogin, Start, fetch_start};
 use journal_sync::live::{Live, LiveConfig, Peer};
 use journal_sync::net::{ALPN, Ending, Journals, NetError, Shared, SyncProtocol, sync_with};
 
@@ -157,6 +159,17 @@ impl Node {
     pub async fn sync_once(&self, local: &Shared, peer: &PeerAddr) -> Result<Ending, NodeError> {
         self.learn(peer)?;
         Ok(sync_with(&self.endpoint, endpoint_addr(peer)?, local).await?)
+    }
+
+    /// Fetch the start of a journal we are joining (SPEC §6.6).
+    pub async fn fetch_start(
+        &self,
+        peer: &PeerAddr,
+        journal: Id,
+        login: &JoinLogin,
+    ) -> Result<Start, NodeError> {
+        self.learn(peer)?;
+        Ok(fetch_start(&self.endpoint, endpoint_addr(peer)?, journal, login).await?)
     }
 
     /// Stop serving and close connections politely.
