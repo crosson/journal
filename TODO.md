@@ -18,3 +18,9 @@ Ideas for a later release. Not part of the PLAN.md steps.
 - Make sure deleted and pruned words (SPEC §9.5) are really gone from disk.
   Check the SQLite index (free pages, the WAL, `secure_delete`), the body
   store, and `journal.jrnl`.
+
+## App
+
+- An entry voided by a device revoke or retire (SPEC §4.5) could show a
+  placeholder like "withdrawn: this author's device is no longer valid"
+  instead of vanishing, so nobody can quietly hide history that way.
