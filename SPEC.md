@@ -268,7 +268,7 @@ When a journal grows large (see `archive_warn_bytes`), an admin can **archive an
 
 **The only built-in "directory" is lineage**, derived automatically from genesis and archive entries:
 - *"This journal was archived — continues in X"* (successor)
-- *"Forked from Y"* and the Forks panel (§7.4)
+- *"Forked from Y"* (§7.4). Lineage only looks back: a journal never lists its forks.
 
 **Three name layers** (Zooko's triangle):
 
@@ -509,10 +509,10 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 - Anyone holding full history can verify the snapshot; honest clients spot-check automatically. A false snapshot is signed, provable fraud.
 
 ### 7.4 Making forks smooth (client UX)
-- **Discovery:** peers relay the (tiny) genesis entries of **known forks** alongside the parent journal's sync, so every member eventually learns forks exist.
-- **Forks panel** on the parent: each fork's name, sigil, admins, **how many fellow members are active there**, last activity. Forks of forks shown as a lineage tree.
-- **One-click join:** you're already a member via inherited membership; the client just starts syncing. Staying in both is fine.
-- **Lost-admin banner:** after **6 months** with no admin activity (display-only measure), clients show *"This journal has no active admins. N forks exist."* with the list and a **Start a fork** button.
+- **No advertising (§5.4).** Clients never announce, list, or count a journal's forks; peers never relay them. A fork is found when its people share its link, in the parent or anywhere else. Hiding or pruning such a post is a public mod action (§9.5), so bad admins can't bury it quietly. A fork may stay unknown to its parent, but every parent member is a member of the fork (§7.1) and can join if they learn its ID; the fork's admins remove anyone they don't want.
+- **Lineage looks back only:** a fork shows *"Forked from <parent> on <date>"*. The parent shows nothing.
+- **Joining by link:** a fork's link (`jrnl:<fork id>`) needs no invite: you're already a member through the parent. The client fetches the fork's genesis from a peer, builds the fork from its own copy of the parent, and syncs. Staying in both is fine.
+- **Lost-admin banner:** after **6 months** with no admin activity (display-only measure), clients show *"This journal has no active admins."* with a **Start a fork** button.
 - **Fork wizard:** name (defaults to parent's), admins (prompt for a second), keep topics (default on), keep mods (default off), knobs (copied), visibility (locked to private if parent is private).
 - **Admin-count banner** (shown to admins) whenever a journal has fewer than 3 admins: *"This journal has N admins. Losing or leaking one key could lock you out or hand over control."*
 - Anyone can fork an archived journal (e.g., to revive a community).
