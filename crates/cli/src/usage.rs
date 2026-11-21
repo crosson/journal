@@ -41,6 +41,7 @@ pub const IN_JOURNAL: &[(&str, &str, Option<Hint>)] = &[
     ("star", "star POST", Some(Hint::Post)),
     ("unstar", "unstar POST", Some(Hint::Post)),
     ("invite", "invite [--uses N]", None),
+    ("link", "link", None),
     ("export", "export DIR", Some(Hint::Dir)),
     ("sync", "sync [PEER...] [--lan]", None),
     ("approve", "approve ID", Some(Hint::Id)),

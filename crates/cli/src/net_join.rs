@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use journal_core::body::Body;
 use journal_core::cbor::Value;
-use journal_core::journal::{InviteProof, JournalFacts};
+use journal_core::journal::{Identities, InviteProof, JournalFacts};
 use journal_core::registry::journal_words_key;
 use journal_core::{Id, Seed, SignedEnvelope, invite_key};
 use journal_daemon::{Node, PeerAddr};
@@ -18,6 +18,7 @@ use journal_sync::peers::KnownPeers;
 use journal_sync::session::{Local, Me};
 
 use crate::error::CliError;
+use crate::fork_join::join_fork_online;
 use crate::home::Home;
 use crate::journals::{folder_for, my_ids};
 use crate::known_peers;
@@ -44,6 +45,9 @@ pub async fn join_online(
     node: &Node,
 ) -> Result<Joined, CliError> {
     let link = read_link(link_text)?;
+    if let (None, Some(parent)) = (link.secret, link.from) {
+        return join_fork_online(home, &link, parent, via, node).await;
+    }
     let secret = link.secret.ok_or(CliError::NoInviteInLink)?;
     let entry = link.entry.ok_or(CliError::NoEntryInLink)?;
     let folder = folder_for(home, &link.journal);
@@ -60,7 +64,7 @@ pub async fn join_online(
             device,
         },
         log: identity_store.entries(&id)?,
-        admit,
+        admit: Some(admit),
     };
     let (start, from) = fetch_from_any(node, &peers, link.journal, &login).await?;
     let result = start_and_sync(home, &link, branch, login, start, from, node).await;
@@ -126,7 +130,7 @@ fn sign_admit(
     Ok(sign_draft(draft, device)?.entry)
 }
 
-async fn fetch_from_any(
+pub(crate) async fn fetch_from_any(
     node: &Node,
     peers: &[PeerAddr],
     journal: Id,
@@ -162,20 +166,57 @@ async fn start_and_sync(
     let mut store =
         JournalStore::create(&folder, &start.genesis, &start.body, &identities, &owners)?;
     // It waits for its invite, which the sync brings.
-    let admit = login.admit.id;
-    store.add_batch(std::slice::from_ref(&login.admit), &[], &identities)?;
+    let admit = login.admit.ok_or(CliError::NoInviteInLink)?;
+    store.add_batch(std::slice::from_ref(&admit), &[], &identities)?;
+    let admit = admit.id;
     fs::write(folder.join("me"), branch.to_string())?;
     fs::write(folder.join("name"), journal_name(&start.body))?;
+    let first = FirstSync {
+        store,
+        identity_store,
+        identities,
+        me: login.me,
+    };
+    let (entries, member) = first_sync(home, link, first, from, node, |store| {
+        store.state().accepted.contains_key(&admit)
+    })
+    .await?;
+    Ok(Joined {
+        journal: link.journal,
+        branch,
+        member,
+        entries,
+    })
+}
+
+/// A journal we just started here, ready for its first sync.
+pub(crate) struct FirstSync {
+    pub store: JournalStore,
+    pub identity_store: IdentityStore,
+    pub identities: Identities,
+    pub me: Me,
+}
+
+/// Sync once with `from` and remember the peers. Returns how many entries
+/// we hold, and what `check` says about the store afterwards.
+pub(crate) async fn first_sync(
+    home: &Home,
+    link: &Link,
+    first: FirstSync,
+    from: PeerAddr,
+    node: &Node,
+    check: impl FnOnce(&JournalStore) -> bool,
+) -> Result<(usize, bool), CliError> {
     let mut peers = KnownPeers::new();
     peers.add(from.id, from.addr);
     for id in &link.peers {
         peers.add(*id, None);
     }
     let local: Shared = Arc::new(Mutex::new(Local {
-        store,
-        identity_store,
-        identities,
-        me: Some(login.me),
+        store: first.store,
+        identity_store: first.identity_store,
+        identities: first.identities,
+        me: Some(first.me),
         peers,
     }));
     let ending = node.sync_once(&local, &from).await?;
@@ -188,15 +229,10 @@ async fn start_and_sync(
             "the peer stopped sharing this journal".into(),
         ));
     }
-    Ok(Joined {
-        journal: link.journal,
-        branch,
-        member: local.store.state().accepted.contains_key(&admit),
-        entries: local.store.placed().len(),
-    })
+    Ok((local.store.placed().len(), check(&local.store)))
 }
 
-fn journal_name(genesis_body: &[u8]) -> String {
+pub(crate) fn journal_name(genesis_body: &[u8]) -> String {
     let body = Body::decode(genesis_body).ok();
     match body
         .as_ref()

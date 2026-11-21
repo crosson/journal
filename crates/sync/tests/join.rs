@@ -71,7 +71,7 @@ fn dave_login(admit: SignedEnvelope) -> JoinLogin {
             device: DAVE.device(0),
         },
         log: DAVE.log(),
-        admit,
+        admit: Some(admit),
     }
 }
 

@@ -39,6 +39,31 @@ pub struct Link {
     /// The invite entry, so a joiner can admit themselves before holding
     /// the journal (SPEC §6.6).
     pub entry: Option<Id>,
+    /// For a fork: the journal it came from. Its members join with no
+    /// invite, using the identity they have there (SPEC §7.4).
+    pub from: Option<Id>,
+}
+
+/// A link to this journal with no invite, for people already in it:
+/// `jrnl:<journal>?peer=<our node>`, plus `&from=<parent>` for a fork.
+pub fn share_link(open: &OpenJournal, node: &[u8; 32]) -> String {
+    let mut link = format!("jrnl:{}?peer={}", id_to_hex(&open.store.id()), to_hex(node));
+    if let Some(parent) = parent_of(open) {
+        link.push_str(&format!("&from={}", id_to_hex(&parent)));
+    }
+    link
+}
+
+/// The journal this one was forked from, if any.
+fn parent_of(open: &OpenJournal) -> Option<Id> {
+    let state = open.store.state();
+    match state.accepted.get(&state.id).map(|genesis| &genesis.facts) {
+        Some(JournalFacts::Genesis {
+            parent: Some(parent),
+            ..
+        }) => Some(parent.journal),
+        _ => None,
+    }
 }
 
 /// Make an invite and return its link:
@@ -69,6 +94,7 @@ pub fn read_link(link: &str) -> Result<Link, CliError> {
     let mut secret = None;
     let mut peers = Vec::new();
     let mut entry = None;
+    let mut from = None;
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         if let Some(value) = pair.strip_prefix("invite=") {
             secret = Some(bytes_32(value).ok_or_else(bad)?);
@@ -76,6 +102,8 @@ pub fn read_link(link: &str) -> Result<Link, CliError> {
             peers.push(bytes_32(value).ok_or_else(bad)?);
         } else if let Some(value) = pair.strip_prefix("entry=") {
             entry = Some(id_from_hex(value).ok_or_else(bad)?);
+        } else if let Some(value) = pair.strip_prefix("from=") {
+            from = Some(id_from_hex(value).ok_or_else(bad)?);
         }
     }
     Ok(Link {
@@ -83,6 +111,7 @@ pub fn read_link(link: &str) -> Result<Link, CliError> {
         secret,
         peers,
         entry,
+        from,
     })
 }
 

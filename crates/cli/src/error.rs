@@ -33,6 +33,8 @@ pub enum CliError {
     NoSuchInvite,
     /// You already have this journal here.
     AlreadyHere,
+    /// Joining a fork needs the journal it came from, with this ID.
+    NeedParent(String),
     /// `import` is for journals you are in; use `join` first.
     JoinFirst,
     NoGenesisInExport,
@@ -76,6 +78,10 @@ impl fmt::Display for CliError {
             CliError::NoInviteInLink => f.write_str("this link has no invite in it"),
             CliError::NoSuchInvite => f.write_str("the journal has no invite matching this link"),
             CliError::AlreadyHere => f.write_str("you already have this journal; use import"),
+            CliError::NeedParent(id) => write!(
+                f,
+                "this is a fork; you need the journal it came from first ({id})"
+            ),
             CliError::JoinFirst => f.write_str("you are not in this journal; join it first"),
             CliError::NoGenesisInExport => f.write_str("the export is missing the journal's start"),
             CliError::ManyJournalsInExport => f.write_str("the export holds more than one journal"),

@@ -73,6 +73,10 @@ pub enum Command {
         journal: String,
         uses: u16,
     },
+    /// A link with no invite, for people already in the journal.
+    ShareLink {
+        journal: String,
+    },
     Export {
         journal: String,
         dir: PathBuf,
@@ -264,6 +268,9 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             journal: journal.to_string(),
             uses,
         },
+        [journal, "link"] => Command::ShareLink {
+            journal: journal.to_string(),
+        },
         [journal, "export", dir] => Command::Export {
             journal: journal.to_string(),
             dir: PathBuf::from(dir),
@@ -391,6 +398,8 @@ inside a journal (JOURNAL is its name, or the start of its ID):
   JOURNAL delete ID
   JOURNAL star POST                 (JOURNAL unstar POST takes it back)
   JOURNAL invite [--uses N]         make an invite; prints a link to give someone
+  JOURNAL link                      a link with no invite, for people already in
+                                    it (say, members of the journal a fork came from)
   JOURNAL export DIR                write the journal to a folder (say, a USB stick)
   JOURNAL sync [PEER...] [--lan]    sync once with these peers (NODE_ID or
                                     NODE_ID@IP:PORT, as serve prints them), or

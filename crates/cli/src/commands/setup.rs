@@ -151,6 +151,10 @@ fn fork_journal(
         "You are its admin, as identity {}. Members and history came along.",
         open.me.branch
     )?;
+    writeln!(
+        out,
+        "To tell members about it: journal {name} link (forks are never announced for you)."
+    )?;
     Ok(())
 }
 

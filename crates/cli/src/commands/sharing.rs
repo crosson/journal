@@ -21,6 +21,12 @@ pub fn run_sharing(home: &Home, command: Command, out: &mut impl Write) -> Resul
             )?;
             writeln!(out, "{link}")?;
         }
+        Command::ShareLink { journal } => {
+            let open = journals::open(home, &journal)?;
+            let node = journal_daemon::node_id(&node_key(home)?);
+            writeln!(out, "Members can join with this link (no invite needed):")?;
+            writeln!(out, "{}", sharing::share_link(&open, &node))?;
+        }
         Command::Export { journal, dir } => {
             let open = journals::open(home, &journal)?;
             let count = export::export(home, &open, &dir)?;

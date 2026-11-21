@@ -2,7 +2,7 @@
 //! §6.6): its genesis, which checks itself (its hash is the journal ID), and
 //! its founder's identity log. That is enough to start our copy; a normal
 //! sync brings the rest. For a private journal we log in first, carrying
-//! our admit.
+//! our admit if we have one.
 
 use iroh::endpoint::{RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr};
@@ -14,11 +14,12 @@ use crate::session::{
 };
 use crate::wire::{Message, NONCE_LEN, Part, VERSIONS};
 
-/// What we log in with: who we are, our log, and our new admit.
+/// What we log in with: who we are, our log, and our new admit. A fork's
+/// members need no admit: they came with the parent (SPEC §7.1).
 pub struct JoinLogin {
     pub me: Me,
     pub log: Vec<SignedEnvelope>,
-    pub admit: SignedEnvelope,
+    pub admit: Option<SignedEnvelope>,
 }
 
 /// The start of a journal.
@@ -105,7 +106,7 @@ async fn subscribe(
             Message::Hello { .. } | Message::Peers { .. } => {}
             Message::Challenge { nonce } if our_nonce.is_none() => {
                 let mine = new_nonce().map_err(NetError::Session)?;
-                let admit = Some(login.admit.to_bytes());
+                let admit = login.admit.as_ref().map(|a| a.to_bytes());
                 let auth = make_auth(
                     &journal,
                     &nodes,

@@ -29,6 +29,7 @@ pub fn dispatch(
         | Command::CreateTopic { .. }
         | Command::ListTopics { .. } => setup::run_setup(home, command, out)?,
         Command::Invite { .. }
+        | Command::ShareLink { .. }
         | Command::Export { .. }
         | Command::Join { .. }
         | Command::Import { .. } => sharing::run_sharing(home, command, out)?,

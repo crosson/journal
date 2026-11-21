@@ -60,6 +60,7 @@ fn link_naming(peers: &[[u8; 32]]) -> Link {
         secret: None,
         peers: peers.to_vec(),
         entry: None,
+        from: None,
     }
 }
 
