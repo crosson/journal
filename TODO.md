@@ -18,3 +18,9 @@ Ideas for a later release. Not part of the PLAN.md steps.
 - Make sure deleted and pruned words (SPEC §9.5) are really gone from disk.
   Check the SQLite index (free pages, the WAL, `secure_delete`), the body
   store, and `journal.jrnl`.
+
+## Try it by hand (once the desktop app is built)
+
+- Fork a journal on one machine and join the fork from the second, as an
+  old member (`JOURNAL link`) and as a newcomer (`JOURNAL invite`). Add a
+  fork section to TRY.md for this.
