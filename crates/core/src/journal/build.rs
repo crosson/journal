@@ -19,6 +19,7 @@ use crate::journal::settle::{Inputs, Settled, settle};
 use crate::journal::shared_settings::{SharedSettings, changes_settings};
 use crate::journal::start::start_from_genesis;
 use crate::journal::state::{Accepted, JournalState};
+use crate::journal::successor::waits_for_author;
 use crate::signed::SignedEnvelope;
 
 /// Read one journal. `entries` may be in any order and may include duplicates;
@@ -131,6 +132,10 @@ pub(crate) fn judge_envelopes(
     let mut waiting = Vec::new();
     for entry in list.iter().copied() {
         if entry.id == *journal || state.inherited.contains(&entry.id) {
+            continue;
+        }
+        if waits_for_author(&state, entry, identities) {
+            state.not_placed.push(entry.id);
             continue;
         }
         match read_for_journal(journal, entry) {

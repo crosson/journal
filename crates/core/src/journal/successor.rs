@@ -136,6 +136,20 @@ fn carried_entry(entry: &SignedEnvelope, identities: &Identities) -> Option<(Id,
     Some((author, facts))
 }
 
+/// A carried entry whose author's identity log hasn't come yet waits for
+/// it, instead of being refused (SPEC §7.3).
+pub(crate) fn waits_for_author(
+    state: &JournalState,
+    entry: &SignedEnvelope,
+    identities: &Identities,
+) -> bool {
+    state.is_carried(&entry.id)
+        && entry
+            .envelope
+            .author
+            .is_some_and(|author| !identities.contains_key(&author))
+}
+
 /// Carried entries go in one lane, in the snapshot's order: that order
 /// says which came before which.
 fn place_settled(

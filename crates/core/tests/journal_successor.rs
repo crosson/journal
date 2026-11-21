@@ -203,13 +203,20 @@ fn only_listed_entries_come_along() {
 }
 
 #[test]
-fn a_carried_entry_needs_its_authors_identity() {
+fn a_carried_entry_waits_for_its_authors_identity() {
     let v = vol1();
     let mut next = vol2(&v);
-    next.identities.remove(&BOB.id());
+    let bob = next.identities.remove(&BOB.id()).unwrap();
     let state = next.build();
     assert!(!state.accepted.contains_key(&v.reply));
+    assert_eq!(
+        rejected_error(&state, v.reply),
+        None,
+        "waiting, not refused"
+    );
     assert!(state.accepted.contains_key(&v.post));
+    next.identities.insert(BOB.id(), bob);
+    assert!(next.build().accepted.contains_key(&v.reply));
 }
 
 #[test]

@@ -127,3 +127,22 @@ fn only_a_successor_starts_this_way() {
     assert!(matches!(refused, Err(StoreError::NotASuccessor)));
     assert!(!folder(&dir).exists(), "no folder left behind");
 }
+
+#[test]
+fn a_carried_entry_waits_for_its_authors_log() {
+    let (_, vol2) = volumes();
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = start(&vol2, &dir).unwrap();
+    let (_, carried) = own_and_carried(&vol2);
+    let bodies = bodies_of(&vol2, &carried);
+    let mut without_carol = vol2.identities.clone();
+    without_carol.remove(&CAROL.id());
+    let batch = store.add_batch(&carried, &bodies, &without_carol).unwrap();
+    let post = carried
+        .iter()
+        .position(|e| e.envelope.entry_type == "post.create")
+        .unwrap();
+    assert_eq!(batch.entries[post], journal_store::Verdict::Waiting);
+    store.recheck(&vol2.identities).unwrap();
+    assert_same_meaning(store.state(), &vol2.build(), "after her log");
+}
