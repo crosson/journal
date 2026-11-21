@@ -120,3 +120,42 @@ pub fn talk(
     }
     Ok(out)
 }
+
+/// A peer holding a successor: its genesis and snapshot first, then the
+/// entries it carries and the rest.
+pub fn successor_peer(journal: &Journal, logs: &[Person], dir: &Path) -> Local {
+    let identity_store = IdentityStore::open(&dir.join("identities")).unwrap();
+    for person in logs {
+        identity_store.add_many(&person.log()).unwrap();
+    }
+    let identities = identity_store.load_all().unwrap();
+    let genesis = &journal.entries[0];
+    let genesis_body = &journal.bodies[&genesis.envelope.body_hash.unwrap()];
+    let mut store = JournalStore::create_successor(
+        &dir.join("journal"),
+        genesis,
+        genesis_body,
+        &journal.entries[1..],
+        &identities,
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    let rest: Vec<SignedEnvelope> = journal.entries[1..]
+        .iter()
+        .filter(|e| !store.knows(&e.id))
+        .cloned()
+        .collect();
+    let bodies: Vec<Vec<u8>> = rest
+        .iter()
+        .filter_map(|e| e.envelope.body_hash)
+        .map(|hash| journal.bodies[&hash].clone())
+        .collect();
+    store.add_batch(&rest, &bodies, &identities).unwrap();
+    Local {
+        store,
+        identity_store,
+        identities,
+        me: None,
+        peers: KnownPeers::new(),
+    }
+}

@@ -66,6 +66,7 @@ pub async fn join_online(
         log: identity_store.entries(&id)?,
         admit: Some(admit),
         needs_history: true,
+        snapshot: link.snapshot,
     };
     let (start, from) = fetch_from_any(node, &peers, link.journal, &login).await?;
     let result = start_and_sync(home, &link, branch, login, start, from, node).await;
@@ -175,6 +176,15 @@ async fn start_and_sync(
             &start.body,
             &history.entries,
             &history.bodies,
+            &identities,
+            &owners,
+        )?,
+        // A successor starts from its snapshot; the sync brings what it carries.
+        None if !start.snapshot.is_empty() => JournalStore::create_successor(
+            &folder,
+            &start.genesis,
+            &start.body,
+            &start.snapshot,
             &identities,
             &owners,
         )?,

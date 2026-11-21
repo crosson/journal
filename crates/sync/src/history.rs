@@ -80,7 +80,7 @@ async fn fetch_entries(
 }
 
 /// The answers to one `WANT` of envelopes: every one, or we stop.
-async fn entry_answers(
+pub(crate) async fn entry_answers(
     recv: &mut RecvStream,
     asked: &[Id],
 ) -> Result<Vec<SignedEnvelope>, NetError> {

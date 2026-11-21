@@ -42,16 +42,28 @@ pub struct Link {
     /// For a fork: the journal it came from. Its members join with no
     /// invite, using the identity they have there (SPEC §7.4).
     pub from: Option<Id>,
+    /// For a successor: its snapshot's last part, to fetch the snapshot by.
+    pub snapshot: Option<Id>,
 }
 
 /// A link to this journal with no invite, for people already in it:
-/// `jrnl:<journal>?peer=<our node>`, plus `&from=<parent>` for a fork.
+/// `jrnl:<journal>?peer=<our node>`, plus `&from=<parent>` for a fork or
+/// successor, and `&snapshot=<last part>` for a successor.
 pub fn share_link(open: &OpenJournal, node: &[u8; 32]) -> String {
     let mut link = format!("jrnl:{}?peer={}", id_to_hex(&open.store.id()), to_hex(node));
     if let Some(parent) = parent_of(open) {
         link.push_str(&format!("&from={}", id_to_hex(&parent)));
     }
+    link.push_str(&snapshot_part(open));
     link
+}
+
+/// `&snapshot=<last part>` for a successor; nothing for others.
+fn snapshot_part(open: &OpenJournal) -> String {
+    match &open.store.state().snapshot {
+        Some(start) => format!("&snapshot={}", id_to_hex(&start.end)),
+        None => String::new(),
+    }
 }
 
 /// The journal this one was forked from, if any.
@@ -76,11 +88,12 @@ pub fn invite(open: &mut OpenJournal, uses: u16, node: &[u8; 32]) -> Result<Stri
     };
     let entry = write_entry(open, &facts, None)?;
     Ok(format!(
-        "jrnl:{}?peer={}&invite={}&entry={}",
+        "jrnl:{}?peer={}&invite={}&entry={}{}",
         id_to_hex(&open.store.id()),
         to_hex(node),
         to_hex(&secret),
-        id_to_hex(&entry)
+        id_to_hex(&entry),
+        snapshot_part(open)
     ))
 }
 
@@ -95,6 +108,7 @@ pub fn read_link(link: &str) -> Result<Link, CliError> {
     let mut peers = Vec::new();
     let mut entry = None;
     let mut from = None;
+    let mut snapshot = None;
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         if let Some(value) = pair.strip_prefix("invite=") {
             secret = Some(bytes_32(value).ok_or_else(bad)?);
@@ -104,6 +118,8 @@ pub fn read_link(link: &str) -> Result<Link, CliError> {
             entry = Some(id_from_hex(value).ok_or_else(bad)?);
         } else if let Some(value) = pair.strip_prefix("from=") {
             from = Some(id_from_hex(value).ok_or_else(bad)?);
+        } else if let Some(value) = pair.strip_prefix("snapshot=") {
+            snapshot = Some(id_from_hex(value).ok_or_else(bad)?);
         }
     }
     Ok(Link {
@@ -112,6 +128,7 @@ pub fn read_link(link: &str) -> Result<Link, CliError> {
         peers,
         entry,
         from,
+        snapshot,
     })
 }
 

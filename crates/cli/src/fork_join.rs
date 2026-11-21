@@ -49,6 +49,7 @@ pub async fn join_fork_online(
         log: identity_store.entries(&id)?,
         admit: None,
         needs_history: false,
+        snapshot: link.snapshot,
     };
     let peers = peers_to_try(link, via);
     let (start, from) = fetch_from_any(node, &peers, link.journal, &login).await?;
@@ -98,14 +99,25 @@ fn start_fork(
     let identities = identity_store.load_all()?;
     let folder = folder_for(home, &link.journal);
     let owners = my_ids(home)?;
-    let store = JournalStore::create_fork(
-        &folder,
-        &start.genesis,
-        &start.body,
-        parent,
-        &identities,
-        &owners,
-    )?;
+    let store = match start.snapshot.is_empty() {
+        true => JournalStore::create_fork(
+            &folder,
+            &start.genesis,
+            &start.body,
+            parent,
+            &identities,
+            &owners,
+        )?,
+        // A successor: what it carries comes with the sync.
+        false => JournalStore::create_successor(
+            &folder,
+            &start.genesis,
+            &start.body,
+            &start.snapshot,
+            &identities,
+            &owners,
+        )?,
+    };
     fs::write(folder.join("me"), branch.to_string())?;
     fs::write(folder.join("name"), journal_name(&start.body))?;
     Ok((store, identity_store, identities))

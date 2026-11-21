@@ -8,4 +8,5 @@ pub mod net;
 pub mod peers;
 pub mod reconcile;
 pub mod session;
+mod snapshot_fetch;
 pub mod wire;

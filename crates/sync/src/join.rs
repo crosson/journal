@@ -10,6 +10,7 @@ use journal_core::journal::{JournalFacts, ParentKind, read_journal_facts};
 use journal_core::{Id, SignedEnvelope, open_envelope};
 
 use crate::history::{History, fetch_history};
+use crate::snapshot_fetch::fetch_snapshot;
 
 use crate::net::{ALPN, NetError, nodes_of, read, write};
 use crate::session::{
@@ -26,6 +27,8 @@ pub struct JoinLogin {
     /// If it is a fork, fetch its inherited history too: we have no copy
     /// of the parent.
     pub needs_history: bool,
+    /// A successor's last snapshot part, from the link (SPEC §6.6).
+    pub snapshot: Option<Id>,
 }
 
 /// The start of a journal. A fork's start also holds its inherited
@@ -35,6 +38,8 @@ pub struct Start {
     pub body: Vec<u8>,
     pub founder_log: Vec<SignedEnvelope>,
     pub history: Option<History>,
+    /// A successor's snapshot parts, first to last. Empty for others.
+    pub snapshot: Vec<SignedEnvelope>,
 }
 
 pub async fn fetch_start(
@@ -89,21 +94,33 @@ async fn fetch(
     )
     .await?;
     let founder_log = founder_log(recv, founder).await?;
-    let history = match read_journal_facts(&genesis.envelope) {
+    let kind = match read_journal_facts(&genesis.envelope) {
         Ok(JournalFacts::Genesis {
             parent: Some(parent),
             ..
-        }) if login.needs_history && parent.kind == ParentKind::Fork => {
-            Some(fetch_history(send, recv, &parent.split).await?)
-        }
+        }) => Some((parent.kind, parent.split)),
         _ => None,
     };
-    Ok(Start {
+    let mut start = Start {
         genesis,
         body,
         founder_log,
-        history,
-    })
+        history: None,
+        snapshot: Vec::new(),
+    };
+    match kind {
+        Some((ParentKind::Fork, split)) if login.needs_history => {
+            start.history = Some(fetch_history(send, recv, &split).await?);
+        }
+        Some((ParentKind::Successor, _)) => {
+            let last = login
+                .snapshot
+                .ok_or(NetError::BadStart("the link names no snapshot"))?;
+            start.snapshot = fetch_snapshot(send, recv, &start.genesis, last).await?;
+        }
+        _ => {}
+    }
+    Ok(start)
 }
 
 /// Until SUBSCRIBED. A private journal asks us to log in first. Their own
