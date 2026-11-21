@@ -542,6 +542,7 @@ fn needs_body(facts: &JournalFacts) -> bool {
         | JournalFacts::ModMove { .. }
         | JournalFacts::ModHide { .. }
         | JournalFacts::ModPrune { .. }
+        | JournalFacts::Archive { .. }
         | JournalFacts::RoleGrant { .. }
         | JournalFacts::RoleRevoke { .. } => false,
     }
@@ -826,7 +827,31 @@ pub fn with_approvals(facts: JournalFacts, approvals: Vec<Approval>) -> JournalF
                 approvals,
             }),
         },
+        JournalFacts::Archive {
+            successor,
+            final_heads,
+            quorum,
+        } => JournalFacts::Archive {
+            successor,
+            final_heads,
+            quorum: Quorum {
+                nonce: quorum.nonce,
+                approvals,
+            },
+        },
         other => other,
+    }
+}
+
+/// "Archive at these heads", with nonce `n` and no approvals yet.
+pub fn archive(final_heads: &[Id], n: u8) -> JournalFacts {
+    JournalFacts::Archive {
+        successor: None,
+        final_heads: final_heads.to_vec(),
+        quorum: Quorum {
+            nonce: [n; 16],
+            approvals: Vec::new(),
+        },
     }
 }
 

@@ -307,6 +307,9 @@ pub enum JournalError {
     SuccessorNotYet,
     LinksOutsideFork,
     InheritedInvite,
+    JournalArchived,
+    BadFinalHeads,
+    FinalHeadsNotSeen,
     UnknownTopic,
 }
 
@@ -409,6 +412,9 @@ impl fmt::Display for JournalError {
                 "a fork's entries may only link to the fork's entries"
             }
             JournalError::InheritedInvite => "invites made before a fork don't work in it",
+            JournalError::JournalArchived => "this journal is archived; nothing new counts",
+            JournalError::BadFinalHeads => "final heads must list 1 to 16 entries with no repeats",
+            JournalError::FinalHeadsNotSeen => "an archive must have seen its final heads",
         };
         f.write_str(text)
     }

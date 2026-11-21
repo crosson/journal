@@ -60,6 +60,7 @@ pub(crate) fn is_revocation(facts: &JournalFacts) -> bool {
             | JournalFacts::RoleRevoke { .. }
             | JournalFacts::ModLock { locked: true, .. }
             | JournalFacts::InviteRevoke { .. }
+            | JournalFacts::Archive { .. }
     )
 }
 
@@ -101,6 +102,10 @@ pub(crate) fn voided_by(
     let Some(rev) = state.accepted.get(revocation) else {
         return Vec::new();
     };
+    // Its line is the final heads, not its own past (SPEC §7.2).
+    if let JournalFacts::Archive { final_heads, .. } = &rev.facts {
+        return state.archive_cut(revocation, final_heads);
+    }
     state
         .accepted
         .iter()

@@ -93,7 +93,7 @@ fn require_quorum_for_admin(role: Role, quorum: &Option<Quorum>) -> Result<(), J
 }
 
 /// Nonce and approvals come together or not at all.
-fn read_quorum(
+pub(crate) fn read_quorum(
     facts: &Value,
     nonce_key: u64,
     approvals_key: u64,
@@ -177,7 +177,7 @@ pub fn role_revoke_value(
     Value::Map(pairs)
 }
 
-fn push_quorum(
+pub(crate) fn push_quorum(
     pairs: &mut Vec<(Value, Value)>,
     nonce_key: u64,
     approvals_key: u64,

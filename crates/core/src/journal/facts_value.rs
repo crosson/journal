@@ -2,6 +2,7 @@
 
 use crate::cbor::Value;
 use crate::fields::id_value;
+use crate::journal::archive::archive_value;
 use crate::journal::content_facts::{one_id_value, star_value};
 use crate::journal::facts::JournalFacts;
 use crate::journal::genesis::{id_list, parent_value};
@@ -116,6 +117,11 @@ impl JournalFacts {
                 reason,
                 quorum,
             } => role_revoke_value(target, *role, reason, quorum),
+            JournalFacts::Archive {
+                successor,
+                final_heads,
+                quorum,
+            } => archive_value(successor, final_heads, quorum),
         }
     }
 }

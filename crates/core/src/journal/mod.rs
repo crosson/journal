@@ -1,5 +1,6 @@
 //! Journal entries: genesis, knobs, topics, and more in later steps (SPEC §5, §6, §13.3).
 
+mod archive;
 mod bodies;
 mod build;
 mod chain;
@@ -53,7 +54,7 @@ pub use settings::{Settings, Topic, highest_protocol};
 pub use shared_settings::SharedSettings;
 pub use state::{Accepted, BadBody, ForkProof, JournalState, Root};
 pub use view::{
-    CommentView, JournalView, MemberView, ModAction, PostView, Status, TopicView, Touched, Viewer,
-    view_journal,
+    ArchiveView, CommentView, JournalView, MemberView, ModAction, PostView, Status, TopicView,
+    Touched, Viewer, view_journal,
 };
 pub use words::{check_journal_words, edit_has_title};

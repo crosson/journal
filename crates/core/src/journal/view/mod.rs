@@ -113,6 +113,18 @@ pub struct JournalView {
     pub comments: Vec<CommentView>,
     pub members: Vec<MemberView>,
     pub mod_log: Vec<ModAction>,
+    /// Set once the journal is archived: it is read-only (SPEC §7.2).
+    pub archived: Option<ArchiveView>,
+}
+
+/// The archive that froze this journal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchiveView {
+    pub entry: Id,
+    /// The journal it continues in, if any.
+    pub successor: Option<Id>,
+    /// Claimed time, for display only.
+    pub ts: u64,
 }
 
 /// See the journal as it is now. `entries` must include every accepted
@@ -152,7 +164,26 @@ impl Viewer<'_> {
                 .iter()
                 .filter_map(|id| viewer.mod_action(id))
                 .collect(),
+            archived: viewer.archived(),
         }
+    }
+
+    /// This journal's own archive, if it has one. A fork's inherited
+    /// archive doesn't count.
+    pub fn archived(&self) -> Option<ArchiveView> {
+        self.state.accepted.iter().find_map(|(id, entry)| {
+            let JournalFacts::Archive { successor, .. } = &entry.facts else {
+                return None;
+            };
+            if !self.state.is_own(id) {
+                return None;
+            }
+            Some(ArchiveView {
+                entry: *id,
+                successor: *successor,
+                ts: self.envelopes.get(id).map_or(0, |e| e.envelope.ts),
+            })
+        })
     }
 }
 

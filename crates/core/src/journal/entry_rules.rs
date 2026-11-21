@@ -2,6 +2,7 @@
 
 use crate::error::JournalError;
 use crate::id::Id;
+use crate::journal::archive::check_archive;
 use crate::journal::content_rules::{
     check_comment, check_delete, check_edit, check_post, check_star,
 };
@@ -32,6 +33,10 @@ pub fn check_entry(
 ) -> Result<(), JournalError> {
     let author = entry.envelope.author.ok_or(JournalError::NotAdmin)?;
     let body_len = entry.envelope.body_len;
+    // Its author knew the journal was frozen (SPEC §7.2).
+    if state.archived_in(past) {
+        return Err(JournalError::JournalArchived);
+    }
     match facts {
         JournalFacts::Genesis { .. } => Err(JournalError::GenesisNotFirst),
         JournalFacts::Knobs(changes) => {
@@ -89,6 +94,10 @@ pub fn check_entry(
             check_role_revoke(settings, &author, target, *role)?;
             check_any_quorum(state, settings, identities, past, entry, facts)
         }
+        JournalFacts::Archive { final_heads, .. } => {
+            check_archive(state, past, final_heads)?;
+            check_any_quorum(state, settings, identities, past, entry, facts)
+        }
     }
 }
 
@@ -102,8 +111,11 @@ fn check_any_quorum(
     facts: &JournalFacts,
 ) -> Result<(), JournalError> {
     let quorum = match facts {
-        JournalFacts::RoleGrant { quorum, .. } | JournalFacts::RoleRevoke { quorum, .. } => quorum,
-        _ => &None,
+        JournalFacts::RoleGrant { quorum, .. } | JournalFacts::RoleRevoke { quorum, .. } => {
+            quorum.as_ref()
+        }
+        JournalFacts::Archive { quorum, .. } => Some(quorum),
+        _ => None,
     };
     match quorum {
         Some(quorum) => check_quorum(state, settings, identities, past, entry, quorum),

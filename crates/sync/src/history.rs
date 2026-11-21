@@ -208,6 +208,7 @@ fn people_in(entries: &[SignedEnvelope]) -> BTreeSet<Id> {
             Ok(
                 JournalFacts::RoleGrant { quorum, .. } | JournalFacts::RoleRevoke { quorum, .. },
             ) => quorum,
+            Ok(JournalFacts::Archive { quorum, .. }) => Some(quorum),
             _ => None,
         };
         for approval in quorum.iter().flat_map(|q| &q.approvals) {

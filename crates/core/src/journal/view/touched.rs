@@ -38,7 +38,9 @@ impl Viewer<'_> {
                 continue;
             };
             match &accepted.facts {
-                JournalFacts::Genesis { .. } | JournalFacts::Knobs(_) => {
+                JournalFacts::Genesis { .. }
+                | JournalFacts::Knobs(_)
+                | JournalFacts::Archive { .. } => {
                     return Touched::Everything;
                 }
                 JournalFacts::TopicCreate { .. } => {

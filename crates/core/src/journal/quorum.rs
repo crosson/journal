@@ -10,7 +10,9 @@ use crate::journal::past::Past;
 use crate::journal::role_facts::Quorum;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
-use crate::registry::{ROLE_GRANT, ROLE_REVOKE, role_grant_key, role_revoke_key};
+use crate::registry::{
+    JOURNAL_ARCHIVE, ROLE_GRANT, ROLE_REVOKE, journal_archive_key, role_grant_key, role_revoke_key,
+};
 use crate::signed::SignedEnvelope;
 
 /// The hash approvals sign: the facts exactly as signed, with `approvals`
@@ -19,6 +21,7 @@ pub fn quorum_digest(entry_type: &str, facts: &Value) -> Option<Id> {
     let approvals_key = match entry_type {
         ROLE_GRANT => role_grant_key::APPROVALS,
         ROLE_REVOKE => role_revoke_key::APPROVALS,
+        JOURNAL_ARCHIVE => journal_archive_key::APPROVALS,
         _ => return None,
     };
     let Value::Map(pairs) = facts else {

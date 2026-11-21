@@ -5,6 +5,7 @@ use crate::envelope::Envelope;
 use crate::error::JournalError;
 use crate::fields::{field, get_id, get_id_list, get_text, optional_bool, optional_text};
 use crate::id::Id;
+use crate::journal::archive::read_archive;
 use crate::journal::content_facts::{
     read_comment_post, read_delete_target, read_edit_target, read_post_topic, read_star,
 };
@@ -19,10 +20,11 @@ use crate::journal::reason::{ReasonCode, Sweep};
 use crate::journal::role_facts::{Quorum, Role, read_role_grant, read_role_revoke};
 use crate::keys::PublicKey;
 use crate::registry::{
-    COMMENT_CREATE, CONTENT_DELETE, CONTENT_EDIT, INVITE_CREATE, INVITE_REVOKE, JOURNAL_GENESIS,
-    JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE, MOD_HIDE, MOD_LOCK,
-    MOD_MOVE, MOD_PIN, MOD_PRUNE, POST_CREATE, ROLE_GRANT, ROLE_REVOKE, STAR_SET, TOPIC_CREATE,
-    TOPIC_UPDATE, genesis_key, journal_knobs_key, topic_create_key, topic_update_key,
+    COMMENT_CREATE, CONTENT_DELETE, CONTENT_EDIT, INVITE_CREATE, INVITE_REVOKE, JOURNAL_ARCHIVE,
+    JOURNAL_GENESIS, JOURNAL_KNOBS, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE, MOD_APPROVE,
+    MOD_HIDE, MOD_LOCK, MOD_MOVE, MOD_PIN, MOD_PRUNE, POST_CREATE, ROLE_GRANT, ROLE_REVOKE,
+    STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, genesis_key, journal_knobs_key, topic_create_key,
+    topic_update_key,
 };
 
 /// The facts of one journal entry. More types come in later steps.
@@ -126,6 +128,12 @@ pub enum JournalFacts {
         reason: Option<ReasonCode>,
         quorum: Option<Quorum>,
     },
+    /// Freezes the journal at `final_heads` (SPEC §7.2). Always a quorum.
+    Archive {
+        successor: Option<Id>,
+        final_heads: Vec<Id>,
+        quorum: Quorum,
+    },
 }
 
 impl JournalFacts {
@@ -153,6 +161,7 @@ impl JournalFacts {
             JournalFacts::ModPrune { .. } => MOD_PRUNE,
             JournalFacts::RoleGrant { .. } => ROLE_GRANT,
             JournalFacts::RoleRevoke { .. } => ROLE_REVOKE,
+            JournalFacts::Archive { .. } => JOURNAL_ARCHIVE,
         }
     }
 }
@@ -280,6 +289,7 @@ pub fn read_journal_facts(envelope: &Envelope) -> Result<JournalFacts, JournalEr
                 quorum,
             }
         }
+        JOURNAL_ARCHIVE => read_archive(facts)?,
         _ => return Err(JournalError::NotAJournalType),
     };
     check_body_presence(&read, envelope.body_hash.is_some())?;
@@ -321,6 +331,7 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
         | JournalFacts::MemberAdmit { .. }
         | JournalFacts::MemberLeave { .. }
         | JournalFacts::RoleGrant { .. }
+        | JournalFacts::Archive { .. }
         | JournalFacts::StarSet { .. }
         | JournalFacts::ContentDelete { .. } => {
             return match has_body {
