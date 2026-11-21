@@ -124,3 +124,60 @@ fn joining_a_fork_needs_its_parent() {
     assert!(said.contains("journal it came from"), "{said}");
     assert!(!carol.join("journals").exists() || run(&carol, &["journals"]).contains("No journals"));
 }
+
+/// Dave was never in Club. Alice invites him to `fork`; he joins it over
+/// the network and gets the inherited history from her.
+fn dave_joins_by_invite(dir: &tempfile::TempDir, fork: &str) {
+    let alice = dir.path().join("alice");
+    let dave = dir.path().join("dave");
+    run(&dave, &["init"]);
+    let invite = run(&alice, &[fork, "invite"]);
+    let link = invite.lines().last().unwrap().to_string();
+
+    let (server, peer) = serve(&alice);
+    let joined = run(&dave, &["join", &link, "--via", &peer, "--lan"]);
+    stop(server);
+
+    assert!(joined.contains("Joined"), "{joined}");
+    assert!(!joined.contains("hasn't counted"), "{joined}");
+    let list = run(&dave, &[fork, "list"]);
+    assert!(list.contains("Welcome"), "inherited: {list}");
+    assert!(list.contains("Fork news"), "{list}");
+    assert!(
+        !run(&dave, &["journals"]).contains("Club\n"),
+        "Dave never got Club itself"
+    );
+    run(
+        &dave,
+        &[
+            fork,
+            "post",
+            "General",
+            "Dave says hi",
+            "--text",
+            "new here",
+        ],
+    );
+}
+
+#[test]
+fn a_newcomer_joins_a_fork_by_invite() {
+    let dir = tempfile::tempdir().unwrap();
+    club_and_fork(&dir, false);
+    dave_joins_by_invite(&dir, "Club2");
+}
+
+#[test]
+fn a_newcomer_joins_a_private_fork_of_a_fork() {
+    let dir = tempfile::tempdir().unwrap();
+    club_and_fork(&dir, true);
+    let alice = dir.path().join("alice");
+    run(&alice, &["Club2", "fork", "Club3"]);
+    run(
+        &alice,
+        &["Club3", "post", "General", "Third home", "--text", "again"],
+    );
+    dave_joins_by_invite(&dir, "Club3");
+    let list = run(&dir.path().join("dave"), &["Club3", "list"]);
+    assert!(list.contains("Third home"), "{list}");
+}

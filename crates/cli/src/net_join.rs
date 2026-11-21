@@ -65,6 +65,7 @@ pub async fn join_online(
         },
         log: identity_store.entries(&id)?,
         admit: Some(admit),
+        needs_history: true,
     };
     let (start, from) = fetch_from_any(node, &peers, link.journal, &login).await?;
     let result = start_and_sync(home, &link, branch, login, start, from, node).await;
@@ -160,11 +161,25 @@ async fn start_and_sync(
 ) -> Result<Joined, CliError> {
     let identity_store = IdentityStore::open(&home.identities_dir())?;
     identity_store.add_many(&start.founder_log)?;
+    for log in start.history.iter().flat_map(|h| &h.logs) {
+        identity_store.add_many(log)?;
+    }
     let identities = identity_store.load_all()?;
     let folder = folder_for(home, &link.journal);
     let owners = my_ids(home)?;
-    let mut store =
-        JournalStore::create(&folder, &start.genesis, &start.body, &identities, &owners)?;
+    let mut store = match &start.history {
+        // A fork, and we don't have its parent: start from what the peer sent.
+        Some(history) => JournalStore::create_fork_from(
+            &folder,
+            &start.genesis,
+            &start.body,
+            &history.entries,
+            &history.bodies,
+            &identities,
+            &owners,
+        )?,
+        None => JournalStore::create(&folder, &start.genesis, &start.body, &identities, &owners)?,
+    };
     // It waits for its invite, which the sync brings.
     let admit = login.admit.ok_or(CliError::NoInviteInLink)?;
     store.add_batch(std::slice::from_ref(&admit), &[], &identities)?;

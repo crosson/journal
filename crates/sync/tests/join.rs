@@ -72,6 +72,7 @@ fn dave_login(admit: SignedEnvelope) -> JoinLogin {
         },
         log: DAVE.log(),
         admit: Some(admit),
+        needs_history: true,
     }
 }
 

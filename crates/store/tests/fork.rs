@@ -159,3 +159,54 @@ fn only_a_fork_of_that_journal_starts_from_it() {
     let fine = journal.fork(ERIN, &[ERIN.id()], knobs(), &[post]);
     assert!(start_fork(&fine, &parent, &dir, &[]).is_ok());
 }
+
+#[test]
+fn a_newcomer_starts_a_fork_from_a_peers_history() {
+    let (mut journal, _, post) = forum();
+    let fork = journal.fork(ERIN, &[ERIN.id()], knobs(), &[post]);
+    // The peer also sends an entry from after the split: it is left out.
+    let later = journal.add(BOB, &comment(post), &[post]);
+    let bodies: Vec<Vec<u8>> = journal.bodies.values().cloned().collect();
+    let genesis = &fork.entries[0];
+    let body = fork.bodies[&hash_of(&fork, genesis.id)].clone();
+    let dir = tempfile::tempdir().unwrap();
+    let store = JournalStore::create_fork_from(
+        &folder(&dir),
+        genesis,
+        &body,
+        &journal.entries,
+        &bodies,
+        &fork.identities,
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    assert!(!store.knows(&later));
+    assert!(has_body(&store, hash_of(&journal, post)));
+    assert_same_meaning(store.state(), &fork.build(), "fork from a peer");
+}
+
+#[test]
+fn a_peers_history_with_a_gap_starts_nothing() {
+    let (journal, topic, post) = forum();
+    let fork = journal.fork(ERIN, &[ERIN.id()], knobs(), &[post]);
+    let holed: Vec<SignedEnvelope> = journal
+        .entries
+        .iter()
+        .filter(|e| e.id != topic)
+        .cloned()
+        .collect();
+    let bodies: Vec<Vec<u8>> = journal.bodies.values().cloned().collect();
+    let genesis = &fork.entries[0];
+    let body = fork.bodies[&hash_of(&fork, genesis.id)].clone();
+    let dir = tempfile::tempdir().unwrap();
+    let made = JournalStore::create_fork_from(
+        &folder(&dir),
+        genesis,
+        &body,
+        &holed,
+        &bodies,
+        &fork.identities,
+        &BTreeSet::new(),
+    );
+    assert!(made.is_err());
+}

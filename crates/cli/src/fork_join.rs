@@ -48,6 +48,7 @@ pub async fn join_fork_online(
         },
         log: identity_store.entries(&id)?,
         admit: None,
+        needs_history: false,
     };
     let peers = peers_to_try(link, via);
     let (start, from) = fetch_from_any(node, &peers, link.journal, &login).await?;

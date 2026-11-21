@@ -6,7 +6,10 @@
 
 use iroh::endpoint::{RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr};
+use journal_core::journal::{JournalFacts, read_journal_facts};
 use journal_core::{Id, SignedEnvelope, open_envelope};
+
+use crate::history::{History, fetch_history};
 
 use crate::net::{ALPN, NetError, nodes_of, read, write};
 use crate::session::{
@@ -20,13 +23,18 @@ pub struct JoinLogin {
     pub me: Me,
     pub log: Vec<SignedEnvelope>,
     pub admit: Option<SignedEnvelope>,
+    /// If it is a fork, fetch its inherited history too: we have no copy
+    /// of the parent.
+    pub needs_history: bool,
 }
 
-/// The start of a journal.
+/// The start of a journal. A fork's start also holds its inherited
+/// history, since a newcomer has no copy of the parent (SPEC §7.1).
 pub struct Start {
     pub genesis: SignedEnvelope,
     pub body: Vec<u8>,
     pub founder_log: Vec<SignedEnvelope>,
+    pub history: Option<History>,
 }
 
 pub async fn fetch_start(
@@ -81,10 +89,18 @@ async fn fetch(
     )
     .await?;
     let founder_log = founder_log(recv, founder).await?;
+    let history = match read_journal_facts(&genesis.envelope) {
+        Ok(JournalFacts::Genesis {
+            parent: Some(parent),
+            ..
+        }) if login.needs_history => Some(fetch_history(send, recv, &parent.split).await?),
+        _ => None,
+    };
     Ok(Start {
         genesis,
         body,
         founder_log,
+        history,
     })
 }
 
