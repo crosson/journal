@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Syncing journals between peers (SPEC §14).
 
+pub mod join;
 pub mod live;
 pub mod net;
 pub mod peers;

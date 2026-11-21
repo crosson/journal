@@ -34,6 +34,10 @@ pub enum NetError {
     Session(SessionError),
     /// Another session panicked while holding our journal.
     Poisoned,
+    /// The peer won't share this journal with us.
+    Refused,
+    /// While joining, the peer sent something wrong.
+    BadStart(&'static str),
 }
 
 impl fmt::Display for NetError {
@@ -45,6 +49,8 @@ impl fmt::Display for NetError {
             NetError::Wire(error) => write!(f, "{error}"),
             NetError::Session(error) => write!(f, "{error}"),
             NetError::Poisoned => write!(f, "the journal is not usable after an earlier crash"),
+            NetError::Refused => write!(f, "the peer won't share this journal with us"),
+            NetError::BadStart(what) => write!(f, "the peer sent a bad start: {what}"),
         }
     }
 }
@@ -219,7 +225,7 @@ fn lock<T>(shared: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, NetError> 
 }
 
 /// Both node IDs, as the connection proved them.
-fn nodes_of(endpoint: &Endpoint, connection: &Connection) -> Nodes {
+pub(crate) fn nodes_of(endpoint: &Endpoint, connection: &Connection) -> Nodes {
     Nodes {
         ours: *endpoint.id().as_bytes(),
         theirs: *connection.remote_id().as_bytes(),
@@ -228,7 +234,7 @@ fn nodes_of(endpoint: &Endpoint, connection: &Connection) -> Nodes {
 
 /// One message, or None if the peer ended the stream cleanly. The length
 /// is checked before the rest is read (SPEC §14.9).
-async fn read(recv: &mut RecvStream) -> Result<Option<Message>, NetError> {
+pub(crate) async fn read(recv: &mut RecvStream) -> Result<Option<Message>, NetError> {
     let mut prefix = [0u8; 4];
     match timeout(READ_TIMEOUT, recv.read_exact(&mut prefix)).await {
         Err(_) => return Err(NetError::TimedOut),
@@ -246,7 +252,7 @@ async fn read(recv: &mut RecvStream) -> Result<Option<Message>, NetError> {
     decode_message(&body).map(Some).map_err(NetError::Wire)
 }
 
-async fn write(send: &mut SendStream, messages: &[Message]) -> Result<(), NetError> {
+pub(crate) async fn write(send: &mut SendStream, messages: &[Message]) -> Result<(), NetError> {
     for message in messages {
         let frame = encode_frame(message).map_err(NetError::Wire)?;
         send.write_all(&frame)

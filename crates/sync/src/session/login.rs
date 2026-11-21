@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use journal_core::identity::{Action, check_device};
 use journal_core::journal::JournalFacts;
-use journal_core::{Challenge, Id, PublicKey, Signature, open_envelope};
+use journal_core::{Challenge, Id, PublicKey, Signature, SignedEnvelope, open_envelope};
 use journal_store::Verdict;
 
 use super::fetch::{MAX_LOG_ENTRIES, belongs_to};
@@ -40,7 +40,7 @@ pub(super) struct Auth<'a> {
     pub admit: Option<&'a [u8]>,
 }
 
-pub(super) fn new_nonce() -> Result<[u8; NONCE_LEN], SessionError> {
+pub fn new_nonce() -> Result<[u8; NONCE_LEN], SessionError> {
     let mut nonce = [0u8; NONCE_LEN];
     getrandom::fill(&mut nonce).map_err(|_| SessionError::NoRandomness)?;
     Ok(nonce)
@@ -56,29 +56,62 @@ pub(super) fn our_auth(
     let Some(me) = &local.me else {
         return Ok(None);
     };
+    let log = local.identity_store.entries(&me.identity)?;
+    let admit = our_admit(local, &me.identity);
     let journal = local.store.id();
+    let nonces = (their_nonce, own_nonce);
+    Ok(Some(make_auth(&journal, nodes, nonces, me, &log, admit)))
+}
+
+/// A login answer, from parts alone: needs no copy of the journal, so a
+/// new member can log in before they hold it (SPEC §6.6).
+pub fn make_auth(
+    journal: &Id,
+    nodes: &Nodes,
+    (their_nonce, own_nonce): (&[u8; NONCE_LEN], &[u8; NONCE_LEN]),
+    me: &Me,
+    log: &[SignedEnvelope],
+    admit: Option<Vec<u8>>,
+) -> Message {
     let sig = me.device.sign_challenge(&Challenge {
-        journal: &journal,
+        journal,
         their_nonce,
         own_nonce,
         their_node: &nodes.theirs,
         own_node: &nodes.ours,
     });
-    let log: Vec<Vec<u8>> = local
-        .identity_store
-        .entries(&me.identity)?
-        .iter()
-        .take(MAX_LOG_ENTRIES)
-        .map(|entry| entry.to_bytes())
-        .collect();
-    Ok(Some(Message::Auth {
+    Message::Auth {
         nonce: *own_nonce,
         device: me.device.public_key(),
         sig,
         identity: me.identity,
-        log,
-        admit: our_admit(local, &me.identity),
-    }))
+        log: log
+            .iter()
+            .take(MAX_LOG_ENTRIES)
+            .map(SignedEnvelope::to_bytes)
+            .collect(),
+        admit,
+    }
+}
+
+/// Did they sign our nonce, on this connection? Only the signature: with
+/// no copy of the journal, membership can't be checked yet.
+pub fn signed_our_nonce(
+    journal: &Id,
+    nodes: &Nodes,
+    our_nonce: &[u8; NONCE_LEN],
+    their_nonce: &[u8; NONCE_LEN],
+    device: &PublicKey,
+    sig: &Signature,
+) -> bool {
+    let challenge = Challenge {
+        journal,
+        their_nonce: our_nonce,
+        own_nonce: their_nonce,
+        their_node: &nodes.ours,
+        own_node: &nodes.theirs,
+    };
+    device.verify_challenge(&challenge, sig).is_ok()
 }
 
 /// Our newest `member.admit`, so a peer that hasn't seen it yet can.

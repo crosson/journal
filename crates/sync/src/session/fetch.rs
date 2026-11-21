@@ -193,7 +193,7 @@ impl Fetch {
 }
 
 /// An identity log holds its inception and entries that name it.
-pub(super) fn belongs_to(entry: &SignedEnvelope, identity: &Id) -> bool {
+pub(crate) fn belongs_to(entry: &SignedEnvelope, identity: &Id) -> bool {
     entry.envelope.entry_type.starts_with("id.")
         && (entry.id == *identity || entry.envelope.log == Some(*identity))
 }
