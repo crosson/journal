@@ -10,7 +10,7 @@ use crate::args::Command;
 use crate::error::CliError;
 use crate::hex::{digest_hex, short};
 use crate::home::Home;
-use crate::{fork, journals, me, topics};
+use crate::{fork, journals, me, successor, topics};
 
 pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     match command {
@@ -28,6 +28,11 @@ pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<
             name,
             private,
         } => fork_journal(home, &journal, &name, private, out)?,
+        Command::Successor {
+            journal,
+            name,
+            months,
+        } => start_successor(home, &journal, &name, months, out)?,
         Command::CreateTopic {
             journal,
             title,
@@ -129,6 +134,29 @@ fn create_journal(
     }
     writeln!(out, "Founded '{name}': {}", digest_hex(&open.store.id()))?;
     writeln!(out, "You are identity {} in it.", open.me.branch)?;
+    Ok(())
+}
+
+fn start_successor(
+    home: &Home,
+    journal: &str,
+    name: &str,
+    months: u16,
+    out: &mut impl Write,
+) -> Result<(), CliError> {
+    home.read_seed()?;
+    let open = successor::successor(home, journal, name, months)?;
+    let id = digest_hex(&open.store.id());
+    let carried = open.store.state().inherited.len();
+    writeln!(out, "Started '{name}': {id}")?;
+    writeln!(
+        out,
+        "It carries {carried} old entries. The members and admins came along."
+    )?;
+    writeln!(
+        out,
+        "Next, freeze the old one: journal {journal} archive --successor {id}"
+    )?;
     Ok(())
 }
 

@@ -24,6 +24,7 @@ pub mod peer;
 pub mod read;
 pub mod sharing;
 pub mod sign;
+pub mod successor;
 pub mod topics;
 pub mod usage;
 pub mod write;

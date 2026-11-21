@@ -21,6 +21,7 @@ pub const TOP: &[(&str, &str, Option<Hint>)] = &[
 /// Commands inside a journal. JOURNAL goes first when typed.
 pub const IN_JOURNAL: &[(&str, &str, Option<Hint>)] = &[
     ("fork", "fork NAME [--private]", None),
+    ("successor", "successor NAME [--carry-months N]", None),
     ("topics", "topics", None),
     (
         "topic",

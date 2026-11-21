@@ -26,6 +26,7 @@ pub fn dispatch(
         | Command::CreateJournal { .. }
         | Command::ListJournals
         | Command::Fork { .. }
+        | Command::Successor { .. }
         | Command::CreateTopic { .. }
         | Command::ListTopics { .. } => setup::run_setup(home, command, out)?,
         Command::Invite { .. }

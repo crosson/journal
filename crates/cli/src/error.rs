@@ -37,6 +37,8 @@ pub enum CliError {
     NeedParent(String),
     /// This many admins must agree; the CLI can't gather approvals.
     NeedsQuorum(usize),
+    /// The snapshot would need more than 64 parts.
+    TooMuchToCarry,
     /// `import` is for journals you are in; use `join` first.
     JoinFirst,
     NoGenesisInExport,
@@ -84,6 +86,9 @@ impl fmt::Display for CliError {
                 f,
                 "this needs {n} admins to agree; the CLI can't gather approvals yet"
             ),
+            CliError::TooMuchToCarry => {
+                f.write_str("that is too much to carry; try fewer months with --carry-months")
+            }
             CliError::NeedParent(id) => write!(
                 f,
                 "this is a fork; you need the journal it came from first ({id})"

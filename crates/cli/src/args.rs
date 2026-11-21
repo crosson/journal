@@ -21,6 +21,11 @@ pub enum Command {
         name: String,
         private: bool,
     },
+    Successor {
+        journal: String,
+        name: String,
+        months: u16,
+    },
     CreateTopic {
         journal: String,
         title: String,
@@ -192,6 +197,12 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             .parse::<u16>()
             .map_err(|_| CliError::Usage("--position must be a number".to_string()))?,
     };
+    let months = match take_value(&mut words, "--carry-months")? {
+        None => 12,
+        Some(n) => n
+            .parse::<u16>()
+            .map_err(|_| CliError::Usage("--carry-months must be a number".to_string()))?,
+    };
     let uses = match take_value(&mut words, "--uses")? {
         None => 1,
         Some(n) => n
@@ -222,6 +233,11 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             journal: journal.to_string(),
             name: name.to_string(),
             private,
+        },
+        [journal, "successor", name] => Command::Successor {
+            journal: journal.to_string(),
+            name: name.to_string(),
+            months,
         },
         [journal, "topics"] => Command::ListTopics {
             journal: journal.to_string(),
@@ -422,9 +438,13 @@ moderation (the journal decides who may; REASON is spam, off_topic, rules, other
   JOURNAL pin POST --reason REASON [--position N]   (JOURNAL unpin POST)
   JOURNAL lock POST --reason REASON                 (JOURNAL unlock POST)
   JOURNAL grant-mod MEMBER          make a member a mod (one admin)
+  JOURNAL successor NAME [--carry-months N]
+                                    start the next volume (admins only): members,
+                                    topics, pins, and posts active in the last N
+                                    months (12 if not given) come along
   JOURNAL archive [--successor ID]  freeze the journal for good (only when you are
                                     its one admin); ID is the journal it continues
-                                    in, as create or fork printed it
+                                    in, as create, fork, or successor printed it
   JOURNAL members                   who is in the journal, and their roles
   JOURNAL modlog                    every mod action, with who and why
 
