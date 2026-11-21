@@ -980,20 +980,41 @@ Every mode keeps all envelopes, so validity is never compromised.
 ### 14.10 Efficiency
 zstd on streams (with output caps, §15.3); batched envelopes; parallel body fetches from multiple peers.
 
-### 14.11 Message sketch (to be refined in implementation)
+### 14.11 Messages
+
+Each message is a 4-byte length, then one canonical CBOR map:
+`{0: kind, 1…6: fields}`. A message is at most 1 MiB, and every list has a
+cap. Both sides check the caps, when sending and when reading. Kind numbers
+are never reused.
+
 ```
-HELLO        { versions }
-SUBSCRIBE    { journal }            → OK | CHALLENGE { nonce }
-AUTH         { nonce, device, sig, identity, log[], admit? }  (private journals, both directions)
-RECONCILE    { negentropy msg }     (over envelope IDs)
-WANT         { ids, part: envelope | body }
-ENTRIES      { envelopes[] } / BODIES { bodies[] } / GONE { ids }
-WANT_LOG     { identity ids }       → LOG { identity, entries[] }  (§14.4)
-ANNOUNCE     { new entry IDs }      (live, via gossip)
-PEERS        { journal, node_ids }  (peer exchange)
-PROOF        { envelope, body }     (bad-body proof, §9.7; also reused-seq proofs)
-UNSUBSCRIBE / BYE
+ 0 HELLO        { versions }                   (≤16)
+ 1 BYE
+ 2 SUBSCRIBE    { journal }                    → SUBSCRIBED | NO_JOURNAL | CHALLENGE
+ 3 SUBSCRIBED
+ 4 NO_JOURNAL   (also the answer to a non-member: private journals say nothing more)
+ 5 UNSUBSCRIBE
+ 6 RECONCILE    { negentropy msg }             (over envelope IDs; ≤512 KiB)
+ 7 WANT         { part: envelope | body, ids } (≤1024 IDs)
+ 8 ENTRIES      { envelopes }                  (≤1024)
+ 9 BODIES       { bodies }                     (≤1024)
+10 GONE         { ids }                        (asked for, but deleted or pruned)
+11 WANT_LOG     { identities }                 (≤256) → LOG
+12 LOG          { identity, entries }          (one identity's log; §14.4)
+13 ANNOUNCE     { ids }                        (new entries; the only thing sent by gossip)
+14 PEERS        { node IDs }                   (≤64; only in subscribed streams)
+15 PROOF        { envelope, body }             (bad-body proof, §9.7)
+16 CHALLENGE    { nonce }                      (private journals, §14.7)
+17 AUTH         { nonce, device, sig, identity, log, admit? }
+18 DONE         (nothing left to ask or offer; a one-shot sync ends when both have said it)
 ```
+
+All but HELLO and BYE belong to one journal's stream, which starts with
+SUBSCRIBE. In a private journal, both sides send CHALLENGE and AUTH before
+SUBSCRIBED. The signature covers both nonces and both node IDs, so it can't
+be replayed on another connection. AUTH's log is the sender's whole identity
+log (≤1000 entries). `admit` is the sender's own new member.admit, for
+someone joining with an invite.
 
 ---
 
