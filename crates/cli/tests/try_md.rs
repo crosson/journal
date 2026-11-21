@@ -4,9 +4,13 @@
 //! Runs the steps in TRY.md with the real `journal` program. If you change
 //! one, change the other.
 
+mod server;
+
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+
+use server::{serve, stop};
 
 /// Run `journal --home HOME words...`. Returns what it printed; panics if
 /// it failed, showing what it said.
@@ -84,6 +88,38 @@ fn the_try_md_walkthrough_works() {
     run(&bob, &["import", usb]);
     assert!(run(&bob, &["RC", "show", &post]).contains("Nice build!"));
     assert!(run(&bob, &["RC", "search", "quad build"]).contains(&post));
+}
+
+#[test]
+fn the_try_md_network_walkthrough_works() {
+    let dir = tempfile::tempdir().unwrap();
+    let alice = dir.path().join("alice");
+    let bob = dir.path().join("bob");
+
+    // 4. Over the network, on one machine.
+    run(&alice, &["init"]);
+    run(&bob, &["init"]);
+    run(&alice, &["create", "Club", "--private"]);
+    let post = second_word(&run(
+        &alice,
+        &["Club", "post", "General", "Welcome", "--text", "Hello all"],
+    ));
+    let invite = run(&alice, &["Club", "invite"]);
+    let link = invite.lines().last().unwrap();
+
+    let (server, peer) = serve(&alice);
+    assert!(run(&bob, &["join", link, "--via", &peer, "--lan"]).contains("Joined"));
+    assert!(run(&bob, &["Club", "list"]).contains("Welcome"));
+    let comment = second_word(&run(
+        &bob,
+        &["Club", "comment", &post, "--text", "Hi Alice"],
+    ));
+    assert!(run(&bob, &["Club", "sync", "--lan"]).contains(": done"));
+    stop(server);
+
+    assert!(run(&alice, &["Club", "show", &post]).contains("[waiting for a mod to approve]"));
+    run(&alice, &["Club", "approve", &comment]);
+    assert!(run(&alice, &["Club", "show", &post]).contains("Hi Alice"));
 }
 
 #[test]

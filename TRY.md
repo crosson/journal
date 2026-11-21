@@ -1,7 +1,8 @@
 # Try it
 
-A short walk through the `journal` testing tool. It has no network yet: people
-share a journal by copying a folder, like on a USB stick.
+A short walk through the `journal` testing tool. People can share a journal by
+copying a folder, like on a USB stick (parts 2 and 3), or over the network
+(part 4).
 
 `crates/cli/tests/try_md.rs` runs these same steps, so they stay true.
 
@@ -178,7 +179,74 @@ journal RC show <POST>
 From here, after each change: `export`, copy the folder over, and `import` on
 the other machine.
 
+## 4. Over the network
+
+### On one machine
+
+Alice and Bob each get their own `--home` again. `--lan` keeps everything on
+this machine and your local network: no relays, no lookups.
+
+```
+journal --home /tmp/alice init
+journal --home /tmp/bob init
+journal --home /tmp/alice create Club --private
+journal --home /tmp/alice Club post General "Welcome" --text "Hello all"
+journal --home /tmp/alice Club invite
+```
+
+`--private` means only members can fetch anything. Note the post's ID
+(`<POST>`) and the link (`<LINK>`).
+Make the invite first: while `serve` runs, other commands can't open Alice's
+journals.
+
+Now Alice serves her journals. Leave this running:
+
+```
+journal --home /tmp/alice serve --lan
+```
+
+It prints `node <NODE>` and some `address <ADDRESS>` lines. In a second
+terminal, Bob joins through Alice. Use an address that doesn't start with `[`:
+
+```
+journal --home /tmp/bob join "<LINK>" --via <NODE>@<ADDRESS> --lan
+journal --home /tmp/bob Club list
+journal --home /tmp/bob Club comment <POST> --text "Hi Alice"
+journal --home /tmp/bob Club sync --lan
+```
+
+Note the comment's ID (`<COMMENT>`). Bob remembers where Alice was, so a
+plain `sync` finds her. Press Ctrl-C in
+Alice's terminal, then:
+
+```
+journal --home /tmp/alice Club show <POST>
+journal --home /tmp/alice Club approve <COMMENT>
+```
+
+Clean up with `rm -rf /tmp/alice /tmp/bob`.
+
+### On two machines
+
+Leave off `--lan` and `--home`. Then the node uses public relays to get
+through home routers, and finds peers by their node ID alone.
+
+On machine 1, Alice makes an invite (`<LINK>`) and runs `journal serve`. On
+machine 2, Bob runs:
+
+```
+journal join "<LINK>"
+```
+
+The link names Alice's node, so Bob needs nothing else. After that, Bob runs
+`journal Club sync` to catch up, whenever Alice is serving.
+
+This part is not tested yet; tell us if it fails.
+
 ## Know the limits
 
 This is a testing tool. It keeps your seed **unencrypted** in `~/.journal/seed`
 (or `DIR/seed` with `--home`). Don't use it for anything real.
+
+While `serve` runs, other commands can't open the journals it serves. Stop it
+first.
