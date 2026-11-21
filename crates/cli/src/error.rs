@@ -35,6 +35,8 @@ pub enum CliError {
     AlreadyHere,
     /// Joining a fork needs the journal it came from, with this ID.
     NeedParent(String),
+    /// This many admins must agree; the CLI can't gather approvals.
+    NeedsQuorum(usize),
     /// `import` is for journals you are in; use `join` first.
     JoinFirst,
     NoGenesisInExport,
@@ -78,6 +80,10 @@ impl fmt::Display for CliError {
             CliError::NoInviteInLink => f.write_str("this link has no invite in it"),
             CliError::NoSuchInvite => f.write_str("the journal has no invite matching this link"),
             CliError::AlreadyHere => f.write_str("you already have this journal; use import"),
+            CliError::NeedsQuorum(n) => write!(
+                f,
+                "this needs {n} admins to agree; the CLI can't gather approvals yet"
+            ),
             CliError::NeedParent(id) => write!(
                 f,
                 "this is a fork; you need the journal it came from first ({id})"

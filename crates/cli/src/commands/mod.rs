@@ -39,6 +39,7 @@ pub fn dispatch(
         | Command::Pin { .. }
         | Command::Lock { .. }
         | Command::GrantMod { .. }
+        | Command::Archive { .. }
         | Command::Members { .. }
         | Command::ModLog { .. } => moderate::run_moderation(home, command, out)?,
         Command::Serve { .. } | Command::Sync { .. } | Command::JoinOnline { .. } => {

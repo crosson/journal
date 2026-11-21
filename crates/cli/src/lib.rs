@@ -4,6 +4,7 @@
 
 use std::io::{Read, Write};
 
+pub mod archive;
 pub mod args;
 mod commands;
 pub mod content;

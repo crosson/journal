@@ -138,6 +138,10 @@ pub enum Command {
         journal: String,
         who: String,
     },
+    Archive {
+        journal: String,
+        successor: Option<String>,
+    },
     Members {
         journal: String,
     },
@@ -181,6 +185,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let title = take_value(&mut words, "--title")?;
     let reason = take_value(&mut words, "--reason")?;
     let note = take_value(&mut words, "--note")?;
+    let successor = take_value(&mut words, "--successor")?;
     let position = match take_value(&mut words, "--position")? {
         None => 1,
         Some(n) => n
@@ -326,6 +331,10 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             journal: journal.to_string(),
             who: who.to_string(),
         },
+        [journal, "archive"] => Command::Archive {
+            journal: journal.to_string(),
+            successor,
+        },
         [journal, "members"] => Command::Members {
             journal: journal.to_string(),
         },
@@ -413,6 +422,9 @@ moderation (the journal decides who may; REASON is spam, off_topic, rules, other
   JOURNAL pin POST --reason REASON [--position N]   (JOURNAL unpin POST)
   JOURNAL lock POST --reason REASON                 (JOURNAL unlock POST)
   JOURNAL grant-mod MEMBER          make a member a mod (one admin)
+  JOURNAL archive [--successor ID]  freeze the journal for good (only when you are
+                                    its one admin); ID is the journal it continues
+                                    in, as create or fork printed it
   JOURNAL members                   who is in the journal, and their roles
   JOURNAL modlog                    every mod action, with who and why
 

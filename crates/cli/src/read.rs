@@ -7,13 +7,20 @@ use journal_core::display::proquint_name;
 use journal_core::journal::{CommentView, JournalView, PostView, Status};
 
 use crate::error::CliError;
-use crate::hex::short;
+use crate::hex::{digest_hex, short};
 use crate::journals::OpenJournal;
 
 /// Posts, pinned first, then latest activity. Deleted posts drop out of
 /// lists (SPEC §9.6). `topic` limits it to one topic.
 pub fn list(open: &OpenJournal, topic: Option<Id>, out: &mut impl Write) -> Result<(), CliError> {
     let view = open.store.view();
+    if let Some(archive) = &view.archived {
+        write!(out, "Archived {}; read-only.", utc_time(archive.ts))?;
+        if let Some(next) = archive.successor {
+            write!(out, " It continues in {}.", digest_hex(&next))?;
+        }
+        writeln!(out)?;
+    }
     let mut posts: Vec<&PostView> = view
         .posts
         .iter()

@@ -5,7 +5,7 @@ use std::io::Write;
 use crate::args::Command;
 use crate::error::CliError;
 use crate::home::Home;
-use crate::{journals, moderation};
+use crate::{archive, journals, moderation};
 
 pub fn run_moderation(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     match command {
@@ -75,6 +75,11 @@ pub fn run_moderation(home: &Home, command: Command, out: &mut impl Write) -> Re
             let mut open = journals::open(home, &journal)?;
             moderation::grant_mod(&mut open, &who)?;
             writeln!(out, "They are a mod now.")?;
+        }
+        Command::Archive { journal, successor } => {
+            let mut open = journals::open(home, &journal)?;
+            archive::archive(&mut open, successor.as_deref())?;
+            writeln!(out, "Archived. The journal is read-only now.")?;
         }
         Command::Members { journal } => {
             let open = journals::open(home, &journal)?;
