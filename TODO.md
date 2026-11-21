@@ -1,0 +1,20 @@
+# To do later
+
+Ideas for a later release. Not part of the PLAN.md steps.
+
+## CLI
+
+- `journals` shows your role in each journal (member, on probation, mod,
+  admin, or not in it yet).
+- `JOURNAL leave`: sign a leave entry if the spec has one (check SPEC §6), then
+  delete the journal from this machine.
+- `JOURNAL delete-local` (or `leave --keep-membership`): delete the journal
+  from this machine only: its folder, its identity in `me/`, and that
+  identity's log. Warn that the device key is gone for good.
+- `serve` prints one line per sync, like `synced Club with 2276a3…: 2 new entries`.
+
+## Disk
+
+- Make sure deleted and pruned words (SPEC §9.5) are really gone from disk.
+  Check the SQLite index (free pages, the WAL, `secure_delete`), the body
+  store, and `journal.jrnl`.
