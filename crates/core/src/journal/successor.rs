@@ -214,11 +214,13 @@ fn gather(parts: &[(&SignedEnvelope, SnapshotPart)], end: Id) -> SnapshotStart {
         mods: Vec::new(),
         members: Vec::new(),
         pinned: Vec::new(),
+        carried: Default::default(),
     };
     for (_, part) in parts {
         start.mods.extend(part.mods.iter().copied());
         start.members.extend(part.members.iter().copied());
         start.pinned.extend(part.pinned.iter().copied());
+        start.carried.extend(part.carried.iter().copied());
     }
     start
 }

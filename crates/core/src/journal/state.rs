@@ -115,6 +115,13 @@ impl JournalState {
         !self.inherited.contains(id)
     }
 
+    /// Does this successor's snapshot bring this old entry along?
+    pub fn is_carried(&self, id: &Id) -> bool {
+        self.snapshot
+            .as_ref()
+            .is_some_and(|start| start.carried.contains(id))
+    }
+
     /// Did entry `a` happen before entry `b`? True if `a` is in `b`'s causal past.
     pub fn is_before(&self, a: &Id, b: &Id) -> bool {
         self.accepted

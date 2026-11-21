@@ -1,6 +1,8 @@
 //! A successor's snapshot (SPEC §7.3): its starting state, in parts that
 //! follow its genesis on the creator's device.
 
+use std::collections::BTreeSet;
+
 use crate::cbor::Value;
 use crate::error::JournalError;
 use crate::fields::{get_id, get_id_list, get_u16, id_value, optional_uint};
@@ -46,6 +48,8 @@ pub struct SnapshotStart {
     pub mods: Vec<Id>,
     pub members: Vec<SnapshotMember>,
     pub pinned: Vec<SnapshotPin>,
+    /// Every entry it lists from the old journal.
+    pub carried: BTreeSet<Id>,
 }
 
 pub fn read_snapshot(facts: &Value) -> Result<SnapshotPart, JournalError> {

@@ -22,6 +22,7 @@ use bodies::load_bodies;
 
 mod bodies;
 mod fork;
+mod successor;
 
 #[derive(Debug)]
 pub struct JournalStore {
@@ -75,7 +76,7 @@ impl JournalStore {
 
     /// Start a new journal folder holding these entries, genesis first.
     /// Bodies no entry needs are dropped.
-    fn create_from(
+    pub(super) fn create_from(
         dir: &Path,
         entries: &[SignedEnvelope],
         bodies: Bodies,
@@ -275,9 +276,10 @@ impl JournalStore {
         bodies: &[Vec<u8>],
         identities: &Identities,
     ) -> Result<Batch, StoreError> {
-        let wrong = entries
-            .iter()
-            .any(|e| !self.knows(&e.id) && e.envelope.log != Some(self.id));
+        let state = self.checker.state();
+        let foreign =
+            |e: &SignedEnvelope| e.envelope.log != Some(self.id) && !state.is_carried(&e.id);
+        let wrong = entries.iter().any(|e| !self.knows(&e.id) && foreign(e));
         if wrong {
             return Err(StoreError::WrongJournal);
         }
