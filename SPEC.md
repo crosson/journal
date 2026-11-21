@@ -511,12 +511,12 @@ Only successors have snapshots. A fork carries its full history instead (§7.1):
 Right after a successor's genesis, its creator publishes signed `journal.snapshot` entries: their next entries, one after another (`seq` 1, 2, …, each `prev` the part before). Each part holds at most 64 KB, and a snapshot has at most **64 parts**. Together they list, as of the split:
 - **mods;**
 - **members**, each with who invited them (the invite tree, so branch revokes still work) and, if on probation, the posts they still need;
-- **topics** and **pinned posts**;
-- **carried posts.**
+- **pinned posts;**
+- **carried entries:** every old entry brought along, by ID, oldest first. Topics come along this way too.
 
 Rules:
 - **The snapshot is the successor's starting state.** Every other entry in the successor must have the last part in its past.
-- **Carried entries** are the old journal's entries the snapshot brings along: carried posts, their comments, their topics, and edits of any of these. Each keeps its original ID, signature, and `log`. They are checked only for their signature and device (§9.2 steps 1–2, against the old journal) and that the snapshot brings them; they are never judged again, and identity cuts made later don't reach them. In the successor they work like its own posts: people comment and star, and authors edit or delete their own.
+- **Carried entries** are the old journal's entries the snapshot lists: carried posts, their comments, their topics, and edits of any of these (other kinds are ignored). Each keeps its original ID, signature, and `log`. Their own pasts stay behind, so the list's order says which came before which (say, which edit is newer), and they all count as before the successor's genesis. They are checked only for their signature and device (§9.2 steps 1–2, against the old journal) and that the snapshot brings them; they are never judged again, and identity cuts made later don't reach them. In the successor they work like its own posts: people comment and star, and authors edit or delete their own.
 - **Newcomers sync the snapshot, the carried entries, and new entries only.** Older history is fetched lazily or never.
 - **Trust.** A newcomer can't check a snapshot without the old history, so they trust its creator, just as they would trust the founder of any new journal. Members who hold the old history can check it, and their clients do so automatically. The quorum-signed archive names the successor and its snapshot, so members see that the admins approved this exact start; clients show the redirect only when they match. A false snapshot is signed, provable fraud.
 
@@ -781,7 +781,7 @@ Body {                   // stored alongside the envelope, not inside it
 | `role.revoke` | `target`, `role`, `reason_code`; for `admin`: `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum (§6.9). Stepping down (target = own identity) needs no reason and no approvals. No `cut`: its own causal past is the cut (§9.4) | `note?` |
 | `topic.create` | `post_rights: members \| mods` | `title` (≤100), `description` (≤500), `order` (u16) |
 | `topic.update` | `topic`, `post_rights?`, `archived?` (an archived topic takes no new posts; its posts still take comments); must change something | `title?`, `description?`, `order?` |
-| `journal.snapshot` | `part`, `of`, any of `mods` / `members` / `topics` / `pinned` / `carried` (§7.3) — successors only, by their creator, right after genesis | — |
+| `journal.snapshot` | `part`, `of`, any of `mods` / `members` / `pinned` / `carried` (§7.3) — successors only, by their creator, right after genesis | — |
 | `journal.archive` | `successor?`, `snapshot?` (with `successor`: its snapshot's last part), `final_heads: [Id]`, `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum — freezes the journal (§7.2) | — |
 
 One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), and an **archive successor** (`parent.kind = successor`).
