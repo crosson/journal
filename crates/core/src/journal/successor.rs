@@ -107,8 +107,8 @@ fn snapshot_parts<'a>(
     }
 }
 
-/// A carried entry, if it may come along: an old post, comment, edit, or
-/// topic, signed by a device its author certified for its own journal.
+/// A carried entry, if it may come along: an old post, comment, edit,
+/// topic, or move, signed by a device its author certified for its own journal.
 /// It is never judged again (SPEC §7.3). The successor's own posts come
 /// after its snapshot, so they can't be listed in it.
 fn carried_entry(entry: &SignedEnvelope, identities: &Identities) -> Option<(Id, JournalFacts)> {
@@ -118,7 +118,9 @@ fn carried_entry(entry: &SignedEnvelope, identities: &Identities) -> Option<(Id,
         JournalFacts::PostCreate { .. } => Action::Post,
         JournalFacts::CommentCreate { .. } => Action::Comment,
         JournalFacts::ContentEdit { .. } => Action::Edit,
-        JournalFacts::TopicCreate { .. } | JournalFacts::TopicUpdate { .. } => Action::Moderate,
+        JournalFacts::TopicCreate { .. }
+        | JournalFacts::TopicUpdate { .. }
+        | JournalFacts::ModMove { .. } => Action::Moderate,
         _ => return None,
     };
     let author = entry.envelope.author?;

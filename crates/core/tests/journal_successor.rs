@@ -289,7 +289,7 @@ fn a_successor_can_be_forked() {
 }
 
 #[test]
-fn only_posts_comments_edits_and_topics_are_carried() {
+fn only_posts_comments_edits_topics_and_moves_are_carried() {
     let v = vol1();
     let admit = v
         .journal
@@ -359,4 +359,20 @@ fn carried_entries_may_arrive_after_the_rest() {
         .add(&carried, &[], &next.bodies, &next.identities)
         .unwrap();
     common::same::assert_same_meaning(checker.state(), &next.build(), "late carried");
+}
+
+#[test]
+fn a_carried_move_keeps_the_post_where_it_was_moved() {
+    let mut v = vol1();
+    let other = v
+        .journal
+        .add(ALICE, &new_topic(PostRights::Members), &[v.last]);
+    let moved = v.journal.add(ALICE, &move_post(v.post, other), &[other]);
+    let mut part = snapshot(&v);
+    part.carried.extend([other, moved]);
+    let admins = [ALICE.id(), BOB.id()];
+    let next = v.journal.successor(ALICE, &admins, &[moved], vec![part]);
+    let state = assert_same_in_any_order(&next);
+    assert!(state.accepted.contains_key(&moved));
+    assert_eq!(state.post_topic(&v.post, &state.everything()), Some(other));
 }
