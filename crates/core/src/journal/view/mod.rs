@@ -123,6 +123,8 @@ pub struct ArchiveView {
     pub entry: Id,
     /// The journal it continues in, if any.
     pub successor: Option<Id>,
+    /// The successor's last snapshot part, as the quorum approved it.
+    pub snapshot: Option<Id>,
     /// Claimed time, for display only.
     pub ts: u64,
 }
@@ -172,7 +174,12 @@ impl Viewer<'_> {
     /// archive doesn't count.
     pub fn archived(&self) -> Option<ArchiveView> {
         self.state.accepted.iter().find_map(|(id, entry)| {
-            let JournalFacts::Archive { successor, .. } = &entry.facts else {
+            let JournalFacts::Archive {
+                successor,
+                snapshot,
+                ..
+            } = &entry.facts
+            else {
                 return None;
             };
             if !self.state.is_own(id) {
@@ -181,6 +188,7 @@ impl Viewer<'_> {
             Some(ArchiveView {
                 entry: *id,
                 successor: *successor,
+                snapshot: *snapshot,
                 ts: self.envelopes.get(id).map_or(0, |e| e.envelope.ts),
             })
         })

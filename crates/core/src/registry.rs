@@ -259,6 +259,7 @@ pub mod journal_archive_key {
     pub const FINAL_HEADS: u64 = 1;
     pub const NONCE: u64 = 2;
     pub const APPROVALS: u64 = 3;
+    pub const SNAPSHOT: u64 = 4;
 }
 
 pub mod journal_snapshot_key {

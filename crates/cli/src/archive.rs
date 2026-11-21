@@ -28,6 +28,7 @@ pub fn archive(open: &mut OpenJournal, successor: Option<&str>) -> Result<Id, Cl
     nonce.copy_from_slice(&random_32()?[..16]);
     let facts = JournalFacts::Archive {
         successor,
+        snapshot: None,
         final_heads,
         quorum: Quorum {
             nonce,

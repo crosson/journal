@@ -311,6 +311,7 @@ pub enum JournalError {
     FinalHeadsNotSeen,
     SnapshotMissing,
     BadSnapshot,
+    SnapshotWithoutSuccessor,
     SnapshotOutOfPlace,
     SnapshotNotSeen,
     UnknownTopic,
@@ -419,6 +420,9 @@ impl fmt::Display for JournalError {
             JournalError::FinalHeadsNotSeen => "an archive must have seen its final heads",
             JournalError::SnapshotMissing => "the successor's snapshot has not all arrived yet",
             JournalError::BadSnapshot => "the successor's snapshot is not well formed",
+            JournalError::SnapshotWithoutSuccessor => {
+                "an archive names a snapshot but no successor"
+            }
             JournalError::SnapshotOutOfPlace => {
                 "a snapshot comes only right after a successor's genesis"
             }

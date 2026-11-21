@@ -134,6 +134,8 @@ pub enum JournalFacts {
     /// Freezes the journal at `final_heads` (SPEC §7.2). Always a quorum.
     Archive {
         successor: Option<Id>,
+        /// The successor's last snapshot part, so the quorum approves that exact start.
+        snapshot: Option<Id>,
         final_heads: Vec<Id>,
         quorum: Quorum,
     },

@@ -893,10 +893,12 @@ pub fn with_approvals(facts: JournalFacts, approvals: Vec<Approval>) -> JournalF
         },
         JournalFacts::Archive {
             successor,
+            snapshot,
             final_heads,
             quorum,
         } => JournalFacts::Archive {
             successor,
+            snapshot,
             final_heads,
             quorum: Quorum {
                 nonce: quorum.nonce,
@@ -911,6 +913,7 @@ pub fn with_approvals(facts: JournalFacts, approvals: Vec<Approval>) -> JournalF
 pub fn archive(final_heads: &[Id], n: u8) -> JournalFacts {
     JournalFacts::Archive {
         successor: None,
+        snapshot: None,
         final_heads: final_heads.to_vec(),
         quorum: Quorum {
             nonce: [n; 16],

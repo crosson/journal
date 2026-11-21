@@ -120,9 +120,10 @@ impl JournalFacts {
             } => role_revoke_value(target, *role, reason, quorum),
             JournalFacts::Archive {
                 successor,
+                snapshot,
                 final_heads,
                 quorum,
-            } => archive_value(successor, final_heads, quorum),
+            } => archive_value(successor, snapshot, final_heads, quorum),
             JournalFacts::Snapshot(part) => snapshot_value(part),
         }
     }

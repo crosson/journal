@@ -14,12 +14,13 @@ use crate::journal::state::JournalState;
 use crate::limits::MAX_PARENTS;
 use crate::registry::{JOURNAL_ARCHIVE, journal_archive_key};
 
-/// Successor, final heads, and the quorum (always needed).
+/// Successor, snapshot, final heads, and the quorum (always needed).
 pub fn read_archive(facts: &Value) -> Result<JournalFacts, JournalError> {
-    let successor = match facts.map_get(journal_archive_key::SUCCESSOR) {
-        Some(_) => Some(get_id(facts, journal_archive_key::SUCCESSOR)?),
-        None => None,
-    };
+    let successor = optional_id(facts, journal_archive_key::SUCCESSOR)?;
+    let snapshot = optional_id(facts, journal_archive_key::SNAPSHOT)?;
+    if snapshot.is_some() && successor.is_none() {
+        return Err(JournalError::SnapshotWithoutSuccessor);
+    }
     let final_heads = get_id_list(facts, journal_archive_key::FINAL_HEADS)?;
     let too_many = final_heads.len() > MAX_PARENTS;
     if final_heads.is_empty() || too_many || has_repeats(&final_heads) {
@@ -33,12 +34,25 @@ pub fn read_archive(facts: &Value) -> Result<JournalFacts, JournalError> {
     .ok_or(JournalError::QuorumNeeded)?;
     Ok(JournalFacts::Archive {
         successor,
+        snapshot,
         final_heads,
         quorum,
     })
 }
 
-pub fn archive_value(successor: &Option<Id>, final_heads: &[Id], quorum: &Quorum) -> Value {
+fn optional_id(facts: &Value, key: u64) -> Result<Option<Id>, JournalError> {
+    match facts.map_get(key) {
+        Some(_) => Ok(Some(get_id(facts, key)?)),
+        None => Ok(None),
+    }
+}
+
+pub fn archive_value(
+    successor: &Option<Id>,
+    snapshot: &Option<Id>,
+    final_heads: &[Id],
+    quorum: &Quorum,
+) -> Value {
     let mut pairs = Vec::new();
     if let Some(successor) = successor {
         pairs.push((
@@ -57,6 +71,12 @@ pub fn archive_value(successor: &Option<Id>, final_heads: &[Id], quorum: &Quorum
         journal_archive_key::APPROVALS,
         &Some(quorum.clone()),
     );
+    if let Some(snapshot) = snapshot {
+        pairs.push((
+            Value::Uint(journal_archive_key::SNAPSHOT),
+            id_value(snapshot),
+        ));
+    }
     Value::Map(pairs)
 }
 
