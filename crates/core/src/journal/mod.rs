@@ -35,6 +35,7 @@ mod snapshot;
 mod start;
 mod state;
 mod successor;
+mod suggest;
 mod view;
 mod words;
 
@@ -56,6 +57,7 @@ pub use settings::{Settings, Topic, highest_protocol};
 pub use shared_settings::SharedSettings;
 pub use snapshot::{SnapshotMember, SnapshotPart, SnapshotPin, SnapshotStart};
 pub use state::{Accepted, BadBody, ForkProof, JournalState, Root};
+pub use suggest::suggest_snapshot;
 pub use view::{
     ArchiveView, CommentView, JournalView, MemberView, ModAction, PostView, Status, TopicView,
     Touched, Viewer, view_journal,
