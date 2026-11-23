@@ -239,7 +239,7 @@ RC Hobbyist Forum
    └─ General FPV
 ```
 
-- **Comments are flat.** Context is preserved with **quote-reply**: a comment references another comment **by hash only**; the client fetches the quoted text when rendering. If the original is deleted, the quote shows "[deleted]". (Text manually pasted into a comment is that author's content.)
+- **Comments are flat.** Context is preserved with **quote-reply**: a comment references another comment, or the post it is on, **by hash only**; the client fetches the quoted text when rendering. If the original is deleted, the quote shows "[deleted]". (Text manually pasted into a comment is that author's content.)
 - **Per-topic posting rights** (e.g., "only mods can create posts here").
 - **Edits:** authors may edit their own posts/comments. An edit is a new signed entry pointing to the original; the original is kept. Clients show **"edited"** with full history one click away.
 
