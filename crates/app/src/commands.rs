@@ -3,13 +3,14 @@
 //! IDs come in and go out as hex. Errors go out as short plain text.
 
 use journal_core::Id;
+use journal_core::display::{Sigil, sigil};
 use journal_daemon::hex::{digest_hex, id_from_hex, id_to_hex};
-use journal_daemon::journals;
 use journal_daemon::read::{
     self, CommentItem, CommentPage, PostDetail, PostItem, Revealed, Sort, TopicItem, You,
 };
 use journal_daemon::settings;
 use journal_daemon::sign::now_ms;
+use journal_daemon::{journals, json};
 use journal_sync::peers::KnownPeers;
 use serde::Serialize;
 use tauri::State;
@@ -22,6 +23,8 @@ type Reply<T> = Result<T, String>;
 pub struct JournalEntry {
     pub id: String,
     pub name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub sigil: Sigil,
 }
 
 /// A topic, and whether you left its drawer open or closed.
@@ -57,6 +60,7 @@ pub async fn journals(state: State<'_, AppState>) -> Reply<Vec<JournalEntry>> {
         .into_iter()
         .map(|j| JournalEntry {
             id: id_to_hex(&j.id),
+            sigil: sigil(&j.id),
             name: j.name,
         })
         .collect())
@@ -89,6 +93,7 @@ pub async fn open_journal(state: State<'_, AppState>, id: String) -> Reply<Journ
     });
     Ok(JournalEntry {
         id: id_to_hex(&id),
+        sigil: sigil(&id),
         name,
     })
 }

@@ -4,6 +4,7 @@
 import * as api from "./api.js";
 import { el } from "./dom.js";
 import { hooks } from "./hooks.js";
+import { sigil } from "./sigil.js";
 import { CHOICES, toChoice, toSort } from "./sort.js";
 import { loadAll, loadList, state } from "./state.js";
 import { drawAll, setUp } from "./view.js";
@@ -39,7 +40,7 @@ async function start() {
     return;
   }
   const open = await api.openJournal(all[0].id);
-  name.textContent = open.name;
+  name.replaceChildren(sigil(open.sigil), el("span", "", open.name));
   await setUpSort();
   await loadAll();
   drawAll();

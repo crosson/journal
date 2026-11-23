@@ -7,7 +7,8 @@ import { button, el, setSafeHtml } from "./dom.js";
 import * as forms from "./forms.js";
 import { act, hooks } from "./hooks.js";
 import { openMenu } from "./menu.js";
-import { canReveal, noteText } from "./notes.js";
+import { canReveal, noteLine, noteText } from "./notes.js";
+import { person } from "./sigil.js";
 import { canWrite, loadMoreComments, state } from "./state.js";
 import { ago } from "./time.js";
 
@@ -48,7 +49,10 @@ function commentItem(post, comment) {
     if (!canWrite() || keepBrowserMenu(event)) return;
     openMenu(event, comment.id, commentChoices(post, comment));
   });
-  const meta = el("div", "meta", `${comment.author_name} · ${ago(comment.time)}`);
+  const meta = el("div", "meta");
+  const who = el("span");
+  who.append(person(comment.author_name, comment.author_sigil), ` · ${ago(comment.time)}`);
+  meta.append(who);
   meta.append(commentActions(post, comment));
   item.append(meta);
   for (const quoteId of comment.quotes) item.append(quote(quoteId));
@@ -75,7 +79,9 @@ function words(id, html, note, topicId) {
     return box;
   }
   const revealed = state.revealed.get(id);
-  box.append(el("p", "note", noteText(note)));
+  const line = el("p", "note");
+  line.append(noteLine(note, ""));
+  box.append(line);
   if (revealed) {
     const shown = el("div", "revealed");
     setSafeHtml(shown, revealed.html);
@@ -100,7 +106,11 @@ function quote(quoteId) {
       const gone = found.note.status === "deleted";
       box.append(el("p", "note", gone ? "[deleted]" : noteText(found.note)));
     } else {
-      box.append(el("div", "meta", `${found.author_name} wrote`));
+      const meta = el("div", "meta");
+      const who = el("span");
+      who.append(person(found.author_name, found.author_sigil), " wrote");
+      meta.append(who);
+      box.append(meta);
       const text = el("div", "words");
       setSafeHtml(text, found.html);
       box.append(text);
@@ -124,7 +134,13 @@ async function loadQuote(quoteId) {
   if (comment) return comment;
   try {
     const post = await api.post(quoteId);
-    return { author_name: post.item.author_name, html: post.html, note: post.item.note };
+    const item = post.item;
+    return {
+      author_name: item.author_name,
+      author_sigil: item.author_sigil,
+      html: post.html,
+      note: item.note,
+    };
   } catch {
     return null;
   }

@@ -7,7 +7,7 @@ import { button, el } from "./dom.js";
 import * as forms from "./forms.js";
 import { act, hooks } from "./hooks.js";
 import { openMenu } from "./menu.js";
-import { noteText } from "./notes.js";
+import { noteLine } from "./notes.js";
 import { postBody } from "./post.js";
 import {
   canWrite,
@@ -18,6 +18,7 @@ import {
   state,
   topicHasUnread,
 } from "./state.js";
+import { person } from "./sigil.js";
 import { ago } from "./time.js";
 
 let page = null;
@@ -112,7 +113,7 @@ function postSection(post) {
   const head = button("post-head", "", () => act(togglePost(post)));
   head.setAttribute("aria-expanded", String(open));
   const title = post.note
-    ? el("span", "title muted", noteText(post.note))
+    ? noteLine(post.note, "title muted")
     : el("span", "title", post.title);
   head.append(dot(post.unread), title, postMeta(post));
   head.addEventListener("contextmenu", (event) => {
@@ -132,7 +133,7 @@ function postMeta(post) {
   const meta = el("span", "meta");
   const parts = [];
   if (post.pinned) parts.push(el("span", "", "Pinned"));
-  parts.push(el("span", "", post.author_name), el("span", "", ago(post.time)));
+  parts.push(person(post.author_name, post.author_sigil), el("span", "", ago(post.time)));
   if (post.comments > 0) parts.push(el("span", "", plural(post.comments, "comment")));
   if (post.stars > 0 || post.starred) {
     const count = post.stars > 0 ? ` ${post.stars}` : "";

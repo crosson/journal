@@ -296,3 +296,38 @@ button:focus-visible, select:focus-visible {
   color: var(--quiet);
   font-size: 0.85rem;
 }
+
+/* Sigils (SPEC §4.7): empty cells are always the light tile, so a sigil
+   looks the same in every theme. One class per color, so no inline style. */
+.sigil {
+  display: inline-grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-template-rows: repeat(5, 1fr);
+  flex: none;
+  width: 15px;
+  height: 15px;
+  vertical-align: middle;
+  background: #f5f5f5;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.sigil.big { width: 80px; height: 80px; border-radius: 6px; }
+.person { white-space: nowrap; }
+.person .sigil { margin-right: 0.35rem; }
+#journal-name { display: inline-flex; align-items: center; gap: 0.5rem; }
+.cell.c0 { background: #e6194b; }
+.cell.c1 { background: #3cb44b; }
+.cell.c2 { background: #4363d8; }
+.cell.c3 { background: #f58231; }
+.cell.c4 { background: #911eb4; }
+.cell.c5 { background: #42d4f4; }
+.cell.c6 { background: #f032e6; }
+.cell.c7 { background: #469990; }
+.cell.c8 { background: #9a6324; }
+.cell.c9 { background: #800000; }
+.cell.c10 { background: #808000; }
+.cell.c11 { background: #000075; }
+.cell.c12 { background: #000000; }
+.cell.c13 { background: #a9a9a9; }
+.cell.c14 { background: #bfef45; }
+.cell.c15 { background: #b8860b; }
