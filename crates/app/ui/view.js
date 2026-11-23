@@ -28,6 +28,19 @@ export function setUp(pageNode) {
   hooks.drawTopic = drawTopic;
   hooks.editPost = editPost;
   hooks.quotePost = quotePost;
+  hooks.showPost = showPost;
+}
+
+// Open a post's topic and drawer, then scroll to it.
+async function showPost(post) {
+  hooks.closePerson();
+  state.topicOpen.set(post.topic, true);
+  if (!state.postOpen.has(post.id)) await togglePost(post);
+  drawAll();
+  const found = page.querySelector(`[data-post="${CSS.escape(post.id)}"]`);
+  if (found) found.scrollIntoView({ block: "start" });
+  else hooks.report("That post is further down. Use “Show more posts” to find it.");
+  await api.setDrawer(post.topic, true);
 }
 
 async function quotePost(post) {
@@ -110,6 +123,7 @@ function topicBody(topic) {
 function postSection(post) {
   const open = state.postOpen.has(post.id);
   const article = el("article", open ? "post open" : "post");
+  article.dataset.post = post.id;
   const head = button("post-head", "", () => act(togglePost(post)));
   head.setAttribute("aria-expanded", String(open));
   const title = post.note
@@ -133,7 +147,8 @@ function postMeta(post) {
   const meta = el("span", "meta");
   const parts = [];
   if (post.pinned) parts.push(el("span", "", "Pinned"));
-  parts.push(person(post.author_name, post.author_sigil), el("span", "", ago(post.time)));
+  parts.push(person(post.author, post.author_name, post.author_sigil));
+  parts.push(el("span", "", ago(post.time)));
   if (post.comments > 0) parts.push(el("span", "", plural(post.comments, "comment")));
   if (post.stars > 0 || post.starred) {
     const count = post.stars > 0 ? ` ${post.stars}` : "";

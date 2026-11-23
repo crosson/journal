@@ -27,6 +27,11 @@
     "allow-hide",
     "allow-unhide",
     "allow-pin",
-    "allow-lock"
+    "allow-lock",
+    "allow-petnames",
+    "allow-set-petname",
+    "allow-remove-petname",
+    "allow-person",
+    "allow-posts-by"
   ]
 }

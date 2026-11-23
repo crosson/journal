@@ -26,7 +26,7 @@ export function noteLine(note, className) {
   const why = note.reason ? ` · ${note.reason.replaceAll("_", " ")}` : "";
   if (note.by_name && (note.status === "hidden" || note.status === "pruned")) {
     line.append(note.status === "hidden" ? "Hidden by " : "Removed by ");
-    line.append(person(note.by_name, note.by_sigil), why);
+    line.append(person(note.by, note.by_name, note.by_sigil), why);
     return line;
   }
   line.textContent = noteText(note);

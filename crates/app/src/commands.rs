@@ -6,12 +6,13 @@ use journal_core::Id;
 use journal_core::display::{Sigil, sigil};
 use journal_daemon::hex::{digest_hex, id_from_hex, id_to_hex};
 use journal_daemon::read::{
-    self, CommentItem, CommentPage, PostDetail, PostItem, Revealed, Sort, TopicItem, You,
+    self, CommentItem, CommentPage, PostDetail, PostItem, PostList, Revealed, Sort, TopicItem, You,
 };
 use journal_daemon::settings;
 use journal_daemon::sign::now_ms;
 use journal_daemon::{journals, json};
 use journal_sync::peers::KnownPeers;
+use journal_sync::session::Local;
 use serde::Serialize;
 use tauri::State;
 
@@ -125,6 +126,11 @@ pub async fn posts(
     let sort = opened.settings.sort;
     let local = opened.local()?;
     let list = read::posts(&local.store, topic.as_ref(), sort, start, now_ms()).map_err(text)?;
+    Ok(marked(opened, &local, list))
+}
+
+/// A page of posts with your marks: unread dots, open drawers, and stars.
+pub fn marked(opened: &Opened, local: &Local, list: PostList) -> PostListOut {
     let ids: Vec<Id> = list
         .pinned
         .iter()
@@ -147,11 +153,11 @@ pub async fn posts(
             })
             .collect()
     };
-    Ok(PostListOut {
+    PostListOut {
         pinned: with_marks(list.pinned),
         posts: with_marks(list.posts),
         more: list.more,
-    })
+    }
 }
 
 #[tauri::command]

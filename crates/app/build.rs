@@ -25,6 +25,11 @@ const COMMANDS: &[&str] = &[
     "unhide",
     "pin",
     "lock",
+    "petnames",
+    "set_petname",
+    "remove_petname",
+    "person",
+    "posts_by",
 ];
 
 fn main() {

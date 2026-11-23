@@ -6,6 +6,8 @@
 use journal_core::Id;
 use journal_core::journal::ReasonCode;
 use journal_daemon::hex::id_to_hex;
+use journal_daemon::petnames;
+use journal_daemon::read;
 use journal_daemon::write::{Writer, writer_for};
 use journal_daemon::{DaemonError, content, moderate};
 use tauri::State;
@@ -40,9 +42,36 @@ pub async fn add_comment(
         .iter()
         .map(|quote| parse_id(quote))
         .collect::<Reply<Vec<Id>>>()?;
-    write(&state, |writer| {
+    let id = write(&state, |writer| {
         content::comment(writer, &post, &text, &quotes)
-    })
+    })?;
+    remember_people(&state, &post, &quotes);
+    Ok(id)
+}
+
+/// Replying to someone is trusting them a little: the post's author and
+/// everyone you quoted get a petname if they have none (SPEC §5.4).
+fn remember_people(state: &AppState, post: &Id, quotes: &[Id]) {
+    let slot = state.slot();
+    let Some(opened) = slot.as_ref() else {
+        return;
+    };
+    let Ok(local) = opened.local() else {
+        return;
+    };
+    let Some(me) = local.me.as_ref() else {
+        return;
+    };
+    let people = read::replied_to(&local.store, post, quotes, &me.identity);
+    let mut names = state.petnames();
+    let mut added = false;
+    for person in people {
+        added |= names.remember(&person, &read::name_of(&person));
+    }
+    // The comment is in; a petname that fails to save is only a hint lost.
+    if added {
+        let _ = petnames::save(&state.home, &names);
+    }
 }
 
 /// A new version of your post or comment. Only posts have a title.

@@ -8,6 +8,7 @@ import { sigil } from "./sigil.js";
 import { CHOICES, toChoice, toSort } from "./sort.js";
 import { loadAll, loadList, state } from "./state.js";
 import { drawAll, setUp } from "./view.js";
+import * as people from "./personpage.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
@@ -33,7 +34,10 @@ function report(error) {
 async function start() {
   hooks.report = report;
   hooks.refresh = redraw;
+  hooks.openPerson = (id) => openPerson(id).catch(report);
+  hooks.closePerson = closePerson;
   setUp(page);
+  people.setUp(page);
   const all = await api.journals();
   if (all.length === 0) {
     page.append(el("p", "quiet", "No journals yet. Make one with the CLI."));
@@ -66,7 +70,7 @@ async function changeSort() {
     state.lists.delete(topic.id);
     await loadList(topic.id);
   }
-  drawAll();
+  await drawCurrent();
 }
 
 let waiting = null;
@@ -79,6 +83,34 @@ function redrawSoon() {
   }, SETTLE_MS);
 }
 
+// Where you were in the topics, to come back to.
+let topicsScroll = 0;
+
+async function openPerson(id) {
+  if (state.personId === null) topicsScroll = window.scrollY;
+  state.personId = id;
+  await people.loadPerson(id);
+  people.drawPerson();
+  window.scrollTo(0, 0);
+}
+
+function closePerson() {
+  if (state.personId === null) return;
+  state.personId = null;
+  drawAll();
+  window.scrollTo(0, topicsScroll);
+}
+
+// Draw whichever page is showing.
+async function drawCurrent() {
+  if (state.personId === null) {
+    drawAll();
+    return;
+  }
+  await people.loadPerson(state.personId);
+  people.drawPerson();
+}
+
 // One redraw at a time; a change during one brings another after it.
 async function redraw() {
   if (busy) {
@@ -88,7 +120,7 @@ async function redraw() {
   busy = true;
   try {
     await loadAll();
-    drawAll();
+    await drawCurrent();
   } finally {
     busy = false;
   }

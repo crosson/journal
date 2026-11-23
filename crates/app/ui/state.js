@@ -31,6 +31,10 @@ export const state = {
   asking: new Map(),
   // ids being edited
   editing: new Set(),
+  // Your petnames: identity id -> name.
+  petnames: {},
+  // Whose page is showing, or null for the topics.
+  personId: null,
 };
 
 export function draft(key) {
@@ -122,6 +126,7 @@ export async function loadMoreComments(postId) {
 export async function loadAll() {
   state.quotes.clear();
   state.you = await api.you();
+  state.petnames = await api.petnames();
   await loadTopics();
   for (const topic of state.topics) {
     await loadList(topic.id);

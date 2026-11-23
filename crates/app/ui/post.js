@@ -51,7 +51,8 @@ function commentItem(post, comment) {
   });
   const meta = el("div", "meta");
   const who = el("span");
-  who.append(person(comment.author_name, comment.author_sigil), ` · ${ago(comment.time)}`);
+  who.append(person(comment.author, comment.author_name, comment.author_sigil));
+  who.append(` · ${ago(comment.time)}`);
   meta.append(who);
   meta.append(commentActions(post, comment));
   item.append(meta);
@@ -108,7 +109,7 @@ function quote(quoteId) {
     } else {
       const meta = el("div", "meta");
       const who = el("span");
-      who.append(person(found.author_name, found.author_sigil), " wrote");
+      who.append(person(found.author, found.author_name, found.author_sigil), " wrote");
       meta.append(who);
       box.append(meta);
       const text = el("div", "words");
@@ -136,6 +137,7 @@ async function loadQuote(quoteId) {
     const post = await api.post(quoteId);
     const item = post.item;
     return {
+      author: item.author,
       author_name: item.author_name,
       author_sigil: item.author_sigil,
       html: post.html,

@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 use journal_core::Id;
 use journal_daemon::Home;
 use journal_daemon::alerts::Alerts;
+use journal_daemon::petnames::{self, Petnames};
 use journal_daemon::settings::{self, Settings};
 use journal_sync::net::Shared;
 use journal_sync::session::Local;
@@ -36,15 +37,28 @@ pub struct AppState {
     pub home: Home,
     pub alerts: Alerts,
     open: Mutex<Option<Opened>>,
+    /// Your names for people, across all journals.
+    petnames: Mutex<Petnames>,
 }
 
 impl AppState {
     pub fn new(home: Home) -> AppState {
+        // A petname file we can't read means none yet; never fail to start.
+        let names = petnames::load(&home).unwrap_or_default();
         AppState {
             home,
             alerts: Alerts::new(),
             open: Mutex::new(None),
+            petnames: Mutex::new(names),
         }
+    }
+
+    /// Your petnames. They hold no half-done state, so a poisoned lock is
+    /// still good to use.
+    pub fn petnames(&self) -> MutexGuard<'_, Petnames> {
+        self.petnames
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// The open journal slot. It holds no half-done state, so a poisoned

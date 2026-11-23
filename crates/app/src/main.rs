@@ -7,6 +7,7 @@
 
 mod commands;
 mod guard;
+mod people;
 mod state;
 mod writes;
 
@@ -51,6 +52,11 @@ fn main() {
             writes::unhide,
             writes::pin,
             writes::lock,
+            people::petnames,
+            people::set_petname,
+            people::remove_petname,
+            people::person,
+            people::posts_by,
         ])
         .setup(|app| {
             open_window(app)?;

@@ -11,6 +11,11 @@ export const hooks = {
   editPost: async () => {},
   // Open a post and quote it in your comment.
   quotePost: async () => {},
+  // Show someone's page, and go back to the topics.
+  openPerson: () => {},
+  closePerson: () => {},
+  // Go to a post in its topic, open.
+  showPost: async () => {},
 };
 
 // Run a click's work; show what went wrong, if anything.

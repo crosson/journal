@@ -331,3 +331,31 @@ button:focus-visible, select:focus-visible {
 .cell.c13 { background: #a9a9a9; }
 .cell.c14 { background: #bfef45; }
 .cell.c15 { background: #b8860b; }
+
+/* Names: your petnames are bright, so you can tell them from "~names". */
+.person { cursor: pointer; }
+.person.named .name { color: var(--text); }
+.person:hover .name { text-decoration: underline; }
+
+/* A person's page. */
+.person-page { padding: 1rem 1.25rem 3rem; max-width: 46rem; }
+.person-head { display: flex; gap: 1.25rem; align-items: center; margin: 1rem 0; }
+.person-head h1 { margin: 0; font-size: 1.4rem; }
+.fingerprint { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
+.fingerprint code { color: var(--text); overflow-wrap: anywhere; }
+.petname-form { margin: 1.5rem 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.petname-form .title-box { max-width: 20rem; }
+.hint { font-size: 0.85rem; margin: 0; }
+.person-posts h2 { font-size: 1rem; margin: 2rem 0 0.5rem; }
+.person-post {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.person-post .title { flex: 1; }
+.person-post .meta { font-size: 0.85rem; }
+.back { padding: 0; }
