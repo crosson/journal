@@ -20,6 +20,7 @@ pub enum DaemonError {
     TooManyMatches(String),
     /// A journal here with no identity of yours in it.
     NotYours(String),
+    NoSuchPost,
     Io(io::ErrorKind),
     Store(StoreError),
 }
@@ -40,6 +41,7 @@ impl fmt::Display for DaemonError {
                 "more than one journal matches '{which}'; type more of its ID"
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
+            DaemonError::NoSuchPost => f.write_str("there is no such post"),
             DaemonError::Io(kind) => write!(f, "file error: {kind}"),
             DaemonError::Store(error) => write!(f, "{error}"),
         }

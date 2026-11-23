@@ -4,7 +4,10 @@ use std::io::Write;
 
 use journal_core::Id;
 use journal_core::display::proquint_name;
-use journal_core::journal::{CommentView, JournalView, PostView, Status};
+use journal_core::journal::Status;
+use journal_daemon::DaemonError;
+use journal_daemon::read::{self, CommentItem, Note, PostItem, Sort};
+use journal_daemon::sign::now_ms;
 
 use crate::error::CliError;
 use journal_daemon::hex::{digest_hex, short};
@@ -13,41 +16,28 @@ use journal_daemon::journals::OpenJournal;
 /// Posts, pinned first, then latest activity. Deleted posts drop out of
 /// lists (SPEC §9.6). `topic` limits it to one topic.
 pub fn list(open: &OpenJournal, topic: Option<Id>, out: &mut impl Write) -> Result<(), CliError> {
-    let view = open.store.view();
-    if let Some(archive) = &view.archived {
+    if let Some(archive) = read::archived(&open.store) {
         write!(out, "Archived {}; read-only.", utc_time(archive.ts))?;
         if let Some(next) = archive.successor {
             write!(out, " It continues in {}.", digest_hex(&next))?;
         }
         writeln!(out)?;
     }
-    let mut posts: Vec<&PostView> = view
-        .posts
-        .iter()
-        .filter(|p| p.status != Status::Deleted)
-        .filter(|p| topic.is_none_or(|t| p.topic == t))
-        .collect();
-    posts.sort_by(|a, b| {
-        let pin = |p: &PostView| p.pin.map_or(u32::MAX, u32::from);
-        pin(a)
-            .cmp(&pin(b))
-            .then(b.last_activity.cmp(&a.last_activity))
-            .then(a.id.cmp(&b.id))
-    });
+    let posts = all_posts(open, topic.as_ref())?;
     if posts.is_empty() {
         writeln!(out, "No posts yet.")?;
     }
     for post in posts {
         let mut notes = Vec::new();
-        if post.pin.is_some() {
+        if post.pinned {
             notes.push("pinned");
         }
         if post.locked {
             notes.push("locked");
         }
-        let title = match post.status {
-            Status::Shown => clean(&post.title),
-            other => format!("[{}]", other.name()),
+        let title = match &post.note {
+            None => clean(&post.title),
+            Some(note) => format!("[{}]", note.status.name()),
         };
         let notes = if notes.is_empty() {
             String::new()
@@ -66,6 +56,22 @@ pub fn list(open: &OpenJournal, topic: Option<Id>, out: &mut impl Write) -> Resu
     Ok(())
 }
 
+/// Every page of posts, pinned first.
+fn all_posts(open: &OpenJournal, topic: Option<&Id>) -> Result<Vec<PostItem>, CliError> {
+    let now = now_ms();
+    let first = read::posts(&open.store, topic, Sort::LatestActivity, 0, now)?;
+    let mut more = first.more;
+    let mut sorted = first.posts;
+    while more {
+        let page = read::posts(&open.store, topic, Sort::LatestActivity, sorted.len(), now)?;
+        more = page.more;
+        sorted.extend(page.posts);
+    }
+    let mut found = first.pinned;
+    found.extend(sorted);
+    Ok(found)
+}
+
 /// One post and its comments, oldest first. `reveal` shows hidden and held
 /// words, like the reveal toggle in the app.
 pub fn show(
@@ -74,25 +80,28 @@ pub fn show(
     reveal: bool,
     out: &mut impl Write,
 ) -> Result<(), CliError> {
-    let view = open.store.view();
-    let Some(shown) = view.posts.iter().find(|p| p.id == post) else {
-        return Err(CliError::NotFound(short(&post)));
+    let shown = match read::post(&open.store, &post) {
+        Err(DaemonError::NoSuchPost) => return Err(CliError::NotFound(short(&post))),
+        other => other?,
     };
-    writeln!(out, "{}  by {}", short(&shown.id), person(&shown.author))?;
-    let note = status_note(&view, &shown.id, shown.status);
-    if shown.status == Status::Shown || (reveal && note_can_reveal(shown.status)) {
-        if let Some(note) = &note {
-            writeln!(out, "{note}")?;
-        }
-        writeln!(out, "# {}", clean(&shown.title))?;
-        writeln!(out, "{}", clean(&shown.words))?;
-    } else if let Some(note) = note {
-        writeln!(out, "{note}")?;
+    let item = &shown.item;
+    writeln!(out, "{}  by {}", short(&item.id), person(&item.author))?;
+    if let Some(note) = &item.note {
+        writeln!(out, "{}", note_text(note))?;
     }
-    writeln!(out, "({} stars)", shown.stars)?;
-    let mut comments: Vec<&CommentView> = view.comments.iter().filter(|c| c.post == post).collect();
-    comments.sort_by(|a, b| a.time.cmp(&b.time).then(a.id.cmp(&b.id)));
-    for comment in comments {
+    let words = match (&shown.words, reveal) {
+        (Some(words), _) => Some((item.title.clone(), words.clone())),
+        (None, true) => {
+            read::reveal(&open.store, &post).map(|r| (r.title.unwrap_or_default(), r.words))
+        }
+        (None, false) => None,
+    };
+    if let Some((title, words)) = words {
+        writeln!(out, "# {}", clean(&title))?;
+        writeln!(out, "{}", clean(&words))?;
+    }
+    writeln!(out, "({} stars)", item.stars)?;
+    for comment in all_comments(open, &post)? {
         writeln!(out)?;
         writeln!(
             out,
@@ -100,17 +109,31 @@ pub fn show(
             short(&comment.id),
             person(&comment.author)
         )?;
-        let note = status_note(&view, &comment.id, comment.status);
-        if let Some(note) = &note {
-            writeln!(out, "  {note}")?;
+        if let Some(note) = &comment.note {
+            writeln!(out, "  {}", note_text(note))?;
         }
-        if comment.status == Status::Shown || (reveal && note_can_reveal(comment.status)) {
-            for line in clean(&comment.words).lines() {
-                writeln!(out, "  {line}")?;
-            }
+        let words = match (&comment.words, reveal) {
+            (Some(words), _) => Some(words.clone()),
+            (None, true) => read::reveal(&open.store, &comment.id).map(|r| r.words),
+            (None, false) => None,
+        };
+        for line in clean(&words.unwrap_or_default()).lines() {
+            writeln!(out, "  {line}")?;
         }
     }
     Ok(())
+}
+
+fn all_comments(open: &OpenJournal, post: &Id) -> Result<Vec<CommentItem>, CliError> {
+    let now = now_ms();
+    let mut found = Vec::new();
+    loop {
+        let page = read::comments(&open.store, post, found.len(), now)?;
+        found.extend(page.comments);
+        if !page.more {
+            return Ok(found);
+        }
+    }
 }
 
 pub fn search(open: &OpenJournal, text: &str, out: &mut impl Write) -> Result<(), CliError> {
@@ -136,35 +159,26 @@ pub fn search(open: &OpenJournal, text: &str, out: &mut impl Write) -> Result<()
     Ok(())
 }
 
-/// Hidden and held words are one click away; removed ones are gone.
-fn note_can_reveal(status: Status) -> bool {
-    matches!(status, Status::Hidden | Status::Held)
-}
-
 /// What to show in place of words that aren't shown (SPEC §9.5).
-fn status_note(view: &JournalView, id: &Id, status: Status) -> Option<String> {
-    let by_mod = |action: &str| {
-        view.mod_log
-            .iter()
-            .filter(|a| a.target == Some(*id) && a.action == action)
-            .max_by_key(|a| a.time)
-            .map(|a| {
-                let reason = a.reason.map_or("no reason given", |r| r.name());
-                format!("{}: {reason}", person(&a.who))
-            })
+fn note_text(note: &Note) -> String {
+    let by_mod = || {
+        note.by.map(|who| {
+            let reason = note.reason.as_deref().unwrap_or("no reason given");
+            format!("{}: {reason}", person(&who))
+        })
     };
-    match status {
-        Status::Shown => None,
-        Status::Held => Some("[waiting for a mod to approve]".to_string()),
-        Status::Deleted => Some("[deleted by author]".to_string()),
-        Status::Hidden => Some(match by_mod("mod.hide") {
+    match note.status {
+        Status::Shown => String::new(),
+        Status::Held => "[waiting for a mod to approve]".to_string(),
+        Status::Deleted => "[deleted by author]".to_string(),
+        Status::Hidden => match by_mod() {
             Some(who) => format!("[hidden by {who}]"),
             None => "[hidden]".to_string(),
-        }),
-        Status::Pruned => Some(match by_mod("mod.prune") {
+        },
+        Status::Pruned => match by_mod() {
             Some(who) => format!("[removed by {who}]"),
             None => "[removed by an admin]".to_string(),
-        }),
+        },
     }
 }
 
@@ -184,7 +198,7 @@ pub fn clean(text: &str) -> String {
 /// A claimed time as "2026-11-19 14:05 UTC". A time in the future is shown
 /// as now, so it gets no boost (SPEC §11).
 pub fn utc_time(ms: u64) -> String {
-    let secs = ms.min(journal_daemon::sign::now_ms()) / 1000;
+    let secs = ms.min(now_ms()) / 1000;
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let (year, month, day) = date_from_days(days);
     let minutes = (secs % 86_400) / 60;

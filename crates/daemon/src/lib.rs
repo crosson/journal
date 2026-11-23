@@ -8,6 +8,7 @@ pub mod home;
 pub mod journals;
 pub mod me;
 mod node;
+pub mod read;
 pub mod sign;
 pub mod write;
 

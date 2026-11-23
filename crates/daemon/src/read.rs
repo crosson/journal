@@ -1,0 +1,269 @@
+//! Reading a journal for the app: topics, sorted posts, one post and its
+//! comments, in pages (SPEC §5). Hidden words come only when asked for.
+
+use journal_core::Id;
+use journal_core::journal::{ArchiveView, Status};
+use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, TopicRow};
+
+use crate::error::DaemonError;
+
+/// Posts or comments per page.
+pub const PAGE_SIZE: usize = 50;
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// How the reader chose to sort (SPEC §5.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sort {
+    LatestActivity,
+    NewestPost,
+    MostStars(StarWindow),
+    MostComments,
+}
+
+/// Which posts "most stars" looks at: those made in this window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StarWindow {
+    Week,
+    Month,
+    AllTime,
+}
+
+/// Why words are not shown, and who chose that (SPEC §9.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note {
+    pub status: Status,
+    /// The mod or admin who hid or removed it, if known.
+    pub by: Option<Id>,
+    /// The reason code's name, like "spam".
+    pub reason: Option<String>,
+}
+
+/// A post as listed. The title is empty unless the post is shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostItem {
+    pub id: Id,
+    pub topic: Id,
+    pub author: Id,
+    pub title: String,
+    pub time: u64,
+    pub last_activity: u64,
+    pub comments: usize,
+    pub stars: usize,
+    pub pinned: bool,
+    pub locked: bool,
+    /// Set when the post is not shown.
+    pub note: Option<Note>,
+}
+
+/// One page of a topic. Pinned posts come only with the first page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostList {
+    pub pinned: Vec<PostItem>,
+    pub posts: Vec<PostItem>,
+    /// True if another page follows.
+    pub more: bool,
+}
+
+/// An open post: its row, and its words if shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostDetail {
+    pub item: PostItem,
+    pub words: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentItem {
+    pub id: Id,
+    pub author: Id,
+    pub time: u64,
+    /// The words, if shown.
+    pub words: Option<String>,
+    pub note: Option<Note>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentPage {
+    pub comments: Vec<CommentItem>,
+    pub more: bool,
+}
+
+/// Hidden or held words, when the reader asks to see them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Revealed {
+    /// Posts have a title; comments don't.
+    pub title: Option<String>,
+    pub words: String,
+}
+
+pub fn topics(store: &JournalStore) -> Result<Vec<TopicRow>, DaemonError> {
+    Ok(store.index().topic_rows()?)
+}
+
+/// Set once the journal is archived: it is read-only (SPEC §7.2).
+pub fn archived(store: &JournalStore) -> Option<ArchiveView> {
+    store.viewer().archived()
+}
+
+/// One page of posts, `start` posts in. `topic` None means every topic.
+pub fn posts(
+    store: &JournalStore,
+    topic: Option<&Id>,
+    sort: Sort,
+    start: usize,
+    now: u64,
+) -> Result<PostList, DaemonError> {
+    let index = store.index();
+    let pinned = match start {
+        0 => index.pinned_rows(topic)?,
+        _ => Vec::new(),
+    };
+    let page = Page {
+        skip: start,
+        count: PAGE_SIZE + 1,
+    };
+    let mut rows = index.post_rows(topic, order_for(sort, now), now, page)?;
+    let more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
+    Ok(PostList {
+        pinned: post_items(store, pinned)?,
+        posts: post_items(store, rows)?,
+        more,
+    })
+}
+
+/// One post, with its words if they are shown.
+pub fn post(store: &JournalStore, id: &Id) -> Result<PostDetail, DaemonError> {
+    let row = store.index().post_row(id)?.ok_or(DaemonError::NoSuchPost)?;
+    let item = post_item(store, row)?;
+    let words = match item.note {
+        None => store.viewer().post(id).map(|post| post.words),
+        Some(_) => None,
+    };
+    Ok(PostDetail { item, words })
+}
+
+/// One page of a post's comments, oldest first, `start` comments in.
+pub fn comments(
+    store: &JournalStore,
+    post: &Id,
+    start: usize,
+    now: u64,
+) -> Result<CommentPage, DaemonError> {
+    let page = Page {
+        skip: start,
+        count: PAGE_SIZE + 1,
+    };
+    let mut rows = store.index().comment_rows(post, now, page)?;
+    let more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
+    let viewer = store.viewer();
+    let mut comments = Vec::new();
+    for row in rows {
+        let note = note_for(store, &row.id, row.status)?;
+        let words = match note {
+            None => viewer.comment(&row.id).map(|comment| comment.words),
+            Some(_) => None,
+        };
+        comments.push(comment_item(row, words, note));
+    }
+    Ok(CommentPage { comments, more })
+}
+
+/// The words of a hidden or held post or comment: one click away
+/// (SPEC §9.5). Removed and deleted words are gone, so None.
+pub fn reveal(store: &JournalStore, id: &Id) -> Option<Revealed> {
+    let viewer = store.viewer();
+    if let Some(post) = viewer.post(id) {
+        return can_reveal(post.status).then_some(Revealed {
+            title: Some(post.title),
+            words: post.words,
+        });
+    }
+    let comment = viewer.comment(id)?;
+    can_reveal(comment.status).then_some(Revealed {
+        title: None,
+        words: comment.words,
+    })
+}
+
+fn can_reveal(status: Status) -> bool {
+    matches!(status, Status::Hidden | Status::Held)
+}
+
+fn order_for(sort: Sort, now: u64) -> PostOrder {
+    match sort {
+        Sort::LatestActivity => PostOrder::LatestActivity,
+        Sort::NewestPost => PostOrder::Newest,
+        Sort::MostComments => PostOrder::MostComments,
+        Sort::MostStars(window) => PostOrder::MostStars {
+            since: window_start(window, now),
+        },
+    }
+}
+
+fn window_start(window: StarWindow, now: u64) -> u64 {
+    match window {
+        StarWindow::Week => now.saturating_sub(7 * DAY_MS),
+        StarWindow::Month => now.saturating_sub(30 * DAY_MS),
+        StarWindow::AllTime => 0,
+    }
+}
+
+fn post_items(store: &JournalStore, rows: Vec<PostRow>) -> Result<Vec<PostItem>, DaemonError> {
+    let mut items = Vec::new();
+    for row in rows {
+        items.push(post_item(store, row)?);
+    }
+    Ok(items)
+}
+
+fn post_item(store: &JournalStore, row: PostRow) -> Result<PostItem, DaemonError> {
+    let note = note_for(store, &row.id, row.status)?;
+    let title = match note {
+        None => row.title,
+        Some(_) => String::new(),
+    };
+    Ok(PostItem {
+        id: row.id,
+        topic: row.topic,
+        author: row.author,
+        title,
+        time: row.time,
+        last_activity: row.last_activity,
+        comments: row.comments,
+        stars: row.stars,
+        pinned: row.pin.is_some(),
+        locked: row.locked,
+        note,
+    })
+}
+
+fn comment_item(row: CommentRow, words: Option<String>, note: Option<Note>) -> CommentItem {
+    CommentItem {
+        id: row.id,
+        author: row.author,
+        time: row.time,
+        words,
+        note,
+    }
+}
+
+/// None when shown. Hides and prunes say who did it and why.
+fn note_for(store: &JournalStore, id: &Id, status: Status) -> Result<Option<Note>, DaemonError> {
+    let action = match status {
+        Status::Shown => return Ok(None),
+        Status::Hidden => Some("mod.hide"),
+        Status::Pruned => Some("mod.prune"),
+        Status::Held | Status::Deleted => None,
+    };
+    let found = match action {
+        Some(action) => store.index().latest_mod_action(id, action)?,
+        None => None,
+    };
+    let (by, reason) = match found {
+        Some((who, reason)) => (Some(who), reason),
+        None => (None, None),
+    };
+    Ok(Some(Note { status, by, reason }))
+}
