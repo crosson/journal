@@ -34,6 +34,13 @@ pub const MAX_JOURNAL_NAME_CHARS: usize = 64;
 /// Longest journal or topic description, in code points (SPEC §13.8).
 pub const MAX_DESCRIPTION_CHARS: usize = 500;
 
+/// A person's display name and bio (SPEC §13.2).
+pub const MAX_DISPLAY_NAME_CHARS: usize = 64;
+pub const MAX_BIO_CHARS: usize = 500;
+
+/// Largest profile body we take in: the words above, with room to spare.
+pub const MAX_PROFILE_BODY_BYTES: usize = 4096;
+
 /// Longest topic title, in code points (SPEC §13.8).
 pub const MAX_TOPIC_TITLE_CHARS: usize = 100;
 

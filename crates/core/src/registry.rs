@@ -327,6 +327,12 @@ pub mod edit_words_key {
     pub const MENTIONS: u64 = 2;
 }
 
+/// Words in an `id.profile` body (SPEC §13.2).
+pub mod profile_words_key {
+    pub const DISPLAY_NAME: u64 = 0;
+    pub const BIO: u64 = 1;
+}
+
 pub mod mod_words_key {
     pub const NOTE: u64 = 0;
 }
