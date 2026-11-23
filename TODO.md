@@ -24,3 +24,11 @@ Ideas for a later release. Not part of the PLAN.md steps.
 - Fork a journal on one machine and join the fork from the second, as an
   old member (`JOURNAL link`) and as a newcomer (`JOURNAL invite`). Add a
   fork section to TRY.md for this.
+
+## Desktop app
+
+- Show a loading screen while the app starts. Opening takes about 5
+  seconds, and a blank window may leave people wondering what is happening.
+  First find where the time goes (opening the journal and building its
+  index, or the window itself), then show a quiet "Opening Demo…" with the
+  journal's sigil until the first draw.
