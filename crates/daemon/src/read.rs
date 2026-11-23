@@ -4,6 +4,7 @@
 use journal_core::Id;
 use journal_core::journal::{ArchiveView, Status, Viewer};
 use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, TopicRow};
+use serde::{Deserialize, Serialize};
 
 use crate::error::DaemonError;
 use crate::markdown::to_html;
@@ -14,8 +15,10 @@ pub const PAGE_SIZE: usize = 50;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// How the reader chose to sort (SPEC §5.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Sort {
+    #[default]
     LatestActivity,
     NewestPost,
     MostStars(StarWindow),
@@ -23,7 +26,8 @@ pub enum Sort {
 }
 
 /// Which posts "most stars" looks at: those made in this window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StarWindow {
     Week,
     Month,

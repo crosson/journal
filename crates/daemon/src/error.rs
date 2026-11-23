@@ -23,6 +23,8 @@ pub enum DaemonError {
     NoSuchPost,
     /// This copy of the journal doesn't know which identity is yours.
     NoIdentity,
+    /// Your settings could not be written out.
+    BadSettings,
     /// A quote that is not a comment we have.
     NotAComment,
     Io(io::ErrorKind),
@@ -46,6 +48,7 @@ impl fmt::Display for DaemonError {
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::BadSettings => f.write_str("could not save your settings"),
             DaemonError::NoIdentity => f.write_str("you have no identity in this journal"),
             DaemonError::NotAComment => f.write_str("you can only quote a comment"),
             DaemonError::Io(kind) => write!(f, "file error: {kind}"),

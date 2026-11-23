@@ -12,6 +12,7 @@ pub mod markdown;
 pub mod me;
 mod node;
 pub mod read;
+pub mod settings;
 pub mod sign;
 pub mod write;
 

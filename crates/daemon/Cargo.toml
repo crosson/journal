@@ -18,6 +18,8 @@ journal-core = { version = "0.1.0", path = "../core" }
 journal-store = { version = "0.1.0", path = "../store" }
 journal-sync = { version = "0.1.0", path = "../sync" }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
 [dev-dependencies]
