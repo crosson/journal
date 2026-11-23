@@ -21,6 +21,8 @@ pub enum DaemonError {
     /// A journal here with no identity of yours in it.
     NotYours(String),
     NoSuchPost,
+    /// A quote that is not a comment we have.
+    NotAComment,
     Io(io::ErrorKind),
     Store(StoreError),
 }
@@ -42,6 +44,7 @@ impl fmt::Display for DaemonError {
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::NotAComment => f.write_str("you can only quote a comment"),
             DaemonError::Io(kind) => write!(f, "file error: {kind}"),
             DaemonError::Store(error) => write!(f, "{error}"),
         }

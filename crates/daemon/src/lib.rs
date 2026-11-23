@@ -2,6 +2,7 @@
 //! The daemon: your identities, your journals, and the sync node. The app
 //! and the CLI both use it, so they share one set of rules.
 
+pub mod content;
 pub mod error;
 pub mod hex;
 pub mod home;

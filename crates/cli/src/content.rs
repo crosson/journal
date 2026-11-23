@@ -3,34 +3,21 @@
 use std::io::Read;
 
 use journal_core::Id;
-use journal_core::cbor::Value;
-use journal_core::journal::JournalFacts;
-use journal_core::registry::{comment_words_key, edit_words_key, post_words_key};
 
 use crate::error::CliError;
 use crate::topics::list_topics;
+use journal_daemon::content;
 use journal_daemon::hex::digest_hex;
 use journal_daemon::journals::OpenJournal;
-use journal_daemon::write::write_entry;
 
 pub fn post(open: &mut OpenJournal, topic: &str, title: &str, text: &str) -> Result<Id, CliError> {
     let topic = find_topic(open, topic)?;
-    let words = words(&[(post_words_key::TITLE, title), (post_words_key::BODY, text)]);
-    Ok(write_entry(
-        open,
-        &JournalFacts::PostCreate { topic },
-        Some(words),
-    )?)
+    Ok(content::post(open, &topic, title, text)?)
 }
 
 pub fn comment(open: &mut OpenJournal, post: &str, text: &str) -> Result<Id, CliError> {
     let post = find_entry(open, post)?;
-    let words = words(&[(comment_words_key::BODY, text)]);
-    Ok(write_entry(
-        open,
-        &JournalFacts::CommentCreate { post },
-        Some(words),
-    )?)
+    Ok(content::comment(open, &post, text, &[])?)
 }
 
 /// A new version of your post or comment. Only posts may change the title.
@@ -41,33 +28,17 @@ pub fn edit(
     text: &str,
 ) -> Result<Id, CliError> {
     let target = find_entry(open, target)?;
-    let mut pairs = vec![(edit_words_key::BODY, text)];
-    if let Some(title) = title {
-        pairs.push((edit_words_key::TITLE, title));
-    }
-    Ok(write_entry(
-        open,
-        &JournalFacts::ContentEdit { target },
-        Some(words(&pairs)),
-    )?)
+    Ok(content::edit(open, &target, title, text)?)
 }
 
 pub fn delete(open: &mut OpenJournal, target: &str) -> Result<Id, CliError> {
     let target = find_entry(open, target)?;
-    Ok(write_entry(
-        open,
-        &JournalFacts::ContentDelete { target },
-        None,
-    )?)
+    Ok(content::delete(open, &target)?)
 }
 
 pub fn star(open: &mut OpenJournal, post: &str, on: bool) -> Result<Id, CliError> {
     let post = find_entry(open, post)?;
-    Ok(write_entry(
-        open,
-        &JournalFacts::StarSet { post, on },
-        None,
-    )?)
+    Ok(content::star(open, &post, on)?)
 }
 
 /// The text given with `--text`, or else everything piped in.
@@ -119,13 +90,4 @@ fn one(found: Vec<Id>, which: &str) -> Result<Id, CliError> {
         [] => Err(CliError::NotFound(which.to_string())),
         _ => Err(CliError::TooManyMatches(which.to_string())),
     }
-}
-
-fn words(pairs: &[(u64, &str)]) -> Value {
-    Value::Map(
-        pairs
-            .iter()
-            .map(|(key, text)| (Value::Uint(*key), Value::Text(text.to_string())))
-            .collect(),
-    )
 }
