@@ -6,7 +6,8 @@ import { button, el } from "./dom.js";
 import { hooks, write } from "./hooks.js";
 import { draft, state } from "./state.js";
 
-const MAX_TITLE = 100;
+// Post titles, as the spec allows (SPEC §13.8).
+const MAX_TITLE = 200;
 const MAX_QUOTES = 10;
 
 function titleBox(key) {
