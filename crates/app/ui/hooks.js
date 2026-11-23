@@ -9,6 +9,8 @@ export const hooks = {
   drawTopic: () => {},
   // Open a post and start editing it.
   editPost: async () => {},
+  // Open a post and quote it in your comment.
+  quotePost: async () => {},
 };
 
 // Run a click's work; show what went wrong, if anything.

@@ -24,6 +24,13 @@ function hasStar(postId) {
   return state.starred.get(postId) === true;
 }
 
+// Quote the post in your comment. A closed post opens first, so you can
+// write under it. Only shown words can be quoted.
+export function quotePostChoice(post) {
+  if (post.note || post.locked) return null;
+  return { label: "Quote", run: () => hooks.quotePost(post) };
+}
+
 export function starChoice(post) {
   const on = hasStar(post.id);
   return {
@@ -103,6 +110,8 @@ export function postActions(item) {
   const on = hasStar(item.id);
   const star = starChoice(item);
   row.append(button(on ? "link starred" : "link", on ? "★ Starred" : "☆ Star", star.run));
+  const quote = quotePostChoice(item);
+  if (quote) row.append(button("link", quote.label, quote.run));
   addMenu(row, item.id, item.topic, postChoices(item));
   return row;
 }

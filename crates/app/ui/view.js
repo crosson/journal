@@ -2,7 +2,7 @@
 // open as drawers inside them. Clicks change the state, then redraw.
 
 import * as api from "./api.js";
-import { postChoices, starChoice } from "./actions.js";
+import { postChoices, quotePostChoice, starChoice } from "./actions.js";
 import { button, el } from "./dom.js";
 import * as forms from "./forms.js";
 import { act, hooks } from "./hooks.js";
@@ -26,6 +26,12 @@ export function setUp(pageNode) {
   page = pageNode;
   hooks.drawTopic = drawTopic;
   hooks.editPost = editPost;
+  hooks.quotePost = quotePost;
+}
+
+async function quotePost(post) {
+  if (!state.postOpen.has(post.id)) await togglePost(post);
+  forms.addQuote(post, post.id);
 }
 
 // Open the post if it isn't, then edit it with its words filled in.
@@ -111,7 +117,9 @@ function postSection(post) {
   head.append(dot(post.unread), title, postMeta(post));
   head.addEventListener("contextmenu", (event) => {
     if (!canWrite()) return;
-    openMenu(event, post.id, [starChoice(post), ...postChoices(post)]);
+    const quote = quotePostChoice(post);
+    const choices = [starChoice(post), ...(quote ? [quote] : []), ...postChoices(post)];
+    openMenu(event, post.id, choices);
   });
   article.append(head);
   if (open) article.append(postBody(post));

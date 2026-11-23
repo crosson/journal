@@ -106,8 +106,12 @@ export function addQuote(post, commentId) {
 
 function quoteChip(post, key, quoteId) {
   const chip = el("div", "quote-chip");
-  const found = state.details.get(post.id)?.comments.find((c) => c.id === quoteId);
-  const words = found && found.words ? found.words : "";
+  const detail = state.details.get(post.id);
+  const found = quoteId === post.id
+    ? detail?.detail.item
+    : detail?.comments.find((c) => c.id === quoteId);
+  const text = quoteId === post.id ? detail?.detail.words : found?.words;
+  const words = text ?? "";
   const name = found ? found.author_name : "a comment";
   const short = words.length > 60 ? `${words.slice(0, 60)}…` : words;
   chip.append(el("span", "quiet", `Quoting ${name}: ${short}`));

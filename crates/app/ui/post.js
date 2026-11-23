@@ -90,30 +90,42 @@ function words(id, html, note, topicId) {
   return box;
 }
 
-// A quoted comment, fetched once and kept (SPEC §5).
+// A quoted comment or post, fetched once and kept (SPEC §5).
 function quote(quoteId) {
   const box = el("blockquote", "quote");
-  const fill = (comment) => {
-    if (!comment) {
+  const fill = (found) => {
+    if (!found) {
       box.append(el("p", "note", "[not found]"));
-    } else if (comment.html === null) {
-      const gone = comment.note.status === "deleted";
-      box.append(el("p", "note", gone ? "[deleted]" : noteText(comment.note)));
+    } else if (found.html === null) {
+      const gone = found.note.status === "deleted";
+      box.append(el("p", "note", gone ? "[deleted]" : noteText(found.note)));
     } else {
-      box.append(el("div", "meta", `${comment.author_name} wrote`));
+      box.append(el("div", "meta", `${found.author_name} wrote`));
       const text = el("div", "words");
-      setSafeHtml(text, comment.html);
+      setSafeHtml(text, found.html);
       box.append(text);
     }
   };
   if (state.quotes.has(quoteId)) {
     fill(state.quotes.get(quoteId));
   } else {
-    const load = api.comment(quoteId).then((comment) => {
-      state.quotes.set(quoteId, comment);
-      fill(comment);
-    });
-    act(load);
+    act(loadQuote(quoteId).then((found) => {
+      state.quotes.set(quoteId, found);
+      fill(found);
+    }));
   }
   return box;
+}
+
+// A comment, or else the post: both come back as { author_name, html,
+// note }, or null if it is neither.
+async function loadQuote(quoteId) {
+  const comment = await api.comment(quoteId);
+  if (comment) return comment;
+  try {
+    const post = await api.post(quoteId);
+    return { author_name: post.item.author_name, html: post.html, note: post.item.note };
+  } catch {
+    return null;
+  }
 }
