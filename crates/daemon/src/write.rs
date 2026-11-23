@@ -60,6 +60,17 @@ pub fn write_as(
     facts: &JournalFacts,
     words: Option<Value>,
 ) -> Result<Id, DaemonError> {
+    write_at(writer, facts, words, None)
+}
+
+/// Like `write_as`, claiming this time instead of now. Only the demo tool
+/// uses it, to spread fake posts over past days.
+pub fn write_at(
+    writer: &mut Writer<'_>,
+    facts: &JournalFacts,
+    words: Option<Value>,
+    time: Option<u64>,
+) -> Result<Id, DaemonError> {
     let my_device = writer.device.public_key();
     let journal = writer.store.id();
     let mine = last_entry_by(writer.store.placed(), &my_device, &journal);
@@ -86,6 +97,7 @@ pub fn write_as(
         parents,
         words,
         not_before,
+        time,
     };
     let signed = sign_draft(draft, writer.device)?;
     let id = signed.entry.id;

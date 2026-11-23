@@ -65,6 +65,7 @@ fn a_new_entry_is_never_older_than_its_parents() {
         parents: Vec::new(),
         words: None,
         not_before: far_future,
+        time: None,
     };
     let key = journal_core::SecretKey::from_bytes(&[9; 32]);
     let signed = sign_draft(draft, &key).unwrap();

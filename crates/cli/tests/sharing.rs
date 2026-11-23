@@ -316,6 +316,7 @@ fn bad_body_proofs_are_not_passed_on_in_exports() {
         parents: vec![last.id],
         words: Some(words),
         not_before: last.envelope.ts,
+        time: None,
     };
     let bad = sign_draft(draft, &bob.me.device).unwrap();
     drop(bob);

@@ -94,6 +94,7 @@ fn sign_parts(
             parents: vec![before],
             words: None,
             not_before: genesis.envelope.ts,
+            time: None,
         };
         let entry = sign_draft(draft, &me.device)?.entry;
         before = entry.id;

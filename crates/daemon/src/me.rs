@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use journal_core::identity::{Action, DeviceCert, DeviceKind, IdentityFacts, JournalScope};
-use journal_core::{Id, SecretKey, Seed, next_root_hash, root_key};
+use journal_core::{Id, PublicKey, SecretKey, Seed, SignedEnvelope, next_root_hash, root_key};
 use journal_store::IdentityStore;
 
 use crate::error::DaemonError;
@@ -62,12 +62,29 @@ pub fn new_identity(home: &Home, seed: &Seed) -> Result<MyIdentity, DaemonError>
     let device = SecretKey::from_bytes(&device_bytes);
     let root = root_key(seed, branch, 0);
     let next = root_key(seed, branch, 1).public_key();
+    let log = sign_identity(&root, &next, &device)?;
+    let id = log[0].id;
+    write_private(folder.join("device"), &to_hex(&device_bytes))?;
+    write_private(folder.join("identity"), &id_to_hex(&id))?;
+    let store = IdentityStore::open(&home.identities_dir())?;
+    for entry in &log {
+        store.add(entry)?;
+    }
+    Ok(MyIdentity { branch, id, device })
+}
 
+/// A new identity's log: its inception, then a one-year app cert for
+/// `device`. The identity's ID is the first entry's ID.
+pub fn sign_identity(
+    root: &SecretKey,
+    next_root: &PublicKey,
+    device: &SecretKey,
+) -> Result<Vec<SignedEnvelope>, DaemonError> {
     let inception = IdentityFacts::Inception {
         root_pub: root.public_key(),
-        next_root_hash: next_root_hash(&next),
+        next_root_hash: next_root_hash(next_root),
     };
-    let first = sign_draft(identity_draft(&inception, None, None, 0, 0), &root)?.entry;
+    let first = sign_draft(identity_draft(&inception, None, None, 0, 0), root)?.entry;
     let id = first.id;
     let cert = IdentityFacts::DeviceCert(DeviceCert {
         device_pub: device.public_key(),
@@ -78,14 +95,8 @@ pub fn new_identity(home: &Home, seed: &Seed) -> Result<MyIdentity, DaemonError>
         expires: now_ms().saturating_add(YEAR_MS),
     });
     let draft = identity_draft(&cert, Some(id), Some(first.id), 1, first.envelope.ts);
-    let second = sign_draft(draft, &root)?.entry;
-
-    write_private(folder.join("device"), &to_hex(&device_bytes))?;
-    write_private(folder.join("identity"), &id_to_hex(&id))?;
-    let store = IdentityStore::open(&home.identities_dir())?;
-    store.add(&first)?;
-    store.add(&second)?;
-    Ok(MyIdentity { branch, id, device })
+    let second = sign_draft(draft, root)?.entry;
+    Ok(vec![first, second])
 }
 
 fn identity_draft(
@@ -105,6 +116,7 @@ fn identity_draft(
         parents: prev.into_iter().collect(),
         words: None,
         not_before,
+        time: None,
     }
 }
 

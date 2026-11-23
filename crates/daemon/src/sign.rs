@@ -22,6 +22,8 @@ pub struct Draft {
     pub words: Option<Value>,
     /// The entry's time may not be earlier than this (SPEC §11).
     pub not_before: u64,
+    /// The time to claim. None means now; only the demo tool picks one.
+    pub time: Option<u64>,
 }
 
 /// A signed entry and its encoded body, if it has one.
@@ -53,7 +55,7 @@ pub fn sign_draft(draft: Draft, key: &SecretKey) -> Result<Signed, DaemonError> 
         seq: draft.seq,
         prev: draft.prev,
         parents: draft.parents,
-        ts: now_ms().max(draft.not_before),
+        ts: draft.time.unwrap_or_else(now_ms).max(draft.not_before),
         facts: draft.facts,
         body_hash: body.as_deref().map(Id::hash_of),
         body_len: body

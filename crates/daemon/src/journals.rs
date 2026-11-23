@@ -45,18 +45,30 @@ pub fn create(
     name: &str,
     private: bool,
 ) -> Result<OpenJournal, DaemonError> {
-    let me = me::new_identity(home, seed)?;
     let mut knobs = Knobs::defaults();
     if private {
         knobs.visibility = Visibility::Private;
         knobs.admission = Admission::Invite;
     }
+    create_with(home, seed, name, knobs, None)
+}
+
+/// Found a journal with these knobs. `time` None means now; only the demo
+/// tool picks a time in the past.
+pub fn create_with(
+    home: &Home,
+    seed: &Seed,
+    name: &str,
+    knobs: Knobs,
+    time: Option<u64>,
+) -> Result<OpenJournal, DaemonError> {
+    let me = me::new_identity(home, seed)?;
     let facts = JournalFacts::Genesis {
         admins: vec![me.id],
         knobs,
         parent: None,
     };
-    let (genesis, body) = sign_genesis(&me, &facts, name)?;
+    let (genesis, body) = sign_genesis_at(&me, &facts, name, time)?;
     let identities = IdentityStore::open(&home.identities_dir())?.load_all()?;
     let folder = folder_for(home, &genesis.id);
     let owners = my_ids(home)?;
@@ -74,6 +86,15 @@ pub fn sign_genesis(
     me: &MyIdentity,
     facts: &JournalFacts,
     name: &str,
+) -> Result<(SignedEnvelope, Vec<u8>), DaemonError> {
+    sign_genesis_at(me, facts, name, None)
+}
+
+fn sign_genesis_at(
+    me: &MyIdentity,
+    facts: &JournalFacts,
+    name: &str,
+    time: Option<u64>,
 ) -> Result<(SignedEnvelope, Vec<u8>), DaemonError> {
     let words = Value::Map(vec![
         (
@@ -95,6 +116,7 @@ pub fn sign_genesis(
         parents: Vec::new(),
         words: Some(words),
         not_before: 0,
+        time,
     };
     let signed = sign_draft(draft, &me.device)?;
     let body = signed.body.ok_or(DaemonError::NotAccepted)?;
