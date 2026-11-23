@@ -213,6 +213,9 @@ fn you_see_your_own_role_and_stars() {
     assert!(!read::starred(&open.store, &post, &me));
     content::star(&mut open.writer(), &post, true).unwrap();
     assert!(read::starred(&open.store, &post, &me));
+    let other = content::post(&mut open.writer(), &topic, "Two", "y").unwrap();
+    let both = read::starred_among(&open.store, &[other, post], &me);
+    assert_eq!(both, [false, true]);
 }
 
 #[test]

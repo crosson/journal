@@ -372,6 +372,13 @@ pub fn starred(store: &JournalStore, post: &Id, me: &Id) -> bool {
     store.viewer().starred(post, me)
 }
 
+/// Which of these posts you starred, in the same order. One look for a
+/// whole page of posts.
+pub fn starred_among(store: &JournalStore, posts: &[Id], me: &Id) -> Vec<bool> {
+    let viewer = store.viewer();
+    posts.iter().map(|post| viewer.starred(post, me)).collect()
+}
+
 /// "~lusab-dorif": the CLI shows the same name.
 pub fn name_of(id: &Id) -> String {
     format!("~{}", proquint_name(id))
