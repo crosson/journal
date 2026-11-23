@@ -25,7 +25,7 @@ pub enum DaemonError {
     NoIdentity,
     /// Your settings could not be written out.
     BadSettings,
-    /// A quote that is not a comment we have.
+    /// A quote that is not a comment we have, nor this comment's post.
     NotAComment,
     Io(io::ErrorKind),
     Store(StoreError),
@@ -50,7 +50,7 @@ impl fmt::Display for DaemonError {
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
             DaemonError::BadSettings => f.write_str("could not save your settings"),
             DaemonError::NoIdentity => f.write_str("you have no identity in this journal"),
-            DaemonError::NotAComment => f.write_str("you can only quote a comment"),
+            DaemonError::NotAComment => f.write_str("you can quote only comments or this post"),
             DaemonError::Io(kind) => write!(f, "file error: {kind}"),
             DaemonError::Store(error) => write!(f, "{error}"),
         }

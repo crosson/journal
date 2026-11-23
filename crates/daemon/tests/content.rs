@@ -72,12 +72,22 @@ fn a_comment_can_quote_other_comments() {
 }
 
 #[test]
-fn only_comments_can_be_quoted() {
+fn a_comment_can_quote_its_own_post() {
     let (_dir, mut open, topic) = journal_with_topic();
     let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "yes", &[post]).unwrap();
+    let quoted = open.store.viewer().comment(&reply).unwrap().quotes;
+    assert_eq!(quoted, vec![post]);
+}
+
+#[test]
+fn only_comments_and_the_own_post_can_be_quoted() {
+    let (_dir, mut open, topic) = journal_with_topic();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
+    let other = content::post(&mut open.writer(), &topic, "Other", "far").unwrap();
     let before = entry_count(&open);
     let unknown = Id::hash_of(b"nothing");
-    for quote in [post, unknown] {
+    for quote in [other, unknown] {
         let result = content::comment(&mut open.writer(), &post, "x", &[quote]);
         assert!(matches!(result, Err(DaemonError::NotAComment)));
     }

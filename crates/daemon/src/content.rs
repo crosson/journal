@@ -24,14 +24,15 @@ pub fn post(
     write_as(writer, &facts, Some(words))
 }
 
-/// A comment on a post. It may quote other comments by ID (SPEC §5).
+/// A comment on a post. It may quote other comments, or this post, by ID
+/// (SPEC §5).
 pub fn comment(
     writer: &mut Writer<'_>,
     post: &Id,
     text: &str,
     quotes: &[Id],
 ) -> Result<Id, DaemonError> {
-    check_quotes(writer, quotes)?;
+    check_quotes(writer, post, quotes)?;
     let mut pairs = vec![text_pair(comment_words_key::BODY, text)];
     if !quotes.is_empty() {
         let ids = quotes.iter().map(id_value).collect();
@@ -66,11 +67,13 @@ pub fn star(writer: &mut Writer<'_>, post: &Id, on: bool) -> Result<Id, DaemonEr
     write_as(writer, &facts, None)
 }
 
-/// Each quote must be a comment we have. The journal rules don't check
-/// this, since quotes are words, so a typo would quote nothing.
-fn check_quotes(writer: &Writer<'_>, quotes: &[Id]) -> Result<(), DaemonError> {
+/// Each quote must be a comment we have, or the post being commented on.
+/// The journal rules don't check this, since quotes are words, so a typo
+/// would quote nothing.
+fn check_quotes(writer: &Writer<'_>, post: &Id, quotes: &[Id]) -> Result<(), DaemonError> {
     let viewer = writer.store.viewer();
-    match quotes.iter().find(|id| viewer.comment(id).is_none()) {
+    let quotable = |id: &Id| id == post || viewer.comment(id).is_some();
+    match quotes.iter().find(|id| !quotable(id)) {
         Some(_) => Err(DaemonError::NotAComment),
         None => Ok(()),
     }
