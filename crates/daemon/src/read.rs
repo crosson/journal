@@ -2,7 +2,7 @@
 //! comments, in pages (SPEC §5). Hidden words come only when asked for.
 
 use journal_core::Id;
-use journal_core::display::proquint_name;
+use journal_core::display::{Sigil, proquint_name, sigil};
 use journal_core::journal::{ArchiveView, Status, Viewer};
 use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, TopicRow};
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,8 @@ pub struct Note {
     pub by: Option<Id>,
     /// Their name, like "~lusab-dorif".
     pub by_name: Option<String>,
+    #[serde(serialize_with = "json::optional_sigil")]
+    pub by_sigil: Option<Sigil>,
     /// The reason code's name, like "spam".
     pub reason: Option<String>,
 }
@@ -61,6 +63,8 @@ pub struct PostItem {
     pub author: Id,
     /// A name for knowing someone at a glance, like "~lusab-dorif" (SPEC §4.7).
     pub author_name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub author_sigil: Sigil,
     pub title: String,
     pub time: u64,
     pub last_activity: u64,
@@ -98,6 +102,8 @@ pub struct CommentItem {
     #[serde(serialize_with = "json::id")]
     pub author: Id,
     pub author_name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub author_sigil: Sigil,
     pub time: u64,
     /// The words, if shown.
     pub words: Option<String>,
@@ -304,6 +310,7 @@ fn post_item(store: &JournalStore, row: PostRow) -> Result<PostItem, DaemonError
         topic: row.topic,
         author: row.author,
         author_name: name_of(&row.author),
+        author_sigil: sigil(&row.author),
         title,
         time: row.time,
         last_activity: row.last_activity,
@@ -334,6 +341,7 @@ fn comment_item(
         id: row.id,
         author: row.author,
         author_name: name_of(&row.author),
+        author_sigil: sigil(&row.author),
         time: row.time,
         html: words.as_deref().map(to_html),
         words,
@@ -348,6 +356,8 @@ pub struct You {
     #[serde(serialize_with = "json::id")]
     pub id: Id,
     pub name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub sigil: Sigil,
     pub member: bool,
     /// "admin", "mod", or None for a plain member.
     pub role: Option<&'static str>,
@@ -361,6 +371,7 @@ pub fn you(store: &JournalStore, me: &Id) -> You {
     You {
         id: *me,
         name: name_of(me),
+        sigil: sigil(me),
         member: found.is_some(),
         role: found.and_then(|m| m.role).map(|role| role.name()),
         can_write: viewer.archived().is_none(),
@@ -401,10 +412,12 @@ fn note_for(store: &JournalStore, id: &Id, status: Status) -> Result<Option<Note
         None => (None, None),
     };
     let by_name = by.as_ref().map(name_of);
+    let by_sigil = by.as_ref().map(sigil);
     Ok(Some(Note {
         status,
         by,
         by_name,
+        by_sigil,
         reason,
     }))
 }

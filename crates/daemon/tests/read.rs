@@ -288,6 +288,21 @@ fn read_results_go_out_as_plain_json() {
     assert_eq!(hidden["title"], "");
     let name = format!("~{}", journal_core::display::proquint_name(&ALICE.id()));
     assert_eq!(hidden["author_name"], name.as_str());
+    let alice = journal_core::display::sigil(&ALICE.id());
+    assert_eq!(hidden["author_sigil"]["color"], alice.color);
+    let rows = hidden["author_sigil"]["cells"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for (row, want) in rows.iter().zip(alice.cells) {
+        let got: Vec<bool> = row
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_bool().unwrap())
+            .collect();
+        assert_eq!(got, want);
+    }
+    let bob = journal_core::display::sigil(&BOB.id());
+    assert_eq!(hidden["note"]["by_sigil"]["color"], bob.color);
     assert_eq!(hidden["note"]["status"], "hidden");
     assert_eq!(hidden["note"]["by"], hex(&BOB.id()).as_str());
     let bob = format!("~{}", journal_core::display::proquint_name(&BOB.id()));

@@ -8,7 +8,7 @@ pub mod error;
 pub mod hex;
 pub mod home;
 pub mod journals;
-mod json;
+pub mod json;
 pub mod markdown;
 pub mod me;
 pub mod moderate;
