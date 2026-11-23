@@ -25,6 +25,11 @@ allow = [
     # Mozilla's list of trusted root certificates (data, not code).
     "CDLA-Permissive-2.0",
 ]
+# MPL-2.0 only for these: ammonia needs them to clean HTML.
+exceptions = [
+    { crate = "cssparser", allow = ["MPL-2.0"] },
+    { crate = "dtoa-short", allow = ["MPL-2.0"] },
+]
 
 [bans]
 multiple-versions = "warn"

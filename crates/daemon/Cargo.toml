@@ -10,12 +10,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ammonia = "4.2.5"
 getrandom = "0.4.3"
 iroh = { version = "1.5.0", default-features = false, features = ["tls-ring"] }
 iroh-gossip = { version = "0.103.0", default-features = false, features = ["net"] }
 journal-core = { version = "0.1.0", path = "../core" }
 journal-store = { version = "0.1.0", path = "../store" }
 journal-sync = { version = "0.1.0", path = "../sync" }
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
 [dev-dependencies]

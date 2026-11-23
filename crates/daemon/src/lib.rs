@@ -6,6 +6,7 @@ pub mod error;
 pub mod hex;
 pub mod home;
 pub mod journals;
+pub mod markdown;
 pub mod me;
 mod node;
 pub mod read;
