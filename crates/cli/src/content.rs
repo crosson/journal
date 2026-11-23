@@ -12,12 +12,12 @@ use journal_daemon::journals::OpenJournal;
 
 pub fn post(open: &mut OpenJournal, topic: &str, title: &str, text: &str) -> Result<Id, CliError> {
     let topic = find_topic(open, topic)?;
-    Ok(content::post(open, &topic, title, text)?)
+    Ok(content::post(&mut open.writer(), &topic, title, text)?)
 }
 
 pub fn comment(open: &mut OpenJournal, post: &str, text: &str) -> Result<Id, CliError> {
     let post = find_entry(open, post)?;
-    Ok(content::comment(open, &post, text, &[])?)
+    Ok(content::comment(&mut open.writer(), &post, text, &[])?)
 }
 
 /// A new version of your post or comment. Only posts may change the title.
@@ -28,17 +28,17 @@ pub fn edit(
     text: &str,
 ) -> Result<Id, CliError> {
     let target = find_entry(open, target)?;
-    Ok(content::edit(open, &target, title, text)?)
+    Ok(content::edit(&mut open.writer(), &target, title, text)?)
 }
 
 pub fn delete(open: &mut OpenJournal, target: &str) -> Result<Id, CliError> {
     let target = find_entry(open, target)?;
-    Ok(content::delete(open, &target)?)
+    Ok(content::delete(&mut open.writer(), &target)?)
 }
 
 pub fn star(open: &mut OpenJournal, post: &str, on: bool) -> Result<Id, CliError> {
     let post = find_entry(open, post)?;
-    Ok(content::star(open, &post, on)?)
+    Ok(content::star(&mut open.writer(), &post, on)?)
 }
 
 /// The text given with `--text`, or else everything piped in.

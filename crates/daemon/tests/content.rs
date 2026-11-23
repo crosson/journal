@@ -8,8 +8,11 @@ use journal_core::journal::{JournalFacts, PostRights, Status};
 use journal_core::registry::topic_words_key;
 use journal_core::{Id, Seed};
 use journal_daemon::journals::{self, OpenJournal};
-use journal_daemon::write::write_entry;
+use journal_daemon::write::{write_entry, writer_for};
 use journal_daemon::{DaemonError, Home, content, read};
+use journal_store::IdentityStore;
+use journal_sync::peers::KnownPeers;
+use journal_sync::session::{Local, Me};
 
 /// A new journal of your own with one topic. Keep the folder alive.
 fn journal_with_topic() -> (tempfile::TempDir, OpenJournal, Id) {
@@ -43,8 +46,8 @@ fn entry_count(open: &OpenJournal) -> usize {
 #[test]
 fn a_post_and_a_comment_can_be_read_back() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open, &topic, "Hi", "first *post*").unwrap();
-    let reply = content::comment(&mut open, &post, "welcome", &[]).unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "first *post*").unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "welcome", &[]).unwrap();
     let detail = read::post(&open.store, &post).unwrap();
     assert_eq!(detail.item.title, "Hi");
     assert_eq!(detail.item.author, open.me.id);
@@ -59,10 +62,10 @@ fn a_post_and_a_comment_can_be_read_back() {
 #[test]
 fn a_comment_can_quote_other_comments() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open, &topic, "Hi", "words").unwrap();
-    let first = content::comment(&mut open, &post, "one", &[]).unwrap();
-    let second = content::comment(&mut open, &post, "two", &[]).unwrap();
-    let reply = content::comment(&mut open, &post, "both", &[first, second]).unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
+    let first = content::comment(&mut open.writer(), &post, "one", &[]).unwrap();
+    let second = content::comment(&mut open.writer(), &post, "two", &[]).unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "both", &[first, second]).unwrap();
     let quoted = open.store.viewer().comment(&reply).unwrap().quotes;
     assert_eq!(quoted, vec![first, second]);
 }
@@ -70,11 +73,11 @@ fn a_comment_can_quote_other_comments() {
 #[test]
 fn only_comments_can_be_quoted() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open, &topic, "Hi", "words").unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
     let before = entry_count(&open);
     let unknown = Id::hash_of(b"nothing");
     for quote in [post, unknown] {
-        let result = content::comment(&mut open, &post, "x", &[quote]);
+        let result = content::comment(&mut open.writer(), &post, "x", &[quote]);
         assert!(matches!(result, Err(DaemonError::NotAComment)));
     }
     assert_eq!(entry_count(&open), before, "nothing was written");
@@ -83,12 +86,12 @@ fn only_comments_can_be_quoted() {
 #[test]
 fn edits_change_the_words_and_title() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open, &topic, "Hi", "old").unwrap();
-    content::edit(&mut open, &post, Some("Hello"), "new").unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "old").unwrap();
+    content::edit(&mut open.writer(), &post, Some("Hello"), "new").unwrap();
     let detail = read::post(&open.store, &post).unwrap();
     assert_eq!(detail.item.title, "Hello");
     assert_eq!(detail.words.as_deref(), Some("new"));
-    content::edit(&mut open, &post, None, "newer").unwrap();
+    content::edit(&mut open.writer(), &post, None, "newer").unwrap();
     let detail = read::post(&open.store, &post).unwrap();
     assert_eq!(detail.item.title, "Hello", "no title keeps the old one");
     assert_eq!(detail.words.as_deref(), Some("newer"));
@@ -97,17 +100,17 @@ fn edits_change_the_words_and_title() {
 #[test]
 fn a_comment_edit_may_not_have_a_title() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open, &topic, "Hi", "words").unwrap();
-    let reply = content::comment(&mut open, &post, "one", &[]).unwrap();
-    let result = content::edit(&mut open, &reply, Some("Title"), "two");
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "one", &[]).unwrap();
+    let result = content::edit(&mut open.writer(), &reply, Some("Title"), "two");
     assert!(matches!(result, Err(DaemonError::Refused(_))), "{result:?}");
 }
 
 #[test]
 fn deleting_a_post_takes_it_off_the_list() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open, &topic, "Hi", "words").unwrap();
-    content::delete(&mut open, &post).unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
+    content::delete(&mut open.writer(), &post).unwrap();
     let detail = read::post(&open.store, &post).unwrap();
     assert_eq!(detail.item.note.unwrap().status, Status::Deleted);
     assert_eq!(detail.words, None);
@@ -124,10 +127,10 @@ fn deleting_a_post_takes_it_off_the_list() {
 #[test]
 fn stars_go_on_and_off() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open, &topic, "Hi", "words").unwrap();
-    content::star(&mut open, &post, true).unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
+    content::star(&mut open.writer(), &post, true).unwrap();
     assert_eq!(read::post(&open.store, &post).unwrap().item.stars, 1);
-    content::star(&mut open, &post, false).unwrap();
+    content::star(&mut open.writer(), &post, false).unwrap();
     assert_eq!(read::post(&open.store, &post).unwrap().item.stars, 0);
 }
 
@@ -135,25 +138,61 @@ fn stars_go_on_and_off() {
 fn writing_to_a_missing_post_fails() {
     let (_dir, mut open, _topic) = journal_with_topic();
     let nowhere = Id::hash_of(b"nothing");
-    assert!(content::comment(&mut open, &nowhere, "x", &[]).is_err());
-    assert!(content::star(&mut open, &nowhere, true).is_err());
-    assert!(content::delete(&mut open, &nowhere).is_err());
+    assert!(content::comment(&mut open.writer(), &nowhere, "x", &[]).is_err());
+    assert!(content::star(&mut open.writer(), &nowhere, true).is_err());
+    assert!(content::delete(&mut open.writer(), &nowhere).is_err());
 }
 
 #[test]
 fn the_app_can_fetch_what_a_comment_quotes() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open, &topic, "Hi", "words").unwrap();
-    let first = content::comment(&mut open, &post, "one", &[]).unwrap();
-    let reply = content::comment(&mut open, &post, "yes", &[first]).unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
+    let first = content::comment(&mut open.writer(), &post, "one", &[]).unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "yes", &[first]).unwrap();
     let page = read::comments(&open.store, &post, 0, u64::MAX).unwrap();
     let listed = page.comments.iter().find(|c| c.id == reply).unwrap();
     assert_eq!(listed.quotes, vec![first]);
     let quoted = read::comment(&open.store, &first).unwrap().unwrap();
     assert_eq!(quoted.words.as_deref(), Some("one"));
-    content::delete(&mut open, &first).unwrap();
+    content::delete(&mut open.writer(), &first).unwrap();
     let gone = read::comment(&open.store, &first).unwrap().unwrap();
     assert_eq!(gone.words, None, "a deleted quote shows as deleted");
     assert_eq!(gone.note.unwrap().status, Status::Deleted);
     assert_eq!(read::comment(&open.store, &post).unwrap(), None);
+}
+
+/// The journal as sync holds it, with or without your identity.
+fn as_local(open: OpenJournal, dir: &std::path::Path, mine: bool) -> Local {
+    let identity = open.me.id;
+    let me = mine.then_some(Me {
+        identity,
+        device: open.me.device,
+    });
+    Local {
+        store: open.store,
+        identity_store: IdentityStore::open(&dir.join("identities")).unwrap(),
+        identities: open.identities,
+        me,
+        peers: KnownPeers::new(),
+    }
+}
+
+#[test]
+fn the_app_can_write_to_a_journal_sync_holds() {
+    let (dir, open, topic) = journal_with_topic();
+    let mut local = as_local(open, dir.path(), true);
+    let before = local.store.change_count();
+    let post = content::post(&mut writer_for(&mut local).unwrap(), &topic, "Hi", "x").unwrap();
+    assert_eq!(read::post(&local.store, &post).unwrap().item.title, "Hi");
+    assert!(local.store.change_count() > before, "the app gets an alert");
+}
+
+#[test]
+fn a_journal_without_your_identity_cannot_be_written() {
+    let (dir, open, _topic) = journal_with_topic();
+    let mut local = as_local(open, dir.path(), false);
+    assert!(matches!(
+        writer_for(&mut local),
+        Err(DaemonError::NoIdentity)
+    ));
 }

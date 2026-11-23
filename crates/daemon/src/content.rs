@@ -1,4 +1,5 @@
-//! Writing posts, comments, edits, deletes, and stars as you.
+//! Writing posts, comments, edits, deletes, and stars as you. Each call
+//! takes a `Writer`: see `OpenJournal::writer` and `writer_for`.
 
 use journal_core::Id;
 use journal_core::cbor::Value;
@@ -7,11 +8,10 @@ use journal_core::journal::JournalFacts;
 use journal_core::registry::{comment_words_key, edit_words_key, post_words_key};
 
 use crate::error::DaemonError;
-use crate::journals::OpenJournal;
-use crate::write::write_entry;
+use crate::write::{Writer, write_as};
 
 pub fn post(
-    open: &mut OpenJournal,
+    writer: &mut Writer<'_>,
     topic: &Id,
     title: &str,
     text: &str,
@@ -21,29 +21,29 @@ pub fn post(
         text_pair(post_words_key::BODY, text),
     ]);
     let facts = JournalFacts::PostCreate { topic: *topic };
-    write_entry(open, &facts, Some(words))
+    write_as(writer, &facts, Some(words))
 }
 
 /// A comment on a post. It may quote other comments by ID (SPEC §5).
 pub fn comment(
-    open: &mut OpenJournal,
+    writer: &mut Writer<'_>,
     post: &Id,
     text: &str,
     quotes: &[Id],
 ) -> Result<Id, DaemonError> {
-    check_quotes(open, quotes)?;
+    check_quotes(writer, quotes)?;
     let mut pairs = vec![text_pair(comment_words_key::BODY, text)];
     if !quotes.is_empty() {
         let ids = quotes.iter().map(id_value).collect();
         pairs.push((Value::Uint(comment_words_key::QUOTES), Value::Array(ids)));
     }
     let facts = JournalFacts::CommentCreate { post: *post };
-    write_entry(open, &facts, Some(Value::Map(pairs)))
+    write_as(writer, &facts, Some(Value::Map(pairs)))
 }
 
 /// A new version of your post or comment. Only posts may change the title.
 pub fn edit(
-    open: &mut OpenJournal,
+    writer: &mut Writer<'_>,
     target: &Id,
     title: Option<&str>,
     text: &str,
@@ -53,23 +53,23 @@ pub fn edit(
         pairs.push(text_pair(edit_words_key::TITLE, title));
     }
     let facts = JournalFacts::ContentEdit { target: *target };
-    write_entry(open, &facts, Some(Value::Map(pairs)))
+    write_as(writer, &facts, Some(Value::Map(pairs)))
 }
 
-pub fn delete(open: &mut OpenJournal, target: &Id) -> Result<Id, DaemonError> {
+pub fn delete(writer: &mut Writer<'_>, target: &Id) -> Result<Id, DaemonError> {
     let facts = JournalFacts::ContentDelete { target: *target };
-    write_entry(open, &facts, None)
+    write_as(writer, &facts, None)
 }
 
-pub fn star(open: &mut OpenJournal, post: &Id, on: bool) -> Result<Id, DaemonError> {
+pub fn star(writer: &mut Writer<'_>, post: &Id, on: bool) -> Result<Id, DaemonError> {
     let facts = JournalFacts::StarSet { post: *post, on };
-    write_entry(open, &facts, None)
+    write_as(writer, &facts, None)
 }
 
 /// Each quote must be a comment we have. The journal rules don't check
 /// this, since quotes are words, so a typo would quote nothing.
-fn check_quotes(open: &OpenJournal, quotes: &[Id]) -> Result<(), DaemonError> {
-    let viewer = open.store.viewer();
+fn check_quotes(writer: &Writer<'_>, quotes: &[Id]) -> Result<(), DaemonError> {
+    let viewer = writer.store.viewer();
     match quotes.iter().find(|id| viewer.comment(id).is_none()) {
         Some(_) => Err(DaemonError::NotAComment),
         None => Ok(()),

@@ -3,14 +3,47 @@
 use std::collections::BTreeSet;
 
 use journal_core::cbor::Value;
-use journal_core::journal::{JournalFacts, JournalState};
+use journal_core::journal::{Identities, JournalFacts, JournalState};
 use journal_core::limits::MAX_PARENTS;
-use journal_core::{Id, SignedEnvelope};
-use journal_store::Verdict;
+use journal_core::{Id, SecretKey, SignedEnvelope};
+use journal_store::{JournalStore, Verdict};
+use journal_sync::session::Local;
 
 use crate::error::DaemonError;
 use crate::journals::OpenJournal;
 use crate::sign::{Draft, sign_draft};
+
+/// What signing a new entry needs: the journal, who you are there, and
+/// your device key. Both the CLI's open journal and sync's shared journal
+/// can give one, so the app's writes and sync go through one lock.
+pub struct Writer<'a> {
+    pub store: &'a mut JournalStore,
+    pub identities: &'a Identities,
+    pub author: Id,
+    pub device: &'a SecretKey,
+}
+
+impl OpenJournal {
+    pub fn writer(&mut self) -> Writer<'_> {
+        Writer {
+            store: &mut self.store,
+            identities: &self.identities,
+            author: self.me.id,
+            device: &self.me.device,
+        }
+    }
+}
+
+/// A writer for a journal sync holds. Only works where you are known.
+pub fn writer_for(local: &mut Local) -> Result<Writer<'_>, DaemonError> {
+    let me = local.me.as_ref().ok_or(DaemonError::NoIdentity)?;
+    Ok(Writer {
+        store: &mut local.store,
+        identities: &local.identities,
+        author: me.identity,
+        device: &me.device,
+    })
+}
 
 /// Sign an entry as you, add it, and return its ID. It must be accepted.
 pub fn write_entry(
@@ -18,11 +51,24 @@ pub fn write_entry(
     facts: &JournalFacts,
     words: Option<Value>,
 ) -> Result<Id, DaemonError> {
-    let my_device = open.me.device.public_key();
-    let journal = open.store.id();
-    let mine = last_entry_by(open.store.placed(), &my_device, &journal);
-    let parents = choose_parents(open.store.state(), open.store.placed(), mine.map(|e| e.id));
-    let not_before = open
+    write_as(&mut open.writer(), facts, words)
+}
+
+/// Like `write_entry`, for any writer.
+pub fn write_as(
+    writer: &mut Writer<'_>,
+    facts: &JournalFacts,
+    words: Option<Value>,
+) -> Result<Id, DaemonError> {
+    let my_device = writer.device.public_key();
+    let journal = writer.store.id();
+    let mine = last_entry_by(writer.store.placed(), &my_device, &journal);
+    let parents = choose_parents(
+        writer.store.state(),
+        writer.store.placed(),
+        mine.map(|e| e.id),
+    );
+    let not_before = writer
         .store
         .placed()
         .iter()
@@ -32,7 +78,7 @@ pub fn write_entry(
         .unwrap_or(0);
     let draft = Draft {
         log: Some(journal),
-        author: Some(open.me.id),
+        author: Some(writer.author),
         entry_type: facts.entry_type().to_string(),
         facts: facts.to_value(),
         seq: mine.map_or(0, |e| e.envelope.seq + 1),
@@ -41,12 +87,12 @@ pub fn write_entry(
         words,
         not_before,
     };
-    let signed = sign_draft(draft, &open.me.device)?;
+    let signed = sign_draft(draft, writer.device)?;
     let id = signed.entry.id;
     let bodies: Vec<Vec<u8>> = signed.body.into_iter().collect();
-    let batch = open
+    let batch = writer
         .store
-        .add_batch(&[signed.entry], &bodies, &open.identities)?;
+        .add_batch(&[signed.entry], &bodies, writer.identities)?;
     match batch.entries.first() {
         Some(Verdict::Accepted) => Ok(id),
         Some(Verdict::Refused(error)) => Err(DaemonError::Refused(*error)),
