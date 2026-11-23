@@ -13,6 +13,7 @@ journal-core = { path = "../crates/core" }
 journal-sync = { path = "../crates/sync" }
 journal-store = { path = "../crates/store" }
 journal-cli = { path = "../crates/cli" }
+journal-daemon = { path = "../crates/daemon" }
 libfuzzer-sys = "0.4.13"
 
 # Kept out of the main workspace: fuzzing needs nightly Rust.
@@ -42,6 +43,13 @@ bench = false
 [[bin]]
 name = "session"
 path = "fuzz_targets/session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "markdown"
+path = "fuzz_targets/markdown.rs"
 test = false
 doc = false
 bench = false
