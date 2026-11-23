@@ -11,6 +11,7 @@ pub mod journals;
 mod json;
 pub mod markdown;
 pub mod me;
+pub mod moderate;
 mod node;
 pub mod read;
 pub mod settings;

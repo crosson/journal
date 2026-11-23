@@ -4,12 +4,13 @@
 //! The write calls the app uses: post, comment, quote, edit, delete, star.
 
 use journal_core::cbor::Value;
+use journal_core::journal::ReasonCode;
 use journal_core::journal::{JournalFacts, PostRights, Status};
 use journal_core::registry::topic_words_key;
 use journal_core::{Id, Seed};
 use journal_daemon::journals::{self, OpenJournal};
 use journal_daemon::write::{write_entry, writer_for};
-use journal_daemon::{DaemonError, Home, content, read};
+use journal_daemon::{DaemonError, Home, content, moderate, read};
 use journal_store::IdentityStore;
 use journal_sync::peers::KnownPeers;
 use journal_sync::session::{Local, Me};
@@ -195,4 +196,50 @@ fn a_journal_without_your_identity_cannot_be_written() {
         writer_for(&mut local),
         Err(DaemonError::NoIdentity)
     ));
+}
+
+#[test]
+fn you_see_your_own_role_and_stars() {
+    let (_dir, mut open, topic) = journal_with_topic();
+    let me = open.me.id;
+    let you = read::you(&open.store, &me);
+    assert_eq!(
+        (you.member, you.role, you.can_write),
+        (true, Some("admin"), true)
+    );
+    let stranger = read::you(&open.store, &Id::hash_of(b"someone"));
+    assert_eq!((stranger.member, stranger.role), (false, None));
+    let post = content::post(&mut open.writer(), &topic, "Hi", "x").unwrap();
+    assert!(!read::starred(&open.store, &post, &me));
+    content::star(&mut open.writer(), &post, true).unwrap();
+    assert!(read::starred(&open.store, &post, &me));
+}
+
+#[test]
+fn mods_hide_pin_and_lock_and_undo_it() {
+    let (_dir, mut open, topic) = journal_with_topic();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "x").unwrap();
+    let item = |open: &OpenJournal| read::post(&open.store, &post).unwrap().item;
+
+    moderate::hide(&mut open.writer(), &post, ReasonCode::Spam).unwrap();
+    let note = item(&open).note.unwrap();
+    assert_eq!(
+        (note.status, note.reason.as_deref()),
+        (Status::Hidden, Some("spam"))
+    );
+    moderate::unhide(&mut open.writer(), &post).unwrap();
+    assert_eq!(item(&open).note, None);
+
+    moderate::pin(&mut open.writer(), &post, Some(ReasonCode::Rules)).unwrap();
+    assert!(item(&open).pinned);
+    moderate::pin(&mut open.writer(), &post, None).unwrap();
+    assert!(!item(&open).pinned);
+
+    moderate::lock(&mut open.writer(), &post, Some(ReasonCode::OffTopic)).unwrap();
+    assert!(item(&open).locked);
+    let blocked = content::comment(&mut open.writer(), &post, "late", &[]);
+    assert!(blocked.is_err(), "a locked post takes no comments");
+    moderate::lock(&mut open.writer(), &post, None).unwrap();
+    assert!(!item(&open).locked);
+    content::comment(&mut open.writer(), &post, "now", &[]).unwrap();
 }

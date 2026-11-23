@@ -342,6 +342,36 @@ fn comment_item(
     })
 }
 
+/// You, as this journal sees you: what the app may offer you.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct You {
+    #[serde(serialize_with = "json::id")]
+    pub id: Id,
+    pub name: String,
+    pub member: bool,
+    /// "admin", "mod", or None for a plain member.
+    pub role: Option<&'static str>,
+    /// False once the journal is archived: nobody writes then (SPEC §7.2).
+    pub can_write: bool,
+}
+
+pub fn you(store: &JournalStore, me: &Id) -> You {
+    let viewer = store.viewer();
+    let found = viewer.members().into_iter().find(|m| m.identity == *me);
+    You {
+        id: *me,
+        name: name_of(me),
+        member: found.is_some(),
+        role: found.and_then(|m| m.role).map(|role| role.name()),
+        can_write: viewer.archived().is_none(),
+    }
+}
+
+/// Did you star this post?
+pub fn starred(store: &JournalStore, post: &Id, me: &Id) -> bool {
+    store.viewer().starred(post, me)
+}
+
 /// "~lusab-dorif": the CLI shows the same name.
 pub fn name_of(id: &Id) -> String {
     format!("~{}", proquint_name(id))
