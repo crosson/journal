@@ -194,6 +194,12 @@ impl JournalStore {
         view_journal(self.checker.state(), &self.placed, &self.bodies)
     }
 
+    /// Builds one post or comment at a time, words included (even hidden
+    /// ones), without working out the whole view.
+    pub fn viewer(&self) -> Viewer<'_> {
+        Viewer::new(self.checker.state(), self.checker.entries(), &self.bodies)
+    }
+
     pub fn index(&self) -> &Index {
         &self.index
     }

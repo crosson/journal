@@ -11,6 +11,9 @@ use rusqlite::{Connection, OpenFlags};
 use crate::error::StoreError;
 
 mod fill;
+mod query;
+
+pub use query::{CommentRow, Page, PostOrder, PostRow, TopicRow};
 mod rows;
 mod schema;
 

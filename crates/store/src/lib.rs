@@ -12,7 +12,7 @@ pub mod verdict;
 pub use body_store::BodyStore;
 pub use error::StoreError;
 pub use identity_store::IdentityStore;
-pub use index::Index;
+pub use index::{CommentRow, Index, Page, PostOrder, PostRow, TopicRow};
 pub use journal_file::{JournalFile, Opened};
 pub use journal_store::JournalStore;
 pub use verdict::{Batch, BodyVerdict, Caps, Verdict};
