@@ -8,6 +8,7 @@
 mod commands;
 mod guard;
 mod state;
+mod writes;
 
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -39,6 +40,17 @@ fn main() {
             commands::set_sort,
             commands::set_drawer,
             commands::mark_read,
+            commands::you,
+            commands::starred,
+            writes::new_post,
+            writes::add_comment,
+            writes::edit,
+            writes::delete,
+            writes::star,
+            writes::hide,
+            writes::unhide,
+            writes::pin,
+            writes::lock,
         ])
         .setup(|app| {
             open_window(app)?;

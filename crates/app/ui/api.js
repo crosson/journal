@@ -25,3 +25,23 @@ export const markRead = (post, lastActivity) =>
 export function onJournalChanged(handle) {
   return tauri.event.listen("journal-changed", (event) => handle(event.payload));
 }
+
+// Who you are here, and what you may do.
+export const you = () => call("you");
+export const starred = (post) => call("starred", { post });
+
+// Writing. Each returns the new entry's ID.
+export const newPost = (topic, title, text) =>
+  call("new_post", { topic, title, text });
+export const addComment = (post, text, quotes) =>
+  call("add_comment", { post, text, quotes });
+// `title` is null for comments.
+export const edit = (target, title, text) => call("edit", { target, title, text });
+export const remove = (target) => call("delete", { target });
+export const star = (post, on) => call("star", { post, on });
+
+// Mod actions. `reason` is spam, off_topic, rules, or other; null undoes.
+export const hide = (target, reason) => call("hide", { target, reason });
+export const unhide = (target) => call("unhide", { target });
+export const pin = (post, reason) => call("pin", { post, reason });
+export const lock = (post, reason) => call("lock", { post, reason });

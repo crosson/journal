@@ -6,7 +6,7 @@ use journal_core::Id;
 use journal_daemon::hex::{digest_hex, id_from_hex, id_to_hex};
 use journal_daemon::journals;
 use journal_daemon::read::{
-    self, CommentItem, CommentPage, PostDetail, PostItem, Revealed, Sort, TopicItem,
+    self, CommentItem, CommentPage, PostDetail, PostItem, Revealed, Sort, TopicItem, You,
 };
 use journal_daemon::settings;
 use journal_daemon::sign::now_ms;
@@ -215,6 +215,27 @@ pub async fn mark_read(state: State<'_, AppState>, post: String, last_activity: 
     let opened = opened_mut(&mut slot)?;
     opened.settings.mark_read(&post, last_activity);
     opened.save_settings()
+}
+
+/// Who you are in the open journal, and what you may do there.
+#[tauri::command]
+pub async fn you(state: State<'_, AppState>) -> Reply<You> {
+    let slot = state.slot();
+    let opened = opened(&slot)?;
+    let local = opened.local()?;
+    let me = local.me.as_ref().ok_or("you have no identity here")?;
+    Ok(read::you(&local.store, &me.identity))
+}
+
+/// Did you star this post?
+#[tauri::command]
+pub async fn starred(state: State<'_, AppState>, post: String) -> Reply<bool> {
+    let post = parse_id(&post)?;
+    let slot = state.slot();
+    let opened = opened(&slot)?;
+    let local = opened.local()?;
+    let me = local.me.as_ref().ok_or("you have no identity here")?;
+    Ok(read::starred(&local.store, &post, &me.identity))
 }
 
 fn opened(slot: &Option<Opened>) -> Reply<&Opened> {

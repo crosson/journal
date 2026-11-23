@@ -1,0 +1,21 @@
+// Shared by the drawing modules. main.js fills these in once at start.
+
+export const hooks = {
+  // Show what went wrong.
+  report: () => {},
+  // Load everything again and redraw.
+  refresh: async () => {},
+  // Redraw one topic in place.
+  drawTopic: () => {},
+};
+
+// Run a click's work; show what went wrong, if anything.
+export function act(work) {
+  Promise.resolve(work).catch((error) => hooks.report(error));
+}
+
+// Run a write, then show the result at once rather than waiting for the
+// change alert.
+export function write(work) {
+  act(Promise.resolve(work).then(() => hooks.refresh()));
+}

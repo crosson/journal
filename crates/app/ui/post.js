@@ -1,39 +1,62 @@
-// An open post: its words, then its comments, oldest first.
+// An open post: its words and actions, then its comments, oldest first,
+// then the comment box.
 
 import * as api from "./api.js";
+import { commentActions, postActions } from "./actions.js";
 import { button, el, setSafeHtml } from "./dom.js";
+import * as forms from "./forms.js";
+import { act, hooks } from "./hooks.js";
 import { canReveal, noteText } from "./notes.js";
-import { loadMoreComments, state } from "./state.js";
+import { canWrite, loadMoreComments, state } from "./state.js";
 import { ago } from "./time.js";
 
-export function postBody(post, redraw, act) {
+export function postBody(post) {
   const body = el("div", "post-body");
   const found = state.details.get(post.id);
   if (!found) return body;
   const { detail, comments, more } = found;
-  body.append(words(post.id, detail.html, detail.item.note, redraw, act));
+  const item = detail.item;
+  if (state.editing.has(item.id)) {
+    body.append(forms.edit(item.id, true, item.topic));
+  } else {
+    body.append(words(item.id, detail.html, item.note, item.topic));
+  }
+  body.append(postActions(item, detail.words));
   if (comments.length > 0) {
     const list = el("ol", "comments");
-    for (const comment of comments) list.append(commentItem(comment, redraw, act));
+    for (const comment of comments) list.append(commentItem(item, comment));
     body.append(list);
   }
   if (more) {
-    const next = () => act(loadMoreComments(post.id).then(redraw));
+    const next = () => act(loadMoreComments(post.id).then(() => hooks.drawTopic(item.topic)));
     body.append(button("more", "Show more comments", next));
   }
+  body.append(commentBox(item));
   return body;
 }
 
-function commentItem(comment, redraw, act) {
+function commentBox(item) {
+  if (!canWrite()) return el("span");
+  if (item.locked) return el("p", "note", "Locked: no new comments.");
+  return forms.comment(item);
+}
+
+function commentItem(post, comment) {
   const item = el("li", "comment");
-  item.append(el("div", "meta", `${comment.author_name} · ${ago(comment.time)}`));
-  for (const quoteId of comment.quotes) item.append(quote(quoteId, act));
-  item.append(words(comment.id, comment.html, comment.note, redraw, act));
+  const meta = el("div", "meta", `${comment.author_name} · ${ago(comment.time)}`);
+  meta.append(commentActions(post, comment));
+  item.append(meta);
+  for (const quoteId of comment.quotes) item.append(quote(quoteId));
+  if (state.editing.has(comment.id)) {
+    item.append(forms.edit(comment.id, false, post.topic));
+  } else {
+    item.append(words(comment.id, comment.html, comment.note, post.topic));
+  }
   return item;
 }
 
 // Shown words, or the note in their place with a way to see them anyway.
-function words(id, html, note, redraw, act) {
+function words(id, html, note, topicId) {
   const box = el("div", "words");
   if (html !== null) {
     setSafeHtml(box, html);
@@ -48,7 +71,7 @@ function words(id, html, note, redraw, act) {
   } else if (canReveal(note)) {
     const show = async () => {
       state.revealed.set(id, await api.reveal(id));
-      redraw();
+      hooks.drawTopic(topicId);
     };
     box.append(button("link", "Show anyway", () => act(show())));
   }
@@ -56,13 +79,14 @@ function words(id, html, note, redraw, act) {
 }
 
 // A quoted comment, fetched once and kept (SPEC §5).
-function quote(quoteId, act) {
+function quote(quoteId) {
   const box = el("blockquote", "quote");
   const fill = (comment) => {
     if (!comment) {
       box.append(el("p", "note", "[not found]"));
     } else if (comment.html === null) {
-      box.append(el("p", "note", comment.note.status === "deleted" ? "[deleted]" : noteText(comment.note)));
+      const gone = comment.note.status === "deleted";
+      box.append(el("p", "note", gone ? "[deleted]" : noteText(comment.note)));
     } else {
       box.append(el("div", "meta", `${comment.author_name} wrote`));
       const text = el("div", "words");

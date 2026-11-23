@@ -135,7 +135,9 @@ fn every_command_is_listed_allowed_and_handled() {
     for command in &commands {
         let permission = format!("allow-{}", command.replace('_', "-"));
         assert!(allowed.contains(&permission), "{permission} missing");
-        assert!(main.contains(&format!("commands::{command},")), "{command}");
+        let handled = main.contains(&format!("commands::{command},"))
+            || main.contains(&format!("writes::{command},"));
+        assert!(handled, "{command} is not handled");
     }
     // Nothing else: only our commands and the two event calls.
     let ours = commands.len() + 2;

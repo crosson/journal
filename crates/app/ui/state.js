@@ -3,6 +3,8 @@
 import * as api from "./api.js";
 
 export const state = {
+  // Who you are here: { id, name, member, role, can_write }
+  you: null,
   topics: [],
   // topic id -> { pinned, posts, more }
   lists: new Map(),
@@ -16,7 +18,41 @@ export const state = {
   revealed: new Map(),
   // comment id -> the comment, or null if it isn't one
   quotes: new Map(),
+  // post id -> did you star it
+  starred: new Map(),
+  // Unsent words, by form: "post:TOPIC", "comment:POST", "edit:ID".
+  // Kept here so a redraw never loses what you typed.
+  drafts: new Map(),
+  // topic ids with the new post form open
+  composing: new Set(),
+  // ids whose "…" menu is open
+  menus: new Set(),
+  // id -> what we are asking about it: "delete", "hide", "pin", or "lock"
+  asking: new Map(),
+  // ids being edited
+  editing: new Set(),
 };
+
+export function draft(key) {
+  if (!state.drafts.has(key)) {
+    state.drafts.set(key, { title: "", text: "", quotes: [] });
+  }
+  return state.drafts.get(key);
+}
+
+// What you may do here. Everything is off in an archived journal.
+export function canWrite() {
+  const you = state.you;
+  return Boolean(you && you.member && you.can_write);
+}
+
+export function isMod() {
+  return canWrite() && state.you.role !== null;
+}
+
+export function isMine(item) {
+  return Boolean(state.you) && item.author === state.you.id;
+}
 
 // A topic is open if you left it open. The admin topic (only mods post)
 // starts open; any other starts closed.
@@ -63,6 +99,7 @@ export async function loadDetail(postId) {
   const want = before ? before.comments.length : 0;
   const detail = await api.post(postId);
   const page = await api.comments(postId, 0);
+  state.starred.set(postId, await api.starred(postId));
   const comments = page.comments;
   let more = page.more;
   while (more && comments.length < want) {
@@ -84,6 +121,7 @@ export async function loadMoreComments(postId) {
 // since you can see what changed.
 export async function loadAll() {
   state.quotes.clear();
+  state.you = await api.you();
   await loadTopics();
   for (const topic of state.topics) {
     await loadList(topic.id);

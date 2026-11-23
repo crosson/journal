@@ -3,9 +3,13 @@
 
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
+import * as forms from "./forms.js";
+import { act, hooks } from "./hooks.js";
 import { noteText } from "./notes.js";
 import { postBody } from "./post.js";
 import {
+  canWrite,
+  isMod,
   loadDetail,
   loadMorePosts,
   markRead,
@@ -15,22 +19,41 @@ import {
 import { ago } from "./time.js";
 
 let page = null;
-let report = () => {};
 
-export function setUp(pageNode, onError) {
+export function setUp(pageNode) {
   page = pageNode;
-  report = onError;
+  hooks.drawTopic = drawTopic;
 }
 
 export function drawAll() {
-  page.replaceChildren(...state.topics.map(topicSection));
+  keepFocus(() => page.replaceChildren(...state.topics.map(topicSection)));
 }
 
 // Redraw one topic in place, so the rest of the page doesn't move.
 export function drawTopic(topicId) {
   const old = page.querySelector(`[data-topic="${CSS.escape(topicId)}"]`);
   const topic = state.topics.find((t) => t.id === topicId);
-  if (old && topic) old.replaceWith(topicSection(topic));
+  if (old && topic) keepFocus(() => old.replaceWith(topicSection(topic)));
+}
+
+// A redraw makes new boxes; put the cursor back where you were typing.
+function keepFocus(draw) {
+  const active = document.activeElement;
+  const field = active?.dataset?.field;
+  const start = active?.selectionStart;
+  const end = active?.selectionEnd;
+  draw();
+  if (!field) return;
+  const again = page.querySelector(`[data-field="${CSS.escape(field)}"]`);
+  if (!again) return;
+  again.focus();
+  if (typeof start === "number") again.setSelectionRange(start, end);
+}
+
+// May you start a post here? Mods-only topics need a mod (SPEC §6.2).
+function canPost(topic) {
+  if (!canWrite() || topic.archived) return false;
+  return topic.post_rights === "members" || isMod();
 }
 
 function topicSection(topic) {
@@ -49,6 +72,7 @@ function topicSection(topic) {
 function topicBody(topic) {
   const body = el("div", "topic-body");
   if (topic.description) body.append(el("p", "quiet about", topic.description));
+  if (canPost(topic)) body.append(forms.newPost(topic));
   const list = state.lists.get(topic.id);
   if (!list) return body;
   for (const post of [...list.pinned, ...list.posts]) {
@@ -74,7 +98,7 @@ function postSection(post) {
     : el("span", "title", post.title);
   head.append(dot(post.unread), title, postMeta(post));
   article.append(head);
-  if (open) article.append(postBody(post, () => drawTopic(post.topic), act));
+  if (open) article.append(postBody(post));
   return article;
 }
 
@@ -117,9 +141,4 @@ async function togglePost(post) {
   }
   drawTopic(post.topic);
   await api.setDrawer(post.id, open);
-}
-
-// Run a click's work; show what went wrong, if anything.
-function act(work) {
-  Promise.resolve(work).catch(report);
 }

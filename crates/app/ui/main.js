@@ -3,6 +3,7 @@
 
 import * as api from "./api.js";
 import { el } from "./dom.js";
+import { hooks } from "./hooks.js";
 import { CHOICES, toChoice, toSort } from "./sort.js";
 import { loadAll, loadList, state } from "./state.js";
 import { drawAll, setUp } from "./view.js";
@@ -14,14 +15,24 @@ const problem = document.getElementById("problem");
 
 // Wait this long after a change, so a burst of sync is one redraw.
 const SETTLE_MS = 300;
+// A problem line goes away after this long.
+const PROBLEM_MS = 8000;
+
+let problemTimer = null;
 
 function report(error) {
   problem.textContent = String(error);
   problem.hidden = false;
+  clearTimeout(problemTimer);
+  problemTimer = setTimeout(() => {
+    problem.hidden = true;
+  }, PROBLEM_MS);
 }
 
 async function start() {
-  setUp(page, report);
+  hooks.report = report;
+  hooks.refresh = redraw;
+  setUp(page);
   const all = await api.journals();
   if (all.length === 0) {
     page.append(el("p", "quiet", "No journals yet. Make one with the CLI."));

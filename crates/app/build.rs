@@ -14,6 +14,17 @@ const COMMANDS: &[&str] = &[
     "set_sort",
     "set_drawer",
     "mark_read",
+    "you",
+    "starred",
+    "new_post",
+    "add_comment",
+    "edit",
+    "delete",
+    "star",
+    "hide",
+    "unhide",
+    "pin",
+    "lock",
 ];
 
 fn main() {

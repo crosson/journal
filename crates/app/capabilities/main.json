@@ -16,6 +16,17 @@
     "allow-sort",
     "allow-set-sort",
     "allow-set-drawer",
-    "allow-mark-read"
+    "allow-mark-read",
+    "allow-you",
+    "allow-starred",
+    "allow-new-post",
+    "allow-add-comment",
+    "allow-edit",
+    "allow-delete",
+    "allow-star",
+    "allow-hide",
+    "allow-unhide",
+    "allow-pin",
+    "allow-lock"
   ]
 }

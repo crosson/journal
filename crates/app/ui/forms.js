@@ -1,0 +1,153 @@
+// Writing forms: a new post, a comment, and an edit. What you type is
+// kept in `state.drafts`, so a redraw never loses it.
+
+import * as api from "./api.js";
+import { button, el } from "./dom.js";
+import { hooks, write } from "./hooks.js";
+import { draft, state } from "./state.js";
+
+const MAX_TITLE = 100;
+const MAX_QUOTES = 10;
+
+function titleBox(key) {
+  const box = el("input", "title-box");
+  box.type = "text";
+  box.maxLength = MAX_TITLE;
+  box.placeholder = "Title";
+  box.dataset.field = `${key}:title`;
+  box.value = draft(key).title;
+  box.addEventListener("input", () => {
+    draft(key).title = box.value;
+  });
+  return box;
+}
+
+function textBox(key, placeholder) {
+  const box = el("textarea", "text-box");
+  box.rows = 4;
+  box.placeholder = placeholder;
+  box.dataset.field = `${key}:text`;
+  box.value = draft(key).text;
+  box.addEventListener("input", () => {
+    draft(key).text = box.value;
+  });
+  return box;
+}
+
+function buttons(sendLabel, send, cancel) {
+  const row = el("div", "form-buttons");
+  row.append(button("send", sendLabel, send));
+  if (cancel) row.append(button("link", "Cancel", cancel));
+  return row;
+}
+
+// The "New post" link, or its form when open.
+export function newPost(topic) {
+  if (!state.composing.has(topic.id)) {
+    const open = () => {
+      state.composing.add(topic.id);
+      hooks.drawTopic(topic.id);
+    };
+    return button("link new-post", "New post", open);
+  }
+  const key = `post:${topic.id}`;
+  const form = el("div", "composer");
+  const send = () => {
+    const { title, text } = draft(key);
+    if (!title.trim()) return hooks.report("Give your post a title.");
+    if (!text.trim()) return hooks.report("Write something first.");
+    write(
+      api.newPost(topic.id, title.trim(), text).then(() => {
+        state.drafts.delete(key);
+        state.composing.delete(topic.id);
+      }),
+    );
+  };
+  const cancel = () => {
+    state.composing.delete(topic.id);
+    hooks.drawTopic(topic.id);
+  };
+  form.append(titleBox(key), textBox(key, "Write your post…"));
+  form.append(buttons("Post", send, cancel));
+  return form;
+}
+
+// The comment box at the end of an open post.
+export function comment(post) {
+  const key = `comment:${post.id}`;
+  const form = el("div", "composer");
+  for (const quoteId of draft(key).quotes) form.append(quoteChip(post, key, quoteId));
+  const send = () => {
+    const { text, quotes } = draft(key);
+    if (!text.trim()) return hooks.report("Write something first.");
+    write(
+      api.addComment(post.id, text, quotes).then(() => {
+        state.drafts.delete(key);
+      }),
+    );
+  };
+  form.append(textBox(key, "Write a comment…"), buttons("Comment", send, null));
+  return form;
+}
+
+// Add a comment to the quotes of the comment you are writing.
+export function addQuote(post, commentId) {
+  const quotes = draft(`comment:${post.id}`).quotes;
+  if (quotes.includes(commentId)) return;
+  if (quotes.length >= MAX_QUOTES) {
+    hooks.report(`A comment can quote at most ${MAX_QUOTES} others.`);
+    return;
+  }
+  quotes.push(commentId);
+  hooks.drawTopic(post.topic);
+  const box = document.querySelector(`[data-field="comment:${CSS.escape(post.id)}:text"]`);
+  if (box) box.focus();
+}
+
+function quoteChip(post, key, quoteId) {
+  const chip = el("div", "quote-chip");
+  const found = state.details.get(post.id)?.comments.find((c) => c.id === quoteId);
+  const words = found && found.words ? found.words : "";
+  const name = found ? found.author_name : "a comment";
+  const short = words.length > 60 ? `${words.slice(0, 60)}…` : words;
+  chip.append(el("span", "quiet", `Quoting ${name}: ${short}`));
+  const drop = () => {
+    const quotes = draft(key).quotes;
+    quotes.splice(quotes.indexOf(quoteId), 1);
+    hooks.drawTopic(post.topic);
+  };
+  chip.append(button("link", "Remove", drop));
+  return chip;
+}
+
+// Start editing your post or comment, with its words filled in.
+export function startEdit(id, title, words, topicId) {
+  state.drafts.set(`edit:${id}`, { title: title ?? "", text: words ?? "", quotes: [] });
+  state.editing.add(id);
+  state.menus.delete(id);
+  hooks.drawTopic(topicId);
+}
+
+// The edit form, in place of the words. Posts also edit their title.
+export function edit(id, isPost, topicId) {
+  const key = `edit:${id}`;
+  const form = el("div", "composer");
+  if (isPost) form.append(titleBox(key));
+  form.append(textBox(key, "Write…"));
+  const stop = () => {
+    state.editing.delete(id);
+    state.drafts.delete(key);
+  };
+  const send = () => {
+    const { title, text } = draft(key);
+    if (isPost && !title.trim()) return hooks.report("Give your post a title.");
+    if (!text.trim()) return hooks.report("Write something first.");
+    write(api.edit(id, isPost ? title.trim() : null, text).then(stop));
+  };
+  const cancel = () => {
+    stop();
+    hooks.drawTopic(topicId);
+  };
+  form.append(buttons("Save", send, cancel));
+  return form;
+}
