@@ -2,7 +2,7 @@
 //! comments, in pages (SPEC §5). Hidden words come only when asked for.
 
 use journal_core::Id;
-use journal_core::display::{Sigil, proquint_name, sigil};
+use journal_core::display::{Sigil, full_fingerprint, proquint_name, short_fingerprint, sigil};
 use journal_core::journal::{ArchiveView, Status, Viewer};
 use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, TopicRow};
 use serde::{Deserialize, Serialize};
@@ -376,6 +376,61 @@ pub fn you(store: &JournalStore, me: &Id) -> You {
         role: found.and_then(|m| m.role).map(|role| role.name()),
         can_write: viewer.archived().is_none(),
     }
+}
+
+/// Someone, as their page shows them (SPEC §4.7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PersonInfo {
+    #[serde(serialize_with = "json::id")]
+    pub id: Id,
+    pub name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub sigil: Sigil,
+    /// Like "1ba9-c263-09fd-6586".
+    pub short_fingerprint: String,
+    /// All 64 hex digits, for when trust matters.
+    pub full_fingerprint: String,
+    pub member: bool,
+    pub role: Option<&'static str>,
+}
+
+pub fn person(store: &JournalStore, id: &Id) -> PersonInfo {
+    let found = store
+        .viewer()
+        .members()
+        .into_iter()
+        .find(|m| m.identity == *id);
+    PersonInfo {
+        id: *id,
+        name: name_of(id),
+        sigil: sigil(id),
+        short_fingerprint: short_fingerprint(id),
+        full_fingerprint: full_fingerprint(id),
+        member: found.is_some(),
+        role: found.and_then(|m| m.role).map(|role| role.name()),
+    }
+}
+
+/// One page of someone's posts in this journal, newest first. Pinned
+/// posts are in with the rest.
+pub fn posts_by(
+    store: &JournalStore,
+    author: &Id,
+    start: usize,
+    now: u64,
+) -> Result<PostList, DaemonError> {
+    let page = Page {
+        skip: start,
+        count: PAGE_SIZE + 1,
+    };
+    let mut rows = store.index().author_post_rows(author, now, page)?;
+    let more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
+    Ok(PostList {
+        pinned: Vec::new(),
+        posts: post_items(store, rows)?,
+        more,
+    })
 }
 
 /// Did you star this post?

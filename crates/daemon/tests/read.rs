@@ -312,3 +312,28 @@ fn read_results_go_out_as_plain_json() {
     assert_eq!(topics[0]["id"], hex(&forum.topic).as_str());
     assert_eq!(topics[0]["post_rights"], "members");
 }
+
+#[test]
+fn a_person_page_shows_who_they_are_and_their_posts() {
+    let forum = forum();
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_of(&forum.journal, dir.path());
+    let alice = read::person(&store, &ALICE.id());
+    let short = journal_core::display::short_fingerprint(&ALICE.id());
+    assert_eq!(alice.short_fingerprint, short);
+    assert_eq!(
+        alice.full_fingerprint.len(),
+        64 + 15,
+        "64 digits, 15 dashes"
+    );
+    assert_eq!((alice.member, alice.role), (true, Some("admin")));
+    let posts = read::posts_by(&store, &ALICE.id(), 0, NOW).unwrap();
+    let ids: BTreeSet<Id> = posts.posts.iter().map(|p| p.id).collect();
+    assert_eq!(
+        ids,
+        BTreeSet::from([forum.plain, forum.hidden]),
+        "not the deleted one"
+    );
+    let bob = read::posts_by(&store, &BOB.id(), 0, NOW).unwrap();
+    assert!(bob.posts.is_empty(), "Bob only commented");
+}

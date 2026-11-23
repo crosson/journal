@@ -147,6 +147,31 @@ impl Index {
         collect(rows)
     }
 
+    /// One person's posts, newest first, pinned or not. Deleted posts drop
+    /// out. Times are capped at `now`.
+    pub fn author_post_rows(
+        &self,
+        author: &Id,
+        now: u64,
+        page: Page,
+    ) -> Result<Vec<PostRow>, StoreError> {
+        let sql = format!(
+            "SELECT {POST_COLUMNS} FROM posts WHERE author = ?1 AND status != 'deleted' \
+             ORDER BY MIN(time, ?2) DESC, id LIMIT ?3 OFFSET ?4"
+        );
+        let mut query = self.conn.prepare(&sql)?;
+        let rows = query.query_map(
+            params![
+                id_bytes(author),
+                as_i64(now),
+                as_i64(page.count),
+                as_i64(page.skip)
+            ],
+            read_post,
+        )?;
+        collect(rows)
+    }
+
     /// One post's row, if the index has it.
     pub fn post_row(&self, post: &Id) -> Result<Option<PostRow>, StoreError> {
         let sql = format!("SELECT {POST_COLUMNS} FROM posts WHERE id = ?1");
