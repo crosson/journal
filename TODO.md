@@ -32,3 +32,9 @@ Ideas for a later release. Not part of the PLAN.md steps.
   First find where the time goes (opening the journal and building its
   index, or the window itself), then show a quiet "Opening Demo…" with the
   journal's sigil until the first draw.
+- Lookalike warnings (SPEC §5.4, PLAN step 8 "done when") are put off.
+  Petnames do most of the work. Ideas when we come back: bigger sigils
+  with more colors (7×7 and more colors is about 30 bits, up from 19, so
+  a fake is much harder to make; this changes SPEC §4.7 and every sigil),
+  or warnings only for nicknames once they exist (hand-made confusables
+  table, no new crate).
