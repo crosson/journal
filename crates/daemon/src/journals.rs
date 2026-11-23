@@ -7,12 +7,16 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use journal_core::cbor::Value;
 use journal_core::journal::{Admission, Identities, JournalFacts, Knobs, Visibility};
 use journal_core::registry::journal_words_key;
 use journal_core::{Id, Seed, SignedEnvelope};
 use journal_store::{IdentityStore, JournalStore};
+use journal_sync::net::Shared;
+use journal_sync::peers::KnownPeers;
+use journal_sync::session::{Local, Me};
 
 use crate::error::DaemonError;
 use crate::hex::{digest_hex, id_to_hex};
@@ -126,6 +130,22 @@ pub fn open(home: &Home, which: &str) -> Result<OpenJournal, DaemonError> {
         me,
         identities,
     })
+}
+
+/// Hand an open journal over to be shared by sync and the app. Your
+/// identity goes with it, so you can still write and log in.
+pub fn share(home: &Home, open: OpenJournal, peers: KnownPeers) -> Result<Shared, DaemonError> {
+    let local = Local {
+        store: open.store,
+        identity_store: IdentityStore::open(&home.identities_dir())?,
+        identities: open.identities,
+        me: Some(Me {
+            identity: open.me.id,
+            device: open.me.device,
+        }),
+        peers,
+    };
+    Ok(Arc::new(Mutex::new(local)))
 }
 
 /// Every journal in this home, sorted by name.

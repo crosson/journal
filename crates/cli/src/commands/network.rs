@@ -1,13 +1,10 @@
 //! Syncing over the network: `serve` and `sync`.
 
 use std::io::Write;
-use std::sync::{Arc, Mutex};
 
 use journal_daemon::{Network, Node, PeerAddr};
-use journal_store::IdentityStore;
 use journal_sync::live::LiveConfig;
 use journal_sync::net::{Ending, Shared};
-use journal_sync::session::{Local, Me};
 
 use crate::args::Command;
 use crate::error::CliError;
@@ -77,17 +74,7 @@ fn network(lan: bool, port: u16) -> Network {
 /// One journal, with the peers we know for it, ready for sessions.
 fn shared(home: &Home, open: OpenJournal) -> Result<Shared, CliError> {
     let peers = known_peers::load(home, &open.store.id())?;
-    let local = Local {
-        store: open.store,
-        identity_store: IdentityStore::open(&home.identities_dir())?,
-        identities: open.identities,
-        me: Some(Me {
-            identity: open.me.id,
-            device: open.me.device,
-        }),
-        peers,
-    };
-    Ok(Arc::new(Mutex::new(local)))
+    Ok(journals::share(home, open, peers)?)
 }
 
 /// The peers a journal knows, as the node dials them.
