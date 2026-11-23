@@ -252,10 +252,10 @@ RC Hobbyist Forum
 User-chosen, always labeled in the UI:
 - **Latest activity** (default; bumped by comments)
 - Newest post
-- Most stars — within a chosen window: this week / this month / all time
+- Most stars — posts made this week / this month / all time, ranked by all their stars
 - Most comments
 
-Pinned posts always appear above the sorted list.
+Pinned posts always appear above the sorted list. Sorting uses the display clamp on times (§11), so a future time gets no boost.
 
 ### 5.3 Archive and continue
 When a journal grows large (see `archive_warn_bytes`), an admin can **archive and continue** (details in §7.2): a successor journal carries the community plus a chosen window of recent history; the original is frozen and redirects. New members download only the successor.
