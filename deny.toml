@@ -7,6 +7,8 @@ ignore = [
     # No known bug, just no maintainer. iroh's network watcher needs it and
     # there is no version without it. Look again when iroh updates.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; only via iroh's netwatch" },
+    # Same: a build-time helper for the Linux GTK bindings Tauri uses.
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error unmaintained; only via gtk-rs" },
 ]
 
 [licenses]
@@ -25,10 +27,15 @@ allow = [
     # Mozilla's list of trusted root certificates (data, not code).
     "CDLA-Permissive-2.0",
 ]
-# MPL-2.0 only for these: ammonia needs them to clean HTML.
+# MPL-2.0 only for these: ammonia needs them to clean HTML, and Tauri
+# needs them too. target-lexicon is a build tool under Tauri.
 exceptions = [
     { crate = "cssparser", allow = ["MPL-2.0"] },
+    { crate = "cssparser-macros", allow = ["MPL-2.0"] },
     { crate = "dtoa-short", allow = ["MPL-2.0"] },
+    { crate = "selectors", allow = ["MPL-2.0"] },
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
 ]
 
 [bans]

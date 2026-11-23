@@ -1,0 +1,26 @@
+//! Tauri's build step. Only the commands listed here can be called from
+//! the page, and only if a capability file allows them.
+
+const COMMANDS: &[&str] = &[
+    "journals",
+    "open_journal",
+    "topics",
+    "posts",
+    "post",
+    "comments",
+    "comment",
+    "reveal",
+    "sort",
+    "set_sort",
+    "set_drawer",
+    "mark_read",
+];
+
+fn main() {
+    let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
+    let attributes = tauri_build::Attributes::new().app_manifest(manifest);
+    if let Err(error) = tauri_build::try_build(attributes) {
+        eprintln!("tauri build step failed: {error}");
+        std::process::exit(1);
+    }
+}

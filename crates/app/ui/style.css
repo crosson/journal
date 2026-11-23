@@ -1,0 +1,30 @@
+/* Dark by default. Clean lines, no boxes in boxes. */
+:root {
+  color-scheme: dark;
+  --ground: #16181b;
+  --text: #d9dce0;
+  --quiet: #8a9099;
+  --line: #2a2e33;
+  --accent: #7aa2c8;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: 15px/1.5 system-ui, sans-serif;
+}
+
+#bar {
+  position: sticky;
+  top: 0;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--ground);
+}
+
+#page { padding: 0 1.25rem; }
+
+.quiet { color: var(--quiet); }

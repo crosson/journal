@@ -1,0 +1,21 @@
+{
+  "identifier": "main",
+  "description": "The main window may call our own commands and hear change alerts. Nothing else.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-journals",
+    "allow-open-journal",
+    "allow-topics",
+    "allow-posts",
+    "allow-post",
+    "allow-comments",
+    "allow-comment",
+    "allow-reveal",
+    "allow-sort",
+    "allow-set-sort",
+    "allow-set-drawer",
+    "allow-mark-read"
+  ]
+}

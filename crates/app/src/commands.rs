@@ -1,0 +1,236 @@
+//! The calls the page can make. Each one is listed in build.rs and in
+//! capabilities/main.json; nothing else is reachable from the page.
+//! IDs come in and go out as hex. Errors go out as short plain text.
+
+use journal_core::Id;
+use journal_daemon::hex::{digest_hex, id_from_hex, id_to_hex};
+use journal_daemon::journals;
+use journal_daemon::read::{
+    self, CommentItem, CommentPage, PostDetail, PostItem, Revealed, Sort, TopicItem,
+};
+use journal_daemon::settings;
+use journal_daemon::sign::now_ms;
+use journal_sync::peers::KnownPeers;
+use serde::Serialize;
+use tauri::State;
+
+use crate::state::{AppState, Opened};
+
+type Reply<T> = Result<T, String>;
+
+#[derive(Serialize)]
+pub struct JournalEntry {
+    pub id: String,
+    pub name: String,
+}
+
+/// A topic, and whether you left its drawer open or closed.
+#[derive(Serialize)]
+pub struct TopicOut {
+    #[serde(flatten)]
+    pub topic: TopicItem,
+    pub open: Option<bool>,
+}
+
+/// A post as listed, with its unread dot and drawer choice.
+#[derive(Serialize)]
+pub struct PostOut {
+    #[serde(flatten)]
+    pub post: PostItem,
+    pub unread: bool,
+    pub open: Option<bool>,
+}
+
+#[derive(Serialize)]
+pub struct PostListOut {
+    pub pinned: Vec<PostOut>,
+    pub posts: Vec<PostOut>,
+    pub more: bool,
+}
+
+#[tauri::command]
+pub async fn journals(state: State<'_, AppState>) -> Reply<Vec<JournalEntry>> {
+    let found = journals::list(&state.home).map_err(text)?;
+    Ok(found
+        .into_iter()
+        .map(|j| JournalEntry {
+            id: id_to_hex(&j.id),
+            name: j.name,
+        })
+        .collect())
+}
+
+/// Open a journal, closing the one open before.
+#[tauri::command]
+pub async fn open_journal(state: State<'_, AppState>, id: String) -> Reply<JournalEntry> {
+    let id = parse_id(&id)?;
+    let mut slot = state.slot();
+    if let Some(old) = slot.take() {
+        state.alerts.stop_watching(&old.id);
+    }
+    let open = journals::open(&state.home, &digest_hex(&id)).map_err(text)?;
+    let name = journals::list(&state.home)
+        .map_err(text)?
+        .into_iter()
+        .find(|j| j.id == id)
+        .map(|j| j.name)
+        .unwrap_or_default();
+    let folder = journals::folder_for(&state.home, &id);
+    let settings = settings::load(&folder, now_ms()).map_err(text)?;
+    let local = journals::share(&state.home, open, KnownPeers::new()).map_err(text)?;
+    state.alerts.watch(id, local.clone());
+    *slot = Some(Opened {
+        id,
+        folder,
+        local,
+        settings,
+    });
+    Ok(JournalEntry {
+        id: id_to_hex(&id),
+        name,
+    })
+}
+
+#[tauri::command]
+pub async fn topics(state: State<'_, AppState>) -> Reply<Vec<TopicOut>> {
+    let slot = state.slot();
+    let opened = opened(&slot)?;
+    let found = read::topics(&opened.local()?.store).map_err(text)?;
+    Ok(found
+        .into_iter()
+        .map(|topic| TopicOut {
+            open: opened.settings.drawer(&topic.id),
+            topic,
+        })
+        .collect())
+}
+
+/// One page of a topic's posts, sorted your way. No topic: every topic.
+#[tauri::command]
+pub async fn posts(
+    state: State<'_, AppState>,
+    topic: Option<String>,
+    start: usize,
+) -> Reply<PostListOut> {
+    let topic = topic.as_deref().map(parse_id).transpose()?;
+    let slot = state.slot();
+    let opened = opened(&slot)?;
+    let sort = opened.settings.sort;
+    let list = read::posts(
+        &opened.local()?.store,
+        topic.as_ref(),
+        sort,
+        start,
+        now_ms(),
+    )
+    .map_err(text)?;
+    let with_marks = |items: Vec<PostItem>| -> Vec<PostOut> {
+        items
+            .into_iter()
+            .map(|post| PostOut {
+                unread: opened.settings.is_unread(&post.id, post.last_activity),
+                open: opened.settings.drawer(&post.id),
+                post,
+            })
+            .collect()
+    };
+    Ok(PostListOut {
+        pinned: with_marks(list.pinned),
+        posts: with_marks(list.posts),
+        more: list.more,
+    })
+}
+
+#[tauri::command]
+pub async fn post(state: State<'_, AppState>, id: String) -> Reply<PostDetail> {
+    let id = parse_id(&id)?;
+    let slot = state.slot();
+    let opened = opened(&slot)?;
+    let found = read::post(&opened.local()?.store, &id).map_err(text)?;
+    Ok(found)
+}
+
+#[tauri::command]
+pub async fn comments(
+    state: State<'_, AppState>,
+    post: String,
+    start: usize,
+) -> Reply<CommentPage> {
+    let post = parse_id(&post)?;
+    let slot = state.slot();
+    let opened = opened(&slot)?;
+    let page = read::comments(&opened.local()?.store, &post, start, now_ms()).map_err(text)?;
+    Ok(page)
+}
+
+/// One comment, as when showing a quote.
+#[tauri::command]
+pub async fn comment(state: State<'_, AppState>, id: String) -> Reply<Option<CommentItem>> {
+    let id = parse_id(&id)?;
+    let slot = state.slot();
+    let opened = opened(&slot)?;
+    let found = read::comment(&opened.local()?.store, &id).map_err(text)?;
+    Ok(found)
+}
+
+/// Hidden or held words, when you click to see them.
+#[tauri::command]
+pub async fn reveal(state: State<'_, AppState>, id: String) -> Reply<Option<Revealed>> {
+    let id = parse_id(&id)?;
+    let slot = state.slot();
+    let opened = opened(&slot)?;
+    let found = read::reveal(&opened.local()?.store, &id);
+    Ok(found)
+}
+
+#[tauri::command]
+pub async fn sort(state: State<'_, AppState>) -> Reply<Sort> {
+    let slot = state.slot();
+    Ok(opened(&slot)?.settings.sort)
+}
+
+#[tauri::command]
+pub async fn set_sort(state: State<'_, AppState>, sort: Sort) -> Reply<()> {
+    let mut slot = state.slot();
+    let opened = opened_mut(&mut slot)?;
+    opened.settings.sort = sort;
+    opened.save_settings()
+}
+
+/// Remember that you opened or closed a topic or post drawer.
+#[tauri::command]
+pub async fn set_drawer(state: State<'_, AppState>, id: String, open: bool) -> Reply<()> {
+    let id = parse_id(&id)?;
+    let mut slot = state.slot();
+    let opened = opened_mut(&mut slot)?;
+    opened.settings.set_drawer(&id, open);
+    opened.save_settings()
+}
+
+/// You opened a post: its dot goes away until something new comes.
+#[tauri::command]
+pub async fn mark_read(state: State<'_, AppState>, post: String, last_activity: u64) -> Reply<()> {
+    let post = parse_id(&post)?;
+    let mut slot = state.slot();
+    let opened = opened_mut(&mut slot)?;
+    opened.settings.mark_read(&post, last_activity);
+    opened.save_settings()
+}
+
+fn opened(slot: &Option<Opened>) -> Reply<&Opened> {
+    slot.as_ref()
+        .ok_or_else(|| "no journal is open".to_string())
+}
+
+fn opened_mut(slot: &mut Option<Opened>) -> Reply<&mut Opened> {
+    slot.as_mut()
+        .ok_or_else(|| "no journal is open".to_string())
+}
+
+pub fn parse_id(text: &str) -> Reply<Id> {
+    id_from_hex(text).ok_or_else(|| "that is not an ID".to_string())
+}
+
+fn text(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
