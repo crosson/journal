@@ -7,7 +7,7 @@ use journal_core::cbor::Value;
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
 use journal_core::{Body, Envelope, Id, SecretKey, SignedEnvelope, sign_envelope};
 
-use crate::error::CliError;
+use crate::error::DaemonError;
 
 /// Everything about a new entry except the parts this file fills in.
 pub struct Draft {
@@ -30,7 +30,7 @@ pub struct Signed {
     pub body: Option<Vec<u8>>,
 }
 
-pub fn sign_draft(draft: Draft, key: &SecretKey) -> Result<Signed, CliError> {
+pub fn sign_draft(draft: Draft, key: &SecretKey) -> Result<Signed, DaemonError> {
     let body = match draft.words {
         Some(content) => Some(
             Body {
@@ -38,7 +38,7 @@ pub fn sign_draft(draft: Draft, key: &SecretKey) -> Result<Signed, CliError> {
                 content,
             }
             .encode()
-            .map_err(CliError::Entry)?,
+            .map_err(DaemonError::Entry)?,
         ),
         None => None,
     };
@@ -60,7 +60,7 @@ pub fn sign_draft(draft: Draft, key: &SecretKey) -> Result<Signed, CliError> {
             .as_ref()
             .map_or(0, |b| u32::try_from(b.len()).unwrap_or(u32::MAX)),
     };
-    let entry = sign_envelope(envelope, key).map_err(CliError::Entry)?;
+    let entry = sign_envelope(envelope, key).map_err(DaemonError::Entry)?;
     Ok(Signed { entry, body })
 }
 
@@ -73,15 +73,15 @@ pub fn now_ms() -> u64 {
 }
 
 /// 32 random bytes, for a new secret key or invite secret.
-pub fn random_32() -> Result<[u8; 32], CliError> {
+pub fn random_32() -> Result<[u8; 32], DaemonError> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|_| CliError::NoRandomness)?;
+    getrandom::fill(&mut bytes).map_err(|_| DaemonError::NoRandomness)?;
     Ok(bytes)
 }
 
 /// Random bytes so a deleted body can't be guessed from its hash.
-fn random_nonce() -> Result<[u8; NONCE_LEN], CliError> {
+fn random_nonce() -> Result<[u8; NONCE_LEN], DaemonError> {
     let mut nonce = [0u8; NONCE_LEN];
-    getrandom::fill(&mut nonce).map_err(|_| CliError::NoRandomness)?;
+    getrandom::fill(&mut nonce).map_err(|_| DaemonError::NoRandomness)?;
     Ok(nonce)
 }

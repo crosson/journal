@@ -6,6 +6,7 @@ mod common;
 use common::{Two, alice_and_bob, id_in, journal, usb};
 use journal_cli::CliError;
 use journal_cli::read::utc_time;
+use journal_daemon::DaemonError;
 
 /// Bob joins and comments; Alice imports it. Returns Bob's comment.
 fn bob_comments(two: &Two) -> String {
@@ -119,7 +120,7 @@ fn the_journal_decides_who_may_moderate() {
     bob_to_alice(&two);
     let hide = journal(&two.bob, &["RC", "hide", &two.post, "--reason", "spam"]);
     assert!(
-        matches!(hide, Err(CliError::Refused(_))),
+        matches!(hide, Err(CliError::Daemon(DaemonError::Refused(_)))),
         "Bob is not a mod"
     );
 
@@ -128,7 +129,7 @@ fn the_journal_decides_who_may_moderate() {
     journal(&two.bob, &["RC", "pin", &two.post, "--reason", "rules"]).unwrap();
     let prune = journal(&two.bob, &["RC", "prune", &two.post, "--reason", "spam"]);
     assert!(
-        matches!(prune, Err(CliError::Refused(_))),
+        matches!(prune, Err(CliError::Daemon(DaemonError::Refused(_)))),
         "mods can't prune (§6.2)"
     );
 }
@@ -154,7 +155,10 @@ fn pins_and_locks_can_be_undone() {
     let listed = journal(&two.alice, &["RC", "list", "General"]).unwrap();
     assert!(listed.contains("[pinned, locked] Quad build"));
     let locked_out = journal(&two.alice, &["RC", "comment", &two.post, "--text", "late"]);
-    assert!(matches!(locked_out, Err(CliError::Refused(_))));
+    assert!(matches!(
+        locked_out,
+        Err(CliError::Daemon(DaemonError::Refused(_)))
+    ));
 
     journal(&two.alice, &["RC", "unpin", &two.post]).unwrap();
     journal(&two.alice, &["RC", "unlock", &two.post]).unwrap();

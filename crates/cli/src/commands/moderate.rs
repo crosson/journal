@@ -4,8 +4,9 @@ use std::io::Write;
 
 use crate::args::Command;
 use crate::error::CliError;
-use crate::home::Home;
-use crate::{archive, journals, moderation};
+use crate::{archive, moderation};
+use journal_daemon::Home;
+use journal_daemon::journals;
 
 pub fn run_moderation(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     match command {

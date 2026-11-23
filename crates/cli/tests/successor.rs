@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Two, alice_and_bob, id_in, journal, usb};
-use journal_cli::journals;
+use journal_daemon::journals;
 
 /// Bob comments on Alice's post; Alice imports it and approves it, since
 /// Bob is on probation. Returns the comment.

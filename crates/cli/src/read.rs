@@ -7,8 +7,8 @@ use journal_core::display::proquint_name;
 use journal_core::journal::{CommentView, JournalView, PostView, Status};
 
 use crate::error::CliError;
-use crate::hex::{digest_hex, short};
-use crate::journals::OpenJournal;
+use journal_daemon::hex::{digest_hex, short};
+use journal_daemon::journals::OpenJournal;
 
 /// Posts, pinned first, then latest activity. Deleted posts drop out of
 /// lists (SPEC §9.6). `topic` limits it to one topic.
@@ -184,7 +184,7 @@ pub fn clean(text: &str) -> String {
 /// A claimed time as "2026-11-19 14:05 UTC". A time in the future is shown
 /// as now, so it gets no boost (SPEC §11).
 pub fn utc_time(ms: u64) -> String {
-    let secs = ms.min(crate::sign::now_ms()) / 1000;
+    let secs = ms.min(journal_daemon::sign::now_ms()) / 1000;
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let (year, month, day) = date_from_days(days);
     let minutes = (secs % 86_400) / 60;

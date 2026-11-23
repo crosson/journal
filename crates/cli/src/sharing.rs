@@ -13,13 +13,13 @@ use journal_sync::peers::KnownPeers;
 
 use crate::error::CliError;
 use crate::export::{Export, read_export};
-use crate::hex::{digest_hex, from_hex, id_from_hex, id_to_hex, to_hex};
-use crate::home::Home;
-use crate::journals::{OpenJournal, folder_for, my_ids};
 use crate::known_peers;
-use crate::me;
-use crate::sign::random_32;
-use crate::write::write_entry;
+use journal_daemon::Home;
+use journal_daemon::hex::{digest_hex, from_hex, id_from_hex, id_to_hex, to_hex};
+use journal_daemon::journals::{OpenJournal, folder_for, my_ids};
+use journal_daemon::me;
+use journal_daemon::sign::random_32;
+use journal_daemon::write::write_entry;
 
 /// What taking in an export did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -200,7 +200,7 @@ pub fn import(home: &Home, dir: &Path) -> Result<(Id, Took), CliError> {
         return Err(CliError::JoinFirst);
     }
     take_identities(home, &export)?;
-    let mut open = crate::journals::open(home, &digest_hex(&export.journal))?;
+    let mut open = journal_daemon::journals::open(home, &digest_hex(&export.journal))?;
     let took = take_entries(&mut open.store, &export, &open.identities)?;
     Ok((export.journal, took))
 }

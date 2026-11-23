@@ -4,11 +4,12 @@
 use std::fs;
 use std::path::Path;
 
-use journal_cli::home::Home;
-use journal_cli::sign::now_ms;
-use journal_cli::{CliError, me, run};
+use journal_cli::{CliError, run};
 use journal_core::identity::{Action, build_identity, check_device};
 use journal_core::{Id, root_key};
+use journal_daemon::Home;
+use journal_daemon::me;
+use journal_daemon::sign::now_ms;
 use journal_store::IdentityStore;
 
 fn journal(home: &Path, words: &[&str]) -> Result<String, CliError> {
@@ -22,7 +23,7 @@ fn journal(home: &Path, words: &[&str]) -> Result<String, CliError> {
 fn set_up(dir: &tempfile::TempDir) -> (std::path::PathBuf, Home) {
     let path = dir.path().join("alice");
     journal(&path, &["init"]).unwrap();
-    let home = Home::find(Some(path.clone())).unwrap();
+    let home = Home::at(path.clone());
     (path, home)
 }
 
@@ -39,7 +40,7 @@ fn a_new_identity_shows_in_whoami() {
     let mine = me::list(&home).unwrap();
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].branch, 0);
-    let hex = journal_cli::hex::digest_hex(&mine[0].id);
+    let hex = journal_daemon::hex::digest_hex(&mine[0].id);
     assert!(journal(&path, &["whoami"]).unwrap().contains(&hex));
 }
 
@@ -56,7 +57,7 @@ fn the_log_checks_out_and_the_device_may_post_anywhere() {
     let state = build_identity(&mine.id, &log).unwrap();
     assert!(state.rejected.is_empty());
 
-    let seed = home.read_seed().unwrap();
+    let seed = journal_cli::seed_file::read_seed(&home).unwrap();
     assert_eq!(
         state.root,
         root_key(&seed, 0, 0).public_key(),
@@ -88,7 +89,7 @@ fn each_identity_uses_its_own_branch_and_keys() {
     assert_ne!(mine[0].device.public_key(), mine[1].device.public_key());
 
     let store = IdentityStore::open(&home.identities_dir()).unwrap();
-    let seed = home.read_seed().unwrap();
+    let seed = journal_cli::seed_file::read_seed(&home).unwrap();
     let second = build_identity(&mine[1].id, &store.entries(&mine[1].id).unwrap()).unwrap();
     assert_eq!(second.root, root_key(&seed, 1, 0).public_key());
 }
@@ -147,7 +148,7 @@ fn the_seed_can_rotate_each_identity() {
     journal(&path, &["identity", "new"]).unwrap();
     journal(&path, &["identity", "new"]).unwrap();
     let store = IdentityStore::open(&home.identities_dir()).unwrap();
-    let seed = home.read_seed().unwrap();
+    let seed = journal_cli::seed_file::read_seed(&home).unwrap();
     for mine in me::list(&home).unwrap() {
         let state = build_identity(&mine.id, &store.entries(&mine.id).unwrap()).unwrap();
         let next = root_key(&seed, mine.branch, 1).public_key();

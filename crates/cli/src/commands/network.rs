@@ -11,13 +11,13 @@ use journal_sync::session::{Local, Me};
 
 use crate::args::Command;
 use crate::error::CliError;
-use crate::hex::{digest_hex, to_hex};
-use crate::home::Home;
-use crate::journals::{self, OpenJournal};
 use crate::known_peers;
 use crate::net_join::join_online;
 use crate::node_key::node_key;
 use crate::peer::{Via, parse_peer, parse_via, peer_text};
+use journal_daemon::Home;
+use journal_daemon::hex::{digest_hex, to_hex};
+use journal_daemon::journals::{self, OpenJournal};
 
 pub fn run_network(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -52,7 +52,7 @@ async fn join(
     network: Network,
     out: &mut impl Write,
 ) -> Result<(), CliError> {
-    let seed = home.read_seed()?;
+    let seed = crate::seed_file::read_seed(home)?;
     let node = Node::start(node_key(home)?, network).await?;
     let joined = join_online(home, &seed, link, via, &node).await;
     node.close().await;

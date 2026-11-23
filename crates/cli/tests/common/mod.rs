@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use journal_cli::home::Home;
 use journal_cli::{CliError, run};
+use journal_daemon::Home;
 
 /// Run a command with this home; return what it printed.
 pub fn journal(home: &Path, words: &[&str]) -> Result<String, CliError> {
@@ -18,7 +18,7 @@ pub fn journal(home: &Path, words: &[&str]) -> Result<String, CliError> {
 pub fn person(dir: &tempfile::TempDir, name: &str) -> (PathBuf, Home) {
     let path = dir.path().join(name);
     journal(&path, &["init"]).unwrap();
-    let home = Home::find(Some(path.clone())).unwrap();
+    let home = Home::at(path.clone());
     (path, home)
 }
 

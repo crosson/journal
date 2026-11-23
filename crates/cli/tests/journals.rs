@@ -4,10 +4,11 @@
 mod common;
 
 use common::{journal, person};
-use journal_cli::hex::digest_hex;
-use journal_cli::journals;
+use journal_cli::CliError;
 use journal_cli::topics::list_topics;
-use journal_cli::{CliError, me};
+use journal_daemon::hex::digest_hex;
+use journal_daemon::journals;
+use journal_daemon::{DaemonError, me};
 
 /// Every entry we wrote was accepted, and nothing waits.
 fn all_accepted(open: &journals::OpenJournal) {
@@ -148,12 +149,12 @@ fn journals_are_found_by_name_or_id_start() {
 
     assert!(matches!(
         journals::open(&home, "Nope"),
-        Err(CliError::NoSuchJournal(_))
+        Err(DaemonError::NoSuchJournal(_))
     ));
     let too_short: String = start.chars().take(3).collect();
     assert!(matches!(
         journals::open(&home, &too_short),
-        Err(CliError::NoSuchJournal(_))
+        Err(DaemonError::NoSuchJournal(_))
     ));
 }
 
@@ -165,7 +166,7 @@ fn two_journals_with_one_name_need_an_id() {
     journal(&path, &["create", "Club", "--blank"]).unwrap();
     assert!(matches!(
         journals::open(&home, "Club"),
-        Err(CliError::TooManyMatches(_))
+        Err(DaemonError::TooManyMatches(_))
     ));
 }
 

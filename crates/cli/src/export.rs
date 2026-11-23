@@ -15,9 +15,9 @@ use journal_core::{Id, SignedEnvelope};
 use journal_store::{BodyStore, IdentityStore, JournalFile, StoreError};
 
 use crate::error::CliError;
-use crate::hex::id_to_hex;
-use crate::home::Home;
-use crate::journals::OpenJournal;
+use journal_daemon::Home;
+use journal_daemon::hex::id_to_hex;
+use journal_daemon::journals::OpenJournal;
 
 const JOURNAL_FILE: &str = "journal.jrnl";
 const IDENTITIES_DIR: &str = "identities";

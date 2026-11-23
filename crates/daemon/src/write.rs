@@ -8,7 +8,7 @@ use journal_core::limits::MAX_PARENTS;
 use journal_core::{Id, SignedEnvelope};
 use journal_store::Verdict;
 
-use crate::error::CliError;
+use crate::error::DaemonError;
 use crate::journals::OpenJournal;
 use crate::sign::{Draft, sign_draft};
 
@@ -17,7 +17,7 @@ pub fn write_entry(
     open: &mut OpenJournal,
     facts: &JournalFacts,
     words: Option<Value>,
-) -> Result<Id, CliError> {
+) -> Result<Id, DaemonError> {
     let my_device = open.me.device.public_key();
     let journal = open.store.id();
     let mine = last_entry_by(open.store.placed(), &my_device, &journal);
@@ -49,8 +49,8 @@ pub fn write_entry(
         .add_batch(&[signed.entry], &bodies, &open.identities)?;
     match batch.entries.first() {
         Some(Verdict::Accepted) => Ok(id),
-        Some(Verdict::Refused(error)) => Err(CliError::Refused(*error)),
-        _ => Err(CliError::NotAccepted),
+        Some(Verdict::Refused(error)) => Err(DaemonError::Refused(*error)),
+        _ => Err(DaemonError::NotAccepted),
     }
 }
 

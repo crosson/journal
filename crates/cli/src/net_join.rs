@@ -19,13 +19,13 @@ use journal_sync::session::{Local, Me};
 
 use crate::error::CliError;
 use crate::fork_join::join_fork_online;
-use crate::home::Home;
-use crate::journals::{folder_for, my_ids};
 use crate::known_peers;
-use crate::me::{self, MyIdentity};
 use crate::peer::Via;
 use crate::sharing::{Link, read_link};
-use crate::sign::{Draft, sign_draft};
+use journal_daemon::Home;
+use journal_daemon::journals::{folder_for, my_ids};
+use journal_daemon::me::{self, MyIdentity};
+use journal_daemon::sign::{Draft, sign_draft};
 
 /// How a network join went.
 pub struct Joined {

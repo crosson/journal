@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use journal_daemon::PeerAddr;
 
 use crate::error::CliError;
-use crate::hex::{from_hex, to_hex};
+use journal_daemon::hex::{from_hex, to_hex};
 
 pub fn parse_peer(text: &str) -> Result<PeerAddr, CliError> {
     let bad = || CliError::BadPeer(text.to_string());

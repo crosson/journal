@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 
 use crate::args::{Command, HELP};
 use crate::error::CliError;
-use crate::home::Home;
+use journal_daemon::Home;
 
 mod moderate;
 mod network;

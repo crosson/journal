@@ -6,8 +6,8 @@ use journal_core::journal::{JournalFacts, PostRights, ReasonCode};
 use journal_core::registry::{post_words_key, topic_words_key};
 
 use crate::error::CliError;
-use crate::journals::OpenJournal;
-use crate::write::write_entry;
+use journal_daemon::journals::OpenJournal;
+use journal_daemon::write::write_entry;
 
 const RULES_TITLE: &str = "Rules";
 const RULES_TEXT: &str = "1. Be kind.\n2. Stay on topic.\n3. No spam.\n\n\
@@ -45,7 +45,7 @@ pub fn create_topic(
     let facts = JournalFacts::TopicCreate {
         post_rights: rights,
     };
-    write_entry(open, &facts, Some(words))
+    Ok(write_entry(open, &facts, Some(words))?)
 }
 
 /// Topics from the index, by title.

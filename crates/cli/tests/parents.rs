@@ -6,11 +6,11 @@
 mod common;
 
 use common::journal::*;
-use journal_cli::sign::{Draft, sign_draft};
-use journal_cli::write::choose_parents;
 use journal_core::Id;
 use journal_core::cbor::Value;
 use journal_core::journal::PostRights;
+use journal_daemon::sign::{Draft, sign_draft};
+use journal_daemon::write::choose_parents;
 
 /// A topic, then 20 posts that each saw only the topic: 20 heads.
 fn many_heads() -> (Journal, Id, Vec<Id>) {

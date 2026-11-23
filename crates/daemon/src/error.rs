@@ -1,0 +1,61 @@
+use std::fmt;
+use std::io;
+
+use journal_core::{EntryError, JournalError};
+use journal_store::StoreError;
+
+/// Why a daemon call failed. Each one prints as a short, plain message.
+#[derive(Debug)]
+pub enum DaemonError {
+    NoRandomness,
+    /// A file under `me/<branch>/` is damaged.
+    BadMeFile(u32),
+    Entry(EntryError),
+    /// The journal refused our own new entry.
+    Refused(JournalError),
+    /// Our own new entry was not accepted right away.
+    NotAccepted,
+    NoSuchJournal(String),
+    /// More than one journal matches what was typed.
+    TooManyMatches(String),
+    /// A journal here with no identity of yours in it.
+    NotYours(String),
+    Io(io::ErrorKind),
+    Store(StoreError),
+}
+
+impl fmt::Display for DaemonError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DaemonError::NoRandomness => f.write_str("the system could not give us random bytes"),
+            DaemonError::BadMeFile(branch) => {
+                write!(f, "the files for identity {branch} are damaged")
+            }
+            DaemonError::Entry(error) => write!(f, "could not make the entry: {error}"),
+            DaemonError::Refused(error) => write!(f, "the journal refused this: {error}"),
+            DaemonError::NotAccepted => f.write_str("the journal did not accept this"),
+            DaemonError::NoSuchJournal(which) => write!(f, "no journal called '{which}'"),
+            DaemonError::TooManyMatches(which) => write!(
+                f,
+                "more than one journal matches '{which}'; type more of its ID"
+            ),
+            DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
+            DaemonError::Io(kind) => write!(f, "file error: {kind}"),
+            DaemonError::Store(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for DaemonError {}
+
+impl From<io::Error> for DaemonError {
+    fn from(error: io::Error) -> Self {
+        DaemonError::Io(error.kind())
+    }
+}
+
+impl From<StoreError> for DaemonError {
+    fn from(error: StoreError) -> Self {
+        DaemonError::Store(error)
+    }
+}

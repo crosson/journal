@@ -9,11 +9,13 @@ use journal_core::{Id, JournalError, SignedEnvelope};
 use journal_store::JournalStore;
 
 use crate::error::CliError;
-use crate::home::Home;
-use crate::journals::{self, OpenJournal, folder_for, my_ids, save_cli_files, sign_genesis};
-use crate::me::MyIdentity;
-use crate::sign::{Draft, now_ms, sign_draft};
-use crate::write::choose_parents;
+use journal_daemon::Home;
+use journal_daemon::journals::{
+    self, OpenJournal, folder_for, my_ids, save_local_files, sign_genesis,
+};
+use journal_daemon::me::MyIdentity;
+use journal_daemon::sign::{Draft, now_ms, sign_draft};
+use journal_daemon::write::choose_parents;
 
 const MONTH_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
@@ -33,7 +35,7 @@ pub fn successor(
     let state = old.state();
     let now = state.current();
     if !now.is_admin(&me.id) {
-        return Err(CliError::Refused(JournalError::NotAdmin));
+        return Err(journal_daemon::DaemonError::Refused(JournalError::NotAdmin).into());
     }
     let view = old.view();
     let since = now_ms().saturating_sub(u64::from(months) * MONTH_MS);
@@ -64,7 +66,7 @@ pub fn successor(
     )?;
     let (carried, bodies) = carried_from(&old, &parts)?;
     store.add_batch(&carried, &bodies, &identities)?;
-    save_cli_files(&folder, &me, name)?;
+    save_local_files(&folder, &me, name)?;
     Ok(OpenJournal {
         store,
         me,

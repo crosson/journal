@@ -1,8 +1,8 @@
 //! Your journals: making them, finding them by name or ID, opening them.
 //!
-//! Each journal folder (SPEC §13.7) also holds two small CLI files: `me`,
-//! the branch of the identity you use there, and `name`, so listing never
-//! has to open (and lock) the journal itself.
+//! Each journal folder (SPEC §13.7) also holds two small local files:
+//! `me`, the branch of the identity you use there, and `name`, so listing
+//! never has to open (and lock) the journal itself.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -14,7 +14,7 @@ use journal_core::registry::journal_words_key;
 use journal_core::{Id, Seed, SignedEnvelope};
 use journal_store::{IdentityStore, JournalStore};
 
-use crate::error::CliError;
+use crate::error::DaemonError;
 use crate::hex::{digest_hex, id_to_hex};
 use crate::home::Home;
 use crate::me::{self, MyIdentity};
@@ -40,7 +40,7 @@ pub fn create(
     seed: &Seed,
     name: &str,
     private: bool,
-) -> Result<OpenJournal, CliError> {
+) -> Result<OpenJournal, DaemonError> {
     let me = me::new_identity(home, seed)?;
     let mut knobs = Knobs::defaults();
     if private {
@@ -57,7 +57,7 @@ pub fn create(
     let folder = folder_for(home, &genesis.id);
     let owners = my_ids(home)?;
     let store = JournalStore::create(&folder, &genesis, &body, &identities, &owners)?;
-    save_cli_files(&folder, &me, name)?;
+    save_local_files(&folder, &me, name)?;
     Ok(OpenJournal {
         store,
         me,
@@ -66,11 +66,11 @@ pub fn create(
 }
 
 /// Sign a genesis as you, named `name`. Returns it and its body.
-pub(crate) fn sign_genesis(
+pub fn sign_genesis(
     me: &MyIdentity,
     facts: &JournalFacts,
     name: &str,
-) -> Result<(SignedEnvelope, Vec<u8>), CliError> {
+) -> Result<(SignedEnvelope, Vec<u8>), DaemonError> {
     let words = Value::Map(vec![
         (
             Value::Uint(journal_words_key::NAME),
@@ -93,31 +93,31 @@ pub(crate) fn sign_genesis(
         not_before: 0,
     };
     let signed = sign_draft(draft, &me.device)?;
-    let body = signed.body.ok_or(CliError::NotAccepted)?;
+    let body = signed.body.ok_or(DaemonError::NotAccepted)?;
     Ok((signed.entry, body))
 }
 
-/// The CLI's two small files in a journal folder: which identity is yours
+/// The two small local files in a journal folder: which identity is yours
 /// there, and the journal's name.
-pub(crate) fn save_cli_files(folder: &Path, me: &MyIdentity, name: &str) -> Result<(), CliError> {
+pub fn save_local_files(folder: &Path, me: &MyIdentity, name: &str) -> Result<(), DaemonError> {
     fs::write(folder.join("me"), me.branch.to_string())?;
     fs::write(folder.join("name"), name)?;
     Ok(())
 }
 
 /// Open a journal by its name or the start of its ID.
-pub fn open(home: &Home, which: &str) -> Result<OpenJournal, CliError> {
+pub fn open(home: &Home, which: &str) -> Result<OpenJournal, DaemonError> {
     let id = find(home, which)?;
     let folder = folder_for(home, &id);
     let branch_text = fs::read_to_string(folder.join("me"))?;
     let branch: u32 = branch_text
         .trim()
         .parse()
-        .map_err(|_| CliError::NotYours(which.to_string()))?;
+        .map_err(|_| DaemonError::NotYours(which.to_string()))?;
     let me = me::list(home)?
         .into_iter()
         .find(|m| m.branch == branch)
-        .ok_or(CliError::NotYours(which.to_string()))?;
+        .ok_or(DaemonError::NotYours(which.to_string()))?;
     let identities = IdentityStore::open(&home.identities_dir())?.load_all()?;
     let owners = my_ids(home)?;
     let store = JournalStore::open(&folder, &id, &identities, &owners)?;
@@ -129,7 +129,7 @@ pub fn open(home: &Home, which: &str) -> Result<OpenJournal, CliError> {
 }
 
 /// Every journal in this home, sorted by name.
-pub fn list(home: &Home) -> Result<Vec<JournalInfo>, CliError> {
+pub fn list(home: &Home) -> Result<Vec<JournalInfo>, DaemonError> {
     let mut found = Vec::new();
     for id in journal_ids(home)? {
         found.push(JournalInfo {
@@ -142,7 +142,7 @@ pub fn list(home: &Home) -> Result<Vec<JournalInfo>, CliError> {
 }
 
 /// A journal by exact name, or by an ID prefix of at least 4 hex digits.
-fn find(home: &Home, which: &str) -> Result<Id, CliError> {
+fn find(home: &Home, which: &str) -> Result<Id, DaemonError> {
     let all = list(home)?;
     let by_name: Vec<Id> = all
         .iter()
@@ -157,19 +157,19 @@ fn find(home: &Home, which: &str) -> Result<Id, CliError> {
     let matches = if by_name.is_empty() { by_id } else { by_name };
     match matches.as_slice() {
         [one] => Ok(*one),
-        [] => Err(CliError::NoSuchJournal(which.to_string())),
-        _ => Err(CliError::TooManyMatches(which.to_string())),
+        [] => Err(DaemonError::NoSuchJournal(which.to_string())),
+        _ => Err(DaemonError::TooManyMatches(which.to_string())),
     }
 }
 
 /// The name saved when the journal was made or joined. Renames come with
-/// `journal.knobs` support in the CLI.
-fn name_of(home: &Home, id: &Id) -> Result<String, CliError> {
+/// `journal.knobs` support.
+fn name_of(home: &Home, id: &Id) -> Result<String, DaemonError> {
     let path = folder_for(home, id).join("name");
     Ok(fs::read_to_string(path).unwrap_or_default())
 }
 
-fn journal_ids(home: &Home) -> Result<Vec<Id>, CliError> {
+fn journal_ids(home: &Home) -> Result<Vec<Id>, DaemonError> {
     let mut found = Vec::new();
     for item in fs::read_dir(home.journals_dir())? {
         let name = item?.file_name();
@@ -180,11 +180,11 @@ fn journal_ids(home: &Home) -> Result<Vec<Id>, CliError> {
     Ok(found)
 }
 
-pub(crate) fn folder_for(home: &Home, id: &Id) -> PathBuf {
+pub fn folder_for(home: &Home, id: &Id) -> PathBuf {
     home.journals_dir().join(id_to_hex(id))
 }
 
 /// All your identities: the store keeps your own pruned words (SPEC §9.5).
-pub(crate) fn my_ids(home: &Home) -> Result<BTreeSet<Id>, CliError> {
+pub fn my_ids(home: &Home) -> Result<BTreeSet<Id>, DaemonError> {
     Ok(me::list(home)?.iter().map(|m| m.id).collect())
 }

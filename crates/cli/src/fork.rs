@@ -5,9 +5,11 @@ use journal_core::journal::{Admission, JournalFacts, Parent, ParentKind, Visibil
 use journal_store::JournalStore;
 
 use crate::error::CliError;
-use crate::home::Home;
-use crate::journals::{self, OpenJournal, folder_for, my_ids, save_cli_files, sign_genesis};
-use crate::write::choose_parents;
+use journal_daemon::Home;
+use journal_daemon::journals::{
+    self, OpenJournal, folder_for, my_ids, save_local_files, sign_genesis,
+};
+use journal_daemon::write::choose_parents;
 
 /// Fork `which` at its latest entries, named `name`. You keep the identity
 /// you use there, so your old posts are still yours to edit or delete.
@@ -38,7 +40,7 @@ pub fn fork(home: &Home, which: &str, name: &str, private: bool) -> Result<OpenJ
     let folder = folder_for(home, &genesis.id);
     let owners = my_ids(home)?;
     let store = JournalStore::create_fork(&folder, &genesis, &body, &parent, &identities, &owners)?;
-    save_cli_files(&folder, &me, name)?;
+    save_local_files(&folder, &me, name)?;
     Ok(OpenJournal {
         store,
         me,

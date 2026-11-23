@@ -11,10 +11,10 @@ use journal_core::registry::mod_words_key;
 
 use crate::content::find_entry;
 use crate::error::CliError;
-use crate::hex::{digest_hex, short};
-use crate::journals::OpenJournal;
 use crate::read::utc_time;
-use crate::write::write_entry;
+use journal_daemon::hex::{digest_hex, short};
+use journal_daemon::journals::OpenJournal;
+use journal_daemon::write::write_entry;
 
 /// Let a held post or comment show, or graduate a member at once (§6.4).
 pub fn approve(open: &mut OpenJournal, which: &str) -> Result<Id, CliError> {
@@ -23,7 +23,11 @@ pub fn approve(open: &mut OpenJournal, which: &str) -> Result<Id, CliError> {
         Err(CliError::NotFound(_)) => find_member(open, which)?,
         Err(error) => return Err(error),
     };
-    write_entry(open, &JournalFacts::ModApprove { target }, None)
+    Ok(write_entry(
+        open,
+        &JournalFacts::ModApprove { target },
+        None,
+    )?)
 }
 
 pub fn hide(
@@ -39,7 +43,7 @@ pub fn hide(
         hidden: true,
         reason,
     };
-    write_entry(open, &facts, note_words(note))
+    Ok(write_entry(open, &facts, note_words(note))?)
 }
 
 pub fn unhide(open: &mut OpenJournal, which: &str) -> Result<Id, CliError> {
@@ -49,7 +53,7 @@ pub fn unhide(open: &mut OpenJournal, which: &str) -> Result<Id, CliError> {
         hidden: false,
         reason: None,
     };
-    write_entry(open, &facts, None)
+    Ok(write_entry(open, &facts, None)?)
 }
 
 pub fn prune(
@@ -60,11 +64,11 @@ pub fn prune(
 ) -> Result<Id, CliError> {
     let target = find_entry(open, which)?;
     let reason = needed_reason(reason)?;
-    write_entry(
+    Ok(write_entry(
         open,
         &JournalFacts::ModPrune { target, reason },
         note_words(note),
-    )
+    )?)
 }
 
 /// Pin at `position` (1 is first), or unpin with None.
@@ -84,7 +88,7 @@ pub fn pin(
         position,
         reason,
     };
-    write_entry(open, &facts, None)
+    Ok(write_entry(open, &facts, None)?)
 }
 
 pub fn lock(
@@ -104,7 +108,7 @@ pub fn lock(
         locked,
         reason,
     };
-    write_entry(open, &facts, None)
+    Ok(write_entry(open, &facts, None)?)
 }
 
 /// One admin makes a member a mod. Admin changes need a quorum (§6.9),
@@ -116,7 +120,7 @@ pub fn grant_mod(open: &mut OpenJournal, who: &str) -> Result<Id, CliError> {
         role: Role::Mod,
         quorum: None,
     };
-    write_entry(open, &facts, None)
+    Ok(write_entry(open, &facts, None)?)
 }
 
 pub fn members(open: &OpenJournal, out: &mut impl Write) -> Result<(), CliError> {

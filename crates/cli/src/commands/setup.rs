@@ -8,9 +8,10 @@ use journal_core::seed::SEED_LEN;
 
 use crate::args::Command;
 use crate::error::CliError;
-use crate::hex::{digest_hex, short};
-use crate::home::Home;
-use crate::{fork, journals, me, successor, topics};
+use crate::{fork, successor, topics};
+use journal_daemon::Home;
+use journal_daemon::hex::{digest_hex, short};
+use journal_daemon::{journals, me};
 
 pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     match command {
@@ -73,7 +74,7 @@ pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<
 
 fn init(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
     let seed = new_seed()?;
-    home.set_up(&seed)?;
+    crate::seed_file::set_up(home, &seed)?;
     writeln!(out, "Set up {}", home.dir().display())?;
     writeln!(out)?;
     writeln!(
@@ -85,13 +86,13 @@ fn init(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
     writeln!(
         out,
         "Testing tool: the words are also saved, unencrypted, in {}",
-        home.seed_file().display()
+        crate::seed_file::seed_file(home).display()
     )?;
     Ok(())
 }
 
 fn whoami(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
-    home.read_seed()?;
+    crate::seed_file::read_seed(home)?;
     writeln!(out, "Home: {}", home.dir().display())?;
     let mine = me::list(home)?;
     if mine.is_empty() {
@@ -109,7 +110,7 @@ fn whoami(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
 }
 
 fn new_identity(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
-    let seed = home.read_seed()?;
+    let seed = crate::seed_file::read_seed(home)?;
     let identity = me::new_identity(home, &seed)?;
     writeln!(
         out,
@@ -127,7 +128,7 @@ fn create_journal(
     private: bool,
     out: &mut impl Write,
 ) -> Result<(), CliError> {
-    let seed = home.read_seed()?;
+    let seed = crate::seed_file::read_seed(home)?;
     let mut open = journals::create(home, &seed, name, private)?;
     if !blank {
         topics::classic_template(&mut open)?;
@@ -144,7 +145,7 @@ fn start_successor(
     months: u16,
     out: &mut impl Write,
 ) -> Result<(), CliError> {
-    home.read_seed()?;
+    crate::seed_file::read_seed(home)?;
     let open = successor::successor(home, journal, name, months)?;
     let id = digest_hex(&open.store.id());
     let carried = open.store.state().inherited.len();
@@ -167,7 +168,7 @@ fn fork_journal(
     private: bool,
     out: &mut impl Write,
 ) -> Result<(), CliError> {
-    home.read_seed()?;
+    crate::seed_file::read_seed(home)?;
     let open = fork::fork(home, journal, name, private)?;
     writeln!(
         out,
@@ -187,7 +188,7 @@ fn fork_journal(
 }
 
 fn list_journals(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
-    home.read_seed()?;
+    crate::seed_file::read_seed(home)?;
     let all = journals::list(home)?;
     if all.is_empty() {
         writeln!(out, "No journals yet.")?;
@@ -200,6 +201,6 @@ fn list_journals(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
 
 fn new_seed() -> Result<Seed, CliError> {
     let mut bytes = [0u8; SEED_LEN];
-    getrandom::fill(&mut bytes).map_err(|_| CliError::NoRandomness)?;
+    getrandom::fill(&mut bytes).map_err(|_| journal_daemon::DaemonError::NoRandomness)?;
     Ok(Seed::from_bytes(bytes))
 }

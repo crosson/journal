@@ -9,9 +9,9 @@ use std::path::Path;
 
 use common::{alice_and_bob, id_in, journal, link_in, person, usb};
 use journal_cli::CliError;
-use journal_cli::home::Home;
-use journal_cli::journals;
 use journal_core::Id;
+use journal_daemon::Home;
+use journal_daemon::journals;
 use journal_store::{BodyStore, IdentityStore};
 
 fn accepted(home: &Home) -> BTreeSet<Id> {
@@ -93,7 +93,7 @@ fn links_are_checked() {
     }
     let journal_only = format!(
         "jrnl:{}",
-        journal_cli::hex::id_to_hex(&journals::open(&two.alice_home, "RC").unwrap().store.id())
+        journal_daemon::hex::id_to_hex(&journals::open(&two.alice_home, "RC").unwrap().store.id())
     );
     assert!(matches!(
         journal(&carol, &["join", &journal_only, usb(&two)]),
@@ -221,7 +221,7 @@ fn only_the_identity_logs_the_journal_needs_are_taken() {
     // Plant a stranger's identity log in the export.
     let (eve, eve_home) = person(&dir, "eve");
     journal(&eve, &["identity", "new"]).unwrap();
-    let eve_id = journal_cli::me::list(&eve_home).unwrap()[0].id;
+    let eve_id = journal_daemon::me::list(&eve_home).unwrap()[0].id;
     let planted = IdentityStore::open(&two.usb.join("identities")).unwrap();
     let eve_store = IdentityStore::open(&eve_home.identities_dir()).unwrap();
     for entry in eve_store.entries(&eve_id).unwrap() {
@@ -260,7 +260,7 @@ fn entries_hidden_in_someone_elses_identity_file_are_ignored() {
     journal(&two.bob, &["RC", "export", usb(&two)]).unwrap();
     let (eve, eve_home) = person(&dir, "eve");
     journal(&eve, &["identity", "new"]).unwrap();
-    let eve_id = journal_cli::me::list(&eve_home).unwrap()[0].id;
+    let eve_id = journal_daemon::me::list(&eve_home).unwrap()[0].id;
     let eve_log = IdentityStore::open(&eve_home.identities_dir())
         .unwrap()
         .entries(&eve_id)
@@ -270,7 +270,7 @@ fn entries_hidden_in_someone_elses_identity_file_are_ignored() {
     let bob_file = two
         .usb
         .join("identities")
-        .join(format!("{}.jrnl", journal_cli::hex::id_to_hex(&bob_id)));
+        .join(format!("{}.jrnl", journal_daemon::hex::id_to_hex(&bob_id)));
     let mut file = journal_store::JournalFile::open(&bob_file).unwrap().file;
     for entry in &eve_log {
         file.append(entry).unwrap();
@@ -284,9 +284,9 @@ fn entries_hidden_in_someone_elses_identity_file_are_ignored() {
 
 #[test]
 fn bad_body_proofs_are_not_passed_on_in_exports() {
-    use journal_cli::sign::{Draft, sign_draft};
     use journal_core::cbor::Value;
     use journal_core::journal::JournalFacts;
+    use journal_daemon::sign::{Draft, sign_draft};
 
     let dir = tempfile::tempdir().unwrap();
     let two = alice_and_bob(&dir);

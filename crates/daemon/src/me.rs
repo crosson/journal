@@ -14,7 +14,7 @@ use journal_core::identity::{Action, DeviceCert, DeviceKind, IdentityFacts, Jour
 use journal_core::{Id, SecretKey, Seed, next_root_hash, root_key};
 use journal_store::IdentityStore;
 
-use crate::error::CliError;
+use crate::error::DaemonError;
 use crate::hex::{from_hex, id_from_hex, id_to_hex, to_hex};
 use crate::home::{Home, create_private_file};
 use crate::sign::{Draft, now_ms, random_32, sign_draft};
@@ -41,7 +41,7 @@ pub struct MyIdentity {
 
 /// Your identities, oldest branch first. A branch left half made by a
 /// crash is skipped here, but never reused.
-pub fn list(home: &Home) -> Result<Vec<MyIdentity>, CliError> {
+pub fn list(home: &Home) -> Result<Vec<MyIdentity>, DaemonError> {
     let mut found = Vec::new();
     for branch in branches(home)? {
         if branch_dir(home, branch).join("identity").exists() {
@@ -53,7 +53,7 @@ pub fn list(home: &Home) -> Result<Vec<MyIdentity>, CliError> {
 
 /// Make a fresh identity on the next unused seed branch: an inception and
 /// a cert for a new random device key. Its log goes in the shared folder.
-pub fn new_identity(home: &Home, seed: &Seed) -> Result<MyIdentity, CliError> {
+pub fn new_identity(home: &Home, seed: &Seed) -> Result<MyIdentity, DaemonError> {
     let branch = branches(home)?.last().map_or(0, |b| b + 1);
     let folder = branch_dir(home, branch);
     // `create_dir` (not `_all`) fails if the branch is taken: never reuse one.
@@ -108,14 +108,14 @@ fn identity_draft(
     }
 }
 
-fn load(home: &Home, branch: u32) -> Result<MyIdentity, CliError> {
+fn load(home: &Home, branch: u32) -> Result<MyIdentity, DaemonError> {
     let folder = branch_dir(home, branch);
     let id_text = fs::read_to_string(folder.join("identity"))?;
-    let id = id_from_hex(&id_text).ok_or(CliError::BadMeFile(branch))?;
+    let id = id_from_hex(&id_text).ok_or(DaemonError::BadMeFile(branch))?;
     let device_text = fs::read_to_string(folder.join("device"))?;
     let device_bytes: [u8; 32] = from_hex(&device_text)
         .and_then(|bytes| bytes.try_into().ok())
-        .ok_or(CliError::BadMeFile(branch))?;
+        .ok_or(DaemonError::BadMeFile(branch))?;
     Ok(MyIdentity {
         branch,
         id,
@@ -124,7 +124,7 @@ fn load(home: &Home, branch: u32) -> Result<MyIdentity, CliError> {
 }
 
 /// The branch numbers in use, sorted. Other names in `me/` are ignored.
-fn branches(home: &Home) -> Result<Vec<u32>, CliError> {
+fn branches(home: &Home) -> Result<Vec<u32>, DaemonError> {
     let mut found = Vec::new();
     for item in fs::read_dir(home.me_dir())? {
         if let Some(branch) = item?.file_name().to_str().and_then(|n| n.parse().ok()) {
@@ -139,7 +139,7 @@ fn branch_dir(home: &Home, branch: u32) -> PathBuf {
     home.me_dir().join(branch.to_string())
 }
 
-fn write_private(path: PathBuf, text: &str) -> Result<(), CliError> {
+fn write_private(path: PathBuf, text: &str) -> Result<(), DaemonError> {
     let mut file = create_private_file(&path)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()?;

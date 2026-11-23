@@ -8,21 +8,29 @@ use journal_core::journal::JournalFacts;
 use journal_core::registry::{comment_words_key, edit_words_key, post_words_key};
 
 use crate::error::CliError;
-use crate::hex::digest_hex;
-use crate::journals::OpenJournal;
 use crate::topics::list_topics;
-use crate::write::write_entry;
+use journal_daemon::hex::digest_hex;
+use journal_daemon::journals::OpenJournal;
+use journal_daemon::write::write_entry;
 
 pub fn post(open: &mut OpenJournal, topic: &str, title: &str, text: &str) -> Result<Id, CliError> {
     let topic = find_topic(open, topic)?;
     let words = words(&[(post_words_key::TITLE, title), (post_words_key::BODY, text)]);
-    write_entry(open, &JournalFacts::PostCreate { topic }, Some(words))
+    Ok(write_entry(
+        open,
+        &JournalFacts::PostCreate { topic },
+        Some(words),
+    )?)
 }
 
 pub fn comment(open: &mut OpenJournal, post: &str, text: &str) -> Result<Id, CliError> {
     let post = find_entry(open, post)?;
     let words = words(&[(comment_words_key::BODY, text)]);
-    write_entry(open, &JournalFacts::CommentCreate { post }, Some(words))
+    Ok(write_entry(
+        open,
+        &JournalFacts::CommentCreate { post },
+        Some(words),
+    )?)
 }
 
 /// A new version of your post or comment. Only posts may change the title.
@@ -37,21 +45,29 @@ pub fn edit(
     if let Some(title) = title {
         pairs.push((edit_words_key::TITLE, title));
     }
-    write_entry(
+    Ok(write_entry(
         open,
         &JournalFacts::ContentEdit { target },
         Some(words(&pairs)),
-    )
+    )?)
 }
 
 pub fn delete(open: &mut OpenJournal, target: &str) -> Result<Id, CliError> {
     let target = find_entry(open, target)?;
-    write_entry(open, &JournalFacts::ContentDelete { target }, None)
+    Ok(write_entry(
+        open,
+        &JournalFacts::ContentDelete { target },
+        None,
+    )?)
 }
 
 pub fn star(open: &mut OpenJournal, post: &str, on: bool) -> Result<Id, CliError> {
     let post = find_entry(open, post)?;
-    write_entry(open, &JournalFacts::StarSet { post, on }, None)
+    Ok(write_entry(
+        open,
+        &JournalFacts::StarSet { post, on },
+        None,
+    )?)
 }
 
 /// The text given with `--text`, or else everything piped in.

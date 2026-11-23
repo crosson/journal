@@ -12,13 +12,13 @@ use journal_sync::join::{JoinLogin, Start};
 use journal_sync::session::Me;
 
 use crate::error::CliError;
-use crate::hex::digest_hex;
-use crate::home::Home;
-use crate::journals::{self, OpenJournal, folder_for, my_ids};
-use crate::me::MyIdentity;
 use crate::net_join::{FirstSync, Joined, fetch_from_any, first_sync, journal_name, peers_to_try};
 use crate::peer::Via;
 use crate::sharing::Link;
+use journal_daemon::Home;
+use journal_daemon::hex::digest_hex;
+use journal_daemon::journals::{self, OpenJournal, folder_for, my_ids};
+use journal_daemon::me::MyIdentity;
 
 /// Join the fork in `link`, made from `parent`, which you must have here.
 pub async fn join_fork_online(
@@ -36,9 +36,13 @@ pub async fn join_fork_online(
         store: parent_store,
         me: MyIdentity { branch, id, device },
         ..
-    } = journals::open(home, &digest_hex(&parent)).map_err(|error| match error {
-        CliError::NoSuchJournal(_) => CliError::NeedParent(digest_hex(&parent)),
-        other => other,
+    } = journals::open(home, &digest_hex(&parent)).map_err(|error| {
+        match CliError::from(error) {
+            CliError::Daemon(journal_daemon::DaemonError::NoSuchJournal(_)) => {
+                CliError::NeedParent(digest_hex(&parent))
+            }
+            other => other,
+        }
     })?;
     let identity_store = IdentityStore::open(&home.identities_dir())?;
     let login = JoinLogin {

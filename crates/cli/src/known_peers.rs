@@ -7,9 +7,9 @@ use journal_core::Id;
 use journal_sync::peers::{KnownPeer, KnownPeers};
 
 use crate::error::CliError;
-use crate::home::Home;
-use crate::journals::folder_for;
 use crate::peer::{parse_peer, peer_text};
+use journal_daemon::Home;
+use journal_daemon::journals::folder_for;
 
 pub fn load(home: &Home, journal: &Id) -> Result<KnownPeers, CliError> {
     let path = folder_for(home, journal).join("peers");

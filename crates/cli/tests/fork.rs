@@ -4,7 +4,7 @@
 mod common;
 
 use common::{alice_and_bob, id_in, journal};
-use journal_cli::journals;
+use journal_daemon::journals;
 
 #[test]
 fn a_fork_keeps_the_posts_and_members() {

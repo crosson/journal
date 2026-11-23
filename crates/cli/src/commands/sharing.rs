@@ -4,10 +4,11 @@ use std::io::Write;
 
 use crate::args::Command;
 use crate::error::CliError;
-use crate::hex::digest_hex;
-use crate::home::Home;
 use crate::node_key::node_key;
-use crate::{export, journals, sharing};
+use crate::{export, sharing};
+use journal_daemon::Home;
+use journal_daemon::hex::digest_hex;
+use journal_daemon::journals;
 
 pub fn run_sharing(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     match command {
@@ -33,7 +34,7 @@ pub fn run_sharing(home: &Home, command: Command, out: &mut impl Write) -> Resul
             writeln!(out, "Exported {count} entries to {}", dir.display())?;
         }
         Command::Join { link, dir } => {
-            let seed = home.read_seed()?;
+            let seed = crate::seed_file::read_seed(home)?;
             let open = sharing::join(home, &seed, &link, &dir)?;
             writeln!(out, "Joined {}", digest_hex(&open.store.id()))?;
             writeln!(out, "You are identity {} in it.", open.me.branch)?;

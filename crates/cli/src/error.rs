@@ -1,7 +1,8 @@
 use std::fmt;
 use std::io;
 
-use journal_core::{EntryError, JournalError, SeedError};
+use journal_core::SeedError;
+use journal_daemon::DaemonError;
 use journal_store::StoreError;
 
 /// Why a command failed. Each one prints as a short, plain message.
@@ -12,22 +13,11 @@ pub enum CliError {
     NoHome,
     AlreadySetUp,
     NotSetUp,
-    NoRandomness,
     BadSeedFile(SeedError),
-    /// A file under `me/<branch>/` is damaged.
-    BadMeFile(u32),
-    Entry(EntryError),
-    /// The journal refused our own new entry.
-    Refused(JournalError),
-    /// Our own new entry was not accepted right away.
-    NotAccepted,
-    NoSuchJournal(String),
     /// No topic or entry starts with what was typed.
     NotFound(String),
-    /// More than one journal matches what was typed.
+    /// More than one entry matches what was typed.
     TooManyMatches(String),
-    /// A journal here with no identity of yours in it.
-    NotYours(String),
     BadLink(String),
     NoInviteInLink,
     NoSuchInvite,
@@ -48,6 +38,7 @@ pub enum CliError {
     /// A folder that is not empty and not an old export.
     NotAnExport(String),
     Io(io::ErrorKind),
+    Daemon(DaemonError),
     Store(StoreError),
     BadNodeKeyFile,
     /// An older invite link, without the invite entry a network join needs.
@@ -65,21 +56,14 @@ impl fmt::Display for CliError {
             CliError::NoHome => f.write_str("can't find your home folder; use --home DIR"),
             CliError::AlreadySetUp => f.write_str("this home is already set up"),
             CliError::NotSetUp => f.write_str("this home is not set up yet; run: journal init"),
-            CliError::NoRandomness => f.write_str("the system could not give us random bytes"),
             CliError::BadSeedFile(error) => write!(f, "the seed file is damaged: {error}"),
-            CliError::BadMeFile(branch) => write!(f, "the files for identity {branch} are damaged"),
-            CliError::Entry(error) => write!(f, "could not make the entry: {error}"),
-            CliError::Refused(error) => write!(f, "the journal refused this: {error}"),
-            CliError::NotAccepted => f.write_str("the journal did not accept this"),
-            CliError::NoSuchJournal(which) => write!(f, "no journal called '{which}'"),
             CliError::NotFound(which) => write!(f, "nothing matches '{which}'"),
             CliError::TooManyMatches(which) => {
                 write!(
                     f,
-                    "more than one journal matches '{which}'; type more of its ID"
+                    "more than one thing matches '{which}'; type more of its ID"
                 )
             }
-            CliError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             CliError::BadLink(link) => write!(f, "this is not a journal link: {link}"),
             CliError::NoInviteInLink => f.write_str("this link has no invite in it"),
             CliError::NoSuchInvite => f.write_str("the journal has no invite matching this link"),
@@ -124,6 +108,7 @@ impl fmt::Display for CliError {
             }
             CliError::Io(kind) => write!(f, "file error: {kind}"),
             CliError::Store(error) => write!(f, "{error}"),
+            CliError::Daemon(error) => write!(f, "{error}"),
         }
     }
 }
@@ -145,5 +130,11 @@ impl From<StoreError> for CliError {
 impl From<journal_daemon::NodeError> for CliError {
     fn from(error: journal_daemon::NodeError) -> Self {
         CliError::Network(error.to_string())
+    }
+}
+
+impl From<DaemonError> for CliError {
+    fn from(error: DaemonError) -> Self {
+        CliError::Daemon(error)
     }
 }

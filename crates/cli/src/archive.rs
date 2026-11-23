@@ -6,11 +6,11 @@ use journal_core::Id;
 use journal_core::journal::{JournalFacts, ParentKind, Quorum, read_journal_facts};
 
 use crate::error::CliError;
-use crate::hex::{digest_hex, typed_id};
-use crate::home::Home;
-use crate::journals::{self, OpenJournal};
-use crate::sign::random_32;
-use crate::write::{choose_parents, write_entry};
+use journal_daemon::Home;
+use journal_daemon::hex::{digest_hex, typed_id};
+use journal_daemon::journals::{self, OpenJournal};
+use journal_daemon::sign::random_32;
+use journal_daemon::write::{choose_parents, write_entry};
 
 /// Freeze the journal at its latest entries. `successor` is the ID of the
 /// journal it continues in, if any, as `successor` printed it.
@@ -43,7 +43,7 @@ pub fn archive(
             approvals: Vec::new(),
         },
     };
-    write_entry(open, &facts, None)
+    Ok(write_entry(open, &facts, None)?)
 }
 
 /// The successor named by `text`, which must be here and continue `old`,

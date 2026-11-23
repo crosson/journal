@@ -5,9 +5,9 @@ use std::fs;
 use std::io::Write;
 
 use crate::error::CliError;
-use crate::hex::{from_hex, to_hex};
-use crate::home::{Home, create_private_file};
-use crate::sign::random_32;
+use journal_daemon::hex::{from_hex, to_hex};
+use journal_daemon::home::{Home, create_private_file};
+use journal_daemon::sign::random_32;
 
 /// Read the node key, making one the first time. Only the owner may read it.
 pub fn node_key(home: &Home) -> Result<[u8; 32], CliError> {
@@ -18,7 +18,7 @@ pub fn node_key(home: &Home) -> Result<[u8; 32], CliError> {
             .and_then(|bytes| bytes.try_into().ok())
             .ok_or(CliError::BadNodeKeyFile);
     }
-    if !home.is_set_up() {
+    if !crate::seed_file::is_set_up(home) {
         return Err(CliError::NotSetUp);
     }
     let key = random_32()?;
