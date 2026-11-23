@@ -50,6 +50,7 @@ fn comment(n: u8, on: u8, time: u64) -> CommentView {
         post: id(on),
         author: id(200),
         words: String::new(),
+        quotes: Vec::new(),
         time,
         status: Status::Shown,
     }

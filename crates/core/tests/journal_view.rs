@@ -9,6 +9,7 @@ use journal_core::cbor::Value;
 use journal_core::journal::{
     JournalView, PostRights, PostView, ReasonCode, Role, Status, Viewer, view_journal,
 };
+use journal_core::registry::comment_words_key;
 
 /// Alice makes a topic and Carol joins. Returns (journal, topic, Carol's admit).
 fn forum(journal: Journal) -> (Journal, Id, Id) {
@@ -246,4 +247,38 @@ fn one_row_at_a_time_matches_the_full_view() {
     assert_eq!(viewer.topic(&p), None);
     assert_eq!(viewer.mod_action(&p), None);
     assert_eq!(viewer.member(&p), None);
+}
+
+/// A comment's words with the comments it quotes.
+fn quoting(text: &str, quotes: &[Id]) -> Value {
+    let ids = quotes
+        .iter()
+        .map(|id| Value::Bytes(id.to_bytes().to_vec()))
+        .collect();
+    Value::Map(vec![
+        (
+            Value::Uint(comment_words_key::BODY),
+            Value::Text(text.to_string()),
+        ),
+        (Value::Uint(comment_words_key::QUOTES), Value::Array(ids)),
+    ])
+}
+
+#[test]
+fn comments_keep_their_quotes_until_removed() {
+    let (mut journal, topic, carol) = forum(Journal::without_probation());
+    let p = journal.add(CAROL, &new_post(topic), &[carol]);
+    let first = journal.add(BOB, &comment(p), &[p]);
+    let reply = journal.add_with_content(CAROL, &comment(p), &[first], quoting("yes", &[first]));
+    let edited = journal.add(CAROL, &edit(reply), &[reply]);
+    let gone = journal.add_with_content(BOB, &comment(p), &[edited], quoting("no", &[reply]));
+    journal.add(BOB, &delete(gone), &[gone]);
+    let view = view(&journal);
+    let quotes_of = |id: Id| {
+        let found = view.comments.iter().find(|c| c.id == id).unwrap();
+        found.quotes.clone()
+    };
+    assert_eq!(quotes_of(reply), vec![first], "an edit keeps the quotes");
+    assert_eq!(quotes_of(first), Vec::<Id>::new());
+    assert_eq!(quotes_of(gone), Vec::<Id>::new(), "deleted words are gone");
 }

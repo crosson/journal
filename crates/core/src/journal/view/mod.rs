@@ -81,6 +81,8 @@ pub struct CommentView {
     pub post: Id,
     pub author: Id,
     pub words: String,
+    /// Comments this one quotes, by ID (SPEC §5). Empty once removed.
+    pub quotes: Vec<Id>,
     pub time: u64,
     pub status: Status,
 }

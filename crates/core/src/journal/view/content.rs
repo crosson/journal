@@ -1,5 +1,6 @@
 //! Posts and comments as shown.
 
+use crate::fields::get_id_list;
 use crate::id::Id;
 use crate::journal::bodies::{Removal, removal};
 use crate::journal::facts::JournalFacts;
@@ -15,15 +16,19 @@ impl Viewer<'_> {
             return None;
         };
         let status = self.status(id);
-        let words = match status {
-            Status::Deleted | Status::Pruned => String::new(),
-            _ => self.latest_words(id, comment_words_key::BODY),
+        let (words, quotes) = match status {
+            Status::Deleted | Status::Pruned => (String::new(), Vec::new()),
+            _ => (
+                self.latest_words(id, comment_words_key::BODY),
+                self.quotes(id),
+            ),
         };
         Some(CommentView {
             id: *id,
             post: *post,
             author: accepted.author,
             words,
+            quotes,
             time: self.time(id),
             status,
         })
@@ -91,6 +96,13 @@ impl Viewer<'_> {
             None => self.text(id, original_key),
         };
         text.unwrap_or_default()
+    }
+
+    /// The quotes in a comment's first words. Edits can't change them.
+    fn quotes(&self, comment: &Id) -> Vec<Id> {
+        self.words(comment)
+            .and_then(|words| get_id_list(&words, comment_words_key::QUOTES).ok())
+            .unwrap_or_default()
     }
 
     /// The latest edit that changed the title, or the original title.
