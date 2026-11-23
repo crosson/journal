@@ -2,6 +2,7 @@
 //! comments, in pages (SPEC §5). Hidden words come only when asked for.
 
 use journal_core::Id;
+use journal_core::display::proquint_name;
 use journal_core::journal::{ArchiveView, Status, Viewer};
 use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, TopicRow};
 use serde::{Deserialize, Serialize};
@@ -56,6 +57,8 @@ pub struct PostItem {
     pub topic: Id,
     #[serde(serialize_with = "json::id")]
     pub author: Id,
+    /// A name for knowing someone at a glance, like "~lusab-dorif" (SPEC §4.7).
+    pub author_name: String,
     pub title: String,
     pub time: u64,
     pub last_activity: u64,
@@ -92,6 +95,7 @@ pub struct CommentItem {
     pub id: Id,
     #[serde(serialize_with = "json::id")]
     pub author: Id,
+    pub author_name: String,
     pub time: u64,
     /// The words, if shown.
     pub words: Option<String>,
@@ -294,6 +298,7 @@ fn post_item(store: &JournalStore, row: PostRow) -> Result<PostItem, DaemonError
         id: row.id,
         topic: row.topic,
         author: row.author,
+        author_name: name_of(&row.author),
         title,
         time: row.time,
         last_activity: row.last_activity,
@@ -323,12 +328,18 @@ fn comment_item(
     Ok(CommentItem {
         id: row.id,
         author: row.author,
+        author_name: name_of(&row.author),
         time: row.time,
         html: words.as_deref().map(to_html),
         words,
         quotes,
         note,
     })
+}
+
+/// "~lusab-dorif": the CLI shows the same name.
+pub fn name_of(id: &Id) -> String {
+    format!("~{}", proquint_name(id))
 }
 
 /// None when shown. Hides and prunes say who did it and why.

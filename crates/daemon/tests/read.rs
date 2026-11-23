@@ -286,6 +286,8 @@ fn read_results_go_out_as_plain_json() {
         .unwrap();
     assert_eq!(hidden["topic"], hex(&forum.topic).as_str());
     assert_eq!(hidden["title"], "");
+    let name = format!("~{}", journal_core::display::proquint_name(&ALICE.id()));
+    assert_eq!(hidden["author_name"], name.as_str());
     assert_eq!(hidden["note"]["status"], "hidden");
     assert_eq!(hidden["note"]["by"], hex(&BOB.id()).as_str());
     assert_eq!(hidden["note"]["reason"], "off_topic");
