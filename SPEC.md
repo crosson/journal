@@ -59,7 +59,7 @@ Both clients wrap the same core library.
 
 ### Local app
 - Tauri desktop first, mobile later.
-- Reads/writes the journal file directly.
+- Talks only to the local daemon. The daemon owns the journal files, the index, and the network; the app never touches them itself.
 - Syncs newest-first, backfills older entries (gaps shown as "loading older…").
 - Outbox for offline posts ("3 posts waiting to sync").
 
