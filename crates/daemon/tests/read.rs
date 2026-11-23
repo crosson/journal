@@ -337,3 +337,17 @@ fn a_person_page_shows_who_they_are_and_their_posts() {
     let bob = read::posts_by(&store, &BOB.id(), 0, NOW).unwrap();
     assert!(bob.posts.is_empty(), "Bob only commented");
 }
+
+#[test]
+fn a_reply_names_the_post_author_and_the_quoted_once() {
+    let forum = forum();
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_of(&forum.journal, dir.path());
+    // As Carol: Alice wrote the post, Bob the reply, Alice the other one.
+    let quotes = [forum.reply, forum.hidden_reply];
+    let people = read::replied_to(&store, &forum.plain, &quotes, &CAROL.id());
+    assert_eq!(people, [ALICE.id(), BOB.id()]);
+    // As Alice, she is left out.
+    let people = read::replied_to(&store, &forum.plain, &quotes, &ALICE.id());
+    assert_eq!(people, [BOB.id()]);
+}

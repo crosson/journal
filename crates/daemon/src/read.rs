@@ -433,6 +433,23 @@ pub fn posts_by(
     })
 }
 
+/// Who a comment replies to: the post's author and the authors of what
+/// it quotes, once each, never you. They get a petname (SPEC §5.4).
+pub fn replied_to(store: &JournalStore, post: &Id, quotes: &[Id], me: &Id) -> Vec<Id> {
+    let viewer = store.viewer();
+    let author_of = |id: &Id| match viewer.post(id) {
+        Some(found) => Some(found.author),
+        None => viewer.comment(id).map(|found| found.author),
+    };
+    let mut people = Vec::new();
+    for person in std::iter::once(post).chain(quotes).filter_map(author_of) {
+        if person != *me && !people.contains(&person) {
+            people.push(person);
+        }
+    }
+    people
+}
+
 /// Did you star this post?
 pub fn starred(store: &JournalStore, post: &Id, me: &Id) -> bool {
     store.viewer().starred(post, me)
