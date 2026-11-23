@@ -6,6 +6,7 @@ use journal_core::journal::{ArchiveView, Status};
 use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, TopicRow};
 
 use crate::error::DaemonError;
+use crate::markdown::to_html;
 
 /// Posts or comments per page.
 pub const PAGE_SIZE: usize = 50;
@@ -69,7 +70,10 @@ pub struct PostList {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostDetail {
     pub item: PostItem,
+    /// The words as written, for quoting and editing.
     pub words: Option<String>,
+    /// The words as safe HTML, for showing (SPEC §8).
+    pub html: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +83,8 @@ pub struct CommentItem {
     pub time: u64,
     /// The words, if shown.
     pub words: Option<String>,
+    /// The words as safe HTML, if shown.
+    pub html: Option<String>,
     pub note: Option<Note>,
 }
 
@@ -94,6 +100,7 @@ pub struct Revealed {
     /// Posts have a title; comments don't.
     pub title: Option<String>,
     pub words: String,
+    pub html: String,
 }
 
 pub fn topics(store: &JournalStore) -> Result<Vec<TopicRow>, DaemonError> {
@@ -140,7 +147,8 @@ pub fn post(store: &JournalStore, id: &Id) -> Result<PostDetail, DaemonError> {
         None => store.viewer().post(id).map(|post| post.words),
         Some(_) => None,
     };
-    Ok(PostDetail { item, words })
+    let html = words.as_deref().map(to_html);
+    Ok(PostDetail { item, words, html })
 }
 
 /// One page of a post's comments, oldest first, `start` comments in.
@@ -175,14 +183,16 @@ pub fn comments(
 pub fn reveal(store: &JournalStore, id: &Id) -> Option<Revealed> {
     let viewer = store.viewer();
     if let Some(post) = viewer.post(id) {
-        return can_reveal(post.status).then_some(Revealed {
+        return can_reveal(post.status).then(|| Revealed {
             title: Some(post.title),
+            html: to_html(&post.words),
             words: post.words,
         });
     }
     let comment = viewer.comment(id)?;
-    can_reveal(comment.status).then_some(Revealed {
+    can_reveal(comment.status).then(|| Revealed {
         title: None,
+        html: to_html(&comment.words),
         words: comment.words,
     })
 }
@@ -244,6 +254,7 @@ fn comment_item(row: CommentRow, words: Option<String>, note: Option<Note>) -> C
         id: row.id,
         author: row.author,
         time: row.time,
+        html: words.as_deref().map(to_html),
         words,
         note,
     }

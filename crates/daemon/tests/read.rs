@@ -108,8 +108,9 @@ fn an_open_post_has_words_only_when_shown() {
     let store = store_of(&forum.journal, dir.path());
     let plain = read::post(&store, &forum.plain).unwrap();
     assert_eq!(plain.words.as_deref(), Some("hello all"));
+    assert_eq!(plain.html.as_deref(), Some("<p>hello all</p>\n"));
     let hidden = read::post(&store, &forum.hidden).unwrap();
-    assert_eq!(hidden.words, None);
+    assert_eq!((hidden.words, hidden.html), (None, None));
     assert!(matches!(
         read::post(&store, &Id::hash_of(b"nothing")),
         Err(journal_daemon::DaemonError::NoSuchPost)
@@ -125,12 +126,13 @@ fn hidden_comments_come_as_notes() {
     assert!(!page.more);
     let reply = page.comments.iter().find(|c| c.id == forum.reply).unwrap();
     assert_eq!(reply.words.as_deref(), Some("hi back"));
+    assert_eq!(reply.html.as_deref(), Some("<p>hi back</p>\n"));
     let hidden = page
         .comments
         .iter()
         .find(|c| c.id == forum.hidden_reply)
         .unwrap();
-    assert_eq!(hidden.words, None);
+    assert_eq!((&hidden.words, &hidden.html), (&None, &None));
     assert_eq!(hidden.note.as_ref().unwrap().status, Status::Hidden);
 }
 
@@ -142,6 +144,7 @@ fn reveal_gives_hidden_words_but_not_deleted_ones() {
     let post = read::reveal(&store, &forum.hidden).unwrap();
     assert_eq!(post.title.as_deref(), Some("A post"));
     assert_eq!(post.words, "rude words");
+    assert_eq!(post.html, "<p>rude words</p>\n");
     let reply = read::reveal(&store, &forum.hidden_reply).unwrap();
     assert_eq!((reply.title, reply.words.as_str()), (None, "off topic"));
     assert_eq!(read::reveal(&store, &forum.deleted), None);
