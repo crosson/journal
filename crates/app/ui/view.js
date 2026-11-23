@@ -1,0 +1,125 @@
+// Drawing the topics and their posts. Topics open like drawers; posts
+// open as drawers inside them. Clicks change the state, then redraw.
+
+import * as api from "./api.js";
+import { button, el } from "./dom.js";
+import { noteText } from "./notes.js";
+import { postBody } from "./post.js";
+import {
+  loadDetail,
+  loadMorePosts,
+  markRead,
+  state,
+  topicHasUnread,
+} from "./state.js";
+import { ago } from "./time.js";
+
+let page = null;
+let report = () => {};
+
+export function setUp(pageNode, onError) {
+  page = pageNode;
+  report = onError;
+}
+
+export function drawAll() {
+  page.replaceChildren(...state.topics.map(topicSection));
+}
+
+// Redraw one topic in place, so the rest of the page doesn't move.
+export function drawTopic(topicId) {
+  const old = page.querySelector(`[data-topic="${CSS.escape(topicId)}"]`);
+  const topic = state.topics.find((t) => t.id === topicId);
+  if (old && topic) old.replaceWith(topicSection(topic));
+}
+
+function topicSection(topic) {
+  const open = state.topicOpen.get(topic.id);
+  const section = el("section", open ? "topic open" : "topic");
+  section.dataset.topic = topic.id;
+  const head = button("topic-head", "", () => act(toggleTopic(topic.id)));
+  head.setAttribute("aria-expanded", String(open));
+  head.append(dot(topicHasUnread(topic.id)), el("span", "title", topic.title));
+  if (topic.archived) head.append(el("span", "tag", "Archived"));
+  section.append(head);
+  if (open) section.append(topicBody(topic));
+  return section;
+}
+
+function topicBody(topic) {
+  const body = el("div", "topic-body");
+  if (topic.description) body.append(el("p", "quiet about", topic.description));
+  const list = state.lists.get(topic.id);
+  if (!list) return body;
+  for (const post of [...list.pinned, ...list.posts]) {
+    body.append(postSection(post));
+  }
+  if (list.pinned.length + list.posts.length === 0) {
+    body.append(el("p", "quiet empty", "No posts yet."));
+  }
+  if (list.more) {
+    const more = () => act(loadMorePosts(topic.id).then(() => drawTopic(topic.id)));
+    body.append(button("more", "Show more posts", more));
+  }
+  return body;
+}
+
+function postSection(post) {
+  const open = state.postOpen.has(post.id);
+  const article = el("article", open ? "post open" : "post");
+  const head = button("post-head", "", () => act(togglePost(post)));
+  head.setAttribute("aria-expanded", String(open));
+  const title = post.note
+    ? el("span", "title muted", noteText(post.note))
+    : el("span", "title", post.title);
+  head.append(dot(post.unread), title, postMeta(post));
+  article.append(head);
+  if (open) article.append(postBody(post, () => drawTopic(post.topic), act));
+  return article;
+}
+
+function postMeta(post) {
+  const meta = el("span", "meta");
+  const parts = [post.author_name, ago(post.time)];
+  if (post.comments > 0) parts.push(plural(post.comments, "comment"));
+  if (post.stars > 0) parts.push(`★ ${post.stars}`);
+  if (post.pinned) parts.unshift("Pinned");
+  if (post.locked) parts.push("Locked");
+  meta.textContent = parts.join(" · ");
+  return meta;
+}
+
+function dot(unread) {
+  const node = el("span", unread ? "dot unread" : "dot");
+  node.setAttribute("aria-label", unread ? "unread" : "");
+  return node;
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+async function toggleTopic(topicId) {
+  const open = !state.topicOpen.get(topicId);
+  state.topicOpen.set(topicId, open);
+  drawTopic(topicId);
+  await api.setDrawer(topicId, open);
+}
+
+async function togglePost(post) {
+  const open = !state.postOpen.has(post.id);
+  if (open) {
+    state.postOpen.add(post.id);
+    if (!state.details.has(post.id)) await loadDetail(post.id);
+    await markRead(post.id);
+  } else {
+    state.postOpen.delete(post.id);
+  }
+  drawTopic(post.topic);
+  await api.setDrawer(post.id, open);
+}
+
+// Run a click's work; show what went wrong, if anything.
+function act(work) {
+  Promise.resolve(work).catch(report);
+}

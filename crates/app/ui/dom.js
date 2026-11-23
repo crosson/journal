@@ -9,11 +9,22 @@ export function el(tag, className, text) {
   return node;
 }
 
+export function button(className, text, onClick) {
+  const node = el("button", className, text);
+  node.type = "button";
+  node.addEventListener("click", onClick);
+  return node;
+}
+
 export function clear(node) {
   node.replaceChildren();
 }
 
 // Only for `html` fields from the daemon, never for anything else.
+// Links show where they go when you hover; they never open in the app.
 export function setSafeHtml(node, html) {
   node.innerHTML = html;
+  for (const link of node.querySelectorAll("a")) {
+    link.title = link.getAttribute("href") || "";
+  }
 }

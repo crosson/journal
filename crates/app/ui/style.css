@@ -1,4 +1,5 @@
-/* Dark by default. Clean lines, no boxes in boxes. */
+/* Dark by default. Clean lines, no boxes in boxes. One page scrollbar:
+   topic and post titles stick to the top while you read under them. */
 :root {
   color-scheme: dark;
   --ground: #16181b;
@@ -6,6 +7,8 @@
   --quiet: #8a9099;
   --line: #2a2e33;
   --accent: #7aa2c8;
+  --bar-h: 3rem;
+  --topic-h: 2.75rem;
 }
 
 * { box-sizing: border-box; }
@@ -20,11 +23,152 @@ body {
 #bar {
   position: sticky;
   top: 0;
-  padding: 0.75rem 1.25rem;
+  z-index: 3;
+  height: var(--bar-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1.25rem;
   border-bottom: 1px solid var(--line);
   background: var(--ground);
 }
 
-#page { padding: 0 1.25rem; }
+#journal-name { font-weight: 600; }
 
-.quiet { color: var(--quiet); }
+.sort { display: flex; gap: 0.5rem; align-items: center; }
+
+select {
+  background: var(--ground);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.2rem 0.4rem;
+  font: inherit;
+}
+
+#problem {
+  margin: 0;
+  padding: 0.5rem 1.25rem;
+  color: #e0a080;
+  border-bottom: 1px solid var(--line);
+}
+
+#page { padding-bottom: 4rem; }
+
+.quiet, .meta, .note { color: var(--quiet); }
+.note { margin: 0 0 0.2rem; }
+
+/* Drawer heads are buttons that look like plain rows. */
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.topic-head, .post-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  background: var(--ground);
+  border-bottom: 1px solid var(--line);
+}
+
+.topic-head {
+  position: sticky;
+  top: var(--bar-h);
+  z-index: 2;
+  height: var(--topic-h);
+  align-items: center;
+  padding: 0 1.25rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.post-head {
+  padding: 0.55rem 1.25rem 0.55rem 2.25rem;
+}
+
+.post.open > .post-head {
+  position: sticky;
+  top: calc(var(--bar-h) + var(--topic-h));
+  z-index: 1;
+}
+
+.post-head .title { flex: 1; }
+.post-head .meta { font-size: 0.85rem; white-space: nowrap; }
+.title.muted { color: var(--quiet); font-style: italic; }
+
+.tag {
+  font-size: 0.75rem;
+  font-weight: normal;
+  color: var(--quiet);
+}
+
+/* The small unread dot. It keeps its space so titles line up. */
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  align-self: center;
+}
+.dot.unread { background: var(--accent); }
+
+.about, .empty { margin: 0.5rem 1.25rem 0.5rem 2.25rem; }
+
+.post-body {
+  padding: 0.5rem 1.25rem 1rem 3.1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.words > :first-child { margin-top: 0; }
+.words > :last-child { margin-bottom: 0; }
+.words a { color: var(--accent); }
+.words pre {
+  overflow-x: auto;
+  padding: 0.5rem 0;
+}
+.words code { font-size: 0.9em; }
+.words table { border-collapse: collapse; }
+.words th, .words td {
+  padding: 0.2rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.comments {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+}
+
+.comment {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.comment .meta { font-size: 0.85rem; margin-bottom: 0.2rem; }
+
+blockquote, .quote {
+  margin: 0.3rem 0;
+  padding-left: 0.8rem;
+  border-left: 2px solid var(--line);
+  color: var(--quiet);
+}
+
+.revealed { margin-top: 0.4rem; opacity: 0.85; }
+
+.more, .link {
+  color: var(--accent);
+  padding: 0.5rem 0;
+}
+
+.topic-body > .more { margin-left: 2.25rem; }
+
+button:focus-visible, select:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}

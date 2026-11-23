@@ -1,13 +1,27 @@
-// The app's start. For now: open your first journal and list its topics.
-// The reading screens come next.
+// The app's start: open your first journal, draw it, and redraw when it
+// changes. Journal picking and the other tabs come in later steps.
 
 import * as api from "./api.js";
-import { clear, el } from "./dom.js";
+import { el } from "./dom.js";
+import { CHOICES, toChoice, toSort } from "./sort.js";
+import { loadAll, loadList, state } from "./state.js";
+import { drawAll, setUp } from "./view.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
+const sort = document.getElementById("sort");
+const problem = document.getElementById("problem");
+
+// Wait this long after a change, so a burst of sync is one redraw.
+const SETTLE_MS = 300;
+
+function report(error) {
+  problem.textContent = String(error);
+  problem.hidden = false;
+}
 
 async function start() {
+  setUp(page, report);
   const all = await api.journals();
   if (all.length === 0) {
     page.append(el("p", "quiet", "No journals yet. Make one with the CLI."));
@@ -15,18 +29,65 @@ async function start() {
   }
   const open = await api.openJournal(all[0].id);
   name.textContent = open.name;
-  await showTopics();
-  api.onJournalChanged(() => showTopics());
+  await setUpSort();
+  await loadAll();
+  drawAll();
+  await api.onJournalChanged(redrawSoon);
+  stopLinks();
 }
 
-async function showTopics() {
-  const list = await api.topics();
-  clear(page);
-  for (const topic of list) {
-    page.append(el("h2", "", topic.title));
+async function setUpSort() {
+  for (const [value, label] of CHOICES) {
+    const option = el("option", "", label);
+    option.value = value;
+    sort.append(option);
+  }
+  sort.value = toChoice(await api.sort());
+  sort.addEventListener("change", () => {
+    changeSort().catch(report);
+  });
+}
+
+async function changeSort() {
+  await api.setSort(toSort(sort.value));
+  for (const topic of state.topics) {
+    state.lists.delete(topic.id);
+    await loadList(topic.id);
+  }
+  drawAll();
+}
+
+let waiting = null;
+let busy = false;
+
+function redrawSoon() {
+  clearTimeout(waiting);
+  waiting = setTimeout(() => {
+    redraw().catch(report);
+  }, SETTLE_MS);
+}
+
+// One redraw at a time; a change during one brings another after it.
+async function redraw() {
+  if (busy) {
+    redrawSoon();
+    return;
+  }
+  busy = true;
+  try {
+    await loadAll();
+    drawAll();
+  } finally {
+    busy = false;
   }
 }
 
-start().catch((error) => {
-  page.append(el("p", "quiet", String(error)));
-});
+// Links in posts never open inside the app (SPEC §8). Hover shows where
+// they go. Opening them in your browser comes later.
+function stopLinks() {
+  page.addEventListener("click", (event) => {
+    if (event.target.closest("a")) event.preventDefault();
+  });
+}
+
+start().catch(report);
