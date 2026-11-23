@@ -294,3 +294,19 @@ fn topics_keep_their_latest_order() {
     assert_eq!(view.topics[0].order, 5, "a rename keeps the order");
     assert_eq!(view.topics[0].title, "Renamed");
 }
+
+#[test]
+fn each_person_sees_their_own_star() {
+    let (mut journal, topic, carol) = forum(Journal::new());
+    let p = journal.add(ALICE, &new_post(topic), &[carol]);
+    let bob_on = journal.add(BOB, &star(p, true), &[p]);
+    let bob_off = journal.add(BOB, &star(p, false), &[bob_on]);
+    journal.add(CAROL, &star(p, true), &[bob_off]);
+    let state = assert_same_in_any_order(&journal);
+    let by_id = journal.entries.iter().map(|e| (e.id, e.clone())).collect();
+    let viewer = Viewer::new(&state, &by_id, &journal.bodies);
+    assert!(!viewer.starred(&p, &BOB.id()), "the latest star wins");
+    assert!(!viewer.starred(&p, &ALICE.id()), "never starred");
+    assert!(viewer.starred(&p, &CAROL.id()), "shown to her on probation");
+    assert_eq!(viewer.post(&p).unwrap().stars, 0, "but not counted yet");
+}

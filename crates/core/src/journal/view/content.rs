@@ -34,6 +34,11 @@ impl Viewer<'_> {
         })
     }
 
+    /// Did this person star the post, as of now?
+    pub fn starred(&self, post: &Id, person: &Id) -> bool {
+        self.state.has_starred(post, person, &self.all)
+    }
+
     /// One post, or None if `id` isn't an accepted post.
     pub fn post(&self, id: &Id) -> Option<PostView> {
         let accepted = self.state.accepted.get(id)?;

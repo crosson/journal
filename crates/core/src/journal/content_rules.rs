@@ -180,14 +180,29 @@ impl JournalState {
         people
             .iter()
             .filter(|person| !on_probation(person))
-            .filter(|person| {
-                let mine: Vec<(Id, bool)> = changes
-                    .iter()
-                    .filter(|(_, who, _)| who == *person)
-                    .map(|(id, _, on)| (*id, *on))
-                    .collect();
-                self.latest(&mine) == Some(true)
-            })
+            .filter(|person| latest_star(self, &changes, person))
             .count()
     }
+
+    /// Is this person's latest star on this post on? Their star shows to
+    /// them even while on probation, though it doesn't count yet.
+    pub fn has_starred(&self, post: &Id, person: &Id, past: &Past) -> bool {
+        let mut changes: Vec<(Id, Id, bool)> = Vec::new();
+        for (id, entry) in self.pointing_in(*post, past) {
+            if let JournalFacts::StarSet { on, .. } = entry.facts {
+                changes.push((id, entry.author, on));
+            }
+        }
+        latest_star(self, &changes, person)
+    }
+}
+
+/// Of these (entry, who, on) star changes, is `person`'s latest one on?
+fn latest_star(state: &JournalState, changes: &[(Id, Id, bool)], person: &Id) -> bool {
+    let mine: Vec<(Id, bool)> = changes
+        .iter()
+        .filter(|(_, who, _)| who == person)
+        .map(|(id, _, on)| (*id, *on))
+        .collect();
+    state.latest(&mine) == Some(true)
 }
