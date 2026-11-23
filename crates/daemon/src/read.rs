@@ -2,7 +2,7 @@
 //! comments, in pages (SPEC §5). Hidden words come only when asked for.
 
 use journal_core::Id;
-use journal_core::journal::{ArchiveView, Status};
+use journal_core::journal::{ArchiveView, Status, Viewer};
 use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, TopicRow};
 
 use crate::error::DaemonError;
@@ -85,6 +85,8 @@ pub struct CommentItem {
     pub words: Option<String>,
     /// The words as safe HTML, if shown.
     pub html: Option<String>,
+    /// Comments this one quotes, if shown. Fetch each with `comment`.
+    pub quotes: Vec<Id>,
     pub note: Option<Note>,
 }
 
@@ -101,6 +103,8 @@ pub struct Revealed {
     pub title: Option<String>,
     pub words: String,
     pub html: String,
+    /// Comments a comment quotes.
+    pub quotes: Vec<Id>,
 }
 
 pub fn topics(store: &JournalStore) -> Result<Vec<TopicRow>, DaemonError> {
@@ -168,14 +172,27 @@ pub fn comments(
     let viewer = store.viewer();
     let mut comments = Vec::new();
     for row in rows {
-        let note = note_for(store, &row.id, row.status)?;
-        let words = match note {
-            None => viewer.comment(&row.id).map(|comment| comment.words),
-            Some(_) => None,
-        };
-        comments.push(comment_item(row, words, note));
+        comments.push(comment_item(store, &viewer, row)?);
     }
     Ok(CommentPage { comments, more })
+}
+
+/// One comment, such as one being quoted. None if it isn't a comment.
+pub fn comment(store: &JournalStore, id: &Id) -> Result<Option<CommentItem>, DaemonError> {
+    let viewer = store.viewer();
+    match viewer.comment(id) {
+        Some(found) => {
+            let row = CommentRow {
+                id: found.id,
+                post: found.post,
+                author: found.author,
+                time: found.time,
+                status: found.status,
+            };
+            Ok(Some(comment_item(store, &viewer, row)?))
+        }
+        None => Ok(None),
+    }
 }
 
 /// The words of a hidden or held post or comment: one click away
@@ -187,6 +204,7 @@ pub fn reveal(store: &JournalStore, id: &Id) -> Option<Revealed> {
             title: Some(post.title),
             html: to_html(&post.words),
             words: post.words,
+            quotes: Vec::new(),
         });
     }
     let comment = viewer.comment(id)?;
@@ -194,6 +212,7 @@ pub fn reveal(store: &JournalStore, id: &Id) -> Option<Revealed> {
         title: None,
         html: to_html(&comment.words),
         words: comment.words,
+        quotes: comment.quotes,
     })
 }
 
@@ -249,15 +268,30 @@ fn post_item(store: &JournalStore, row: PostRow) -> Result<PostItem, DaemonError
     })
 }
 
-fn comment_item(row: CommentRow, words: Option<String>, note: Option<Note>) -> CommentItem {
-    CommentItem {
+/// A comment's row, with its words and quotes only if it is shown.
+fn comment_item(
+    store: &JournalStore,
+    viewer: &Viewer<'_>,
+    row: CommentRow,
+) -> Result<CommentItem, DaemonError> {
+    let note = note_for(store, &row.id, row.status)?;
+    let shown = match note {
+        None => viewer.comment(&row.id),
+        Some(_) => None,
+    };
+    let (words, quotes) = match shown {
+        Some(view) => (Some(view.words), view.quotes),
+        None => (None, Vec::new()),
+    };
+    Ok(CommentItem {
         id: row.id,
         author: row.author,
         time: row.time,
         html: words.as_deref().map(to_html),
         words,
+        quotes,
         note,
-    }
+    })
 }
 
 /// None when shown. Hides and prunes say who did it and why.

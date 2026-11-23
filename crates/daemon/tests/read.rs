@@ -11,7 +11,9 @@ use std::path::Path;
 
 use common::identity::shuffled;
 use common::journal::*;
+use journal_core::cbor::Value;
 use journal_core::journal::{PostRights, Status};
+use journal_core::registry::comment_words_key;
 use journal_core::{Id, SignedEnvelope};
 use journal_daemon::read::{self, PAGE_SIZE, Sort, StarWindow};
 use journal_store::JournalStore;
@@ -240,4 +242,30 @@ fn reads_are_the_same_in_any_arrival_order() {
         let comments = read::comments(&store, &forum.plain, 0, NOW).unwrap();
         assert_eq!(comments, want_comments, "seed {seed}");
     }
+}
+
+#[test]
+fn a_hidden_comment_shows_its_quotes_only_when_revealed() {
+    let mut forum = forum();
+    let last = *forum.journal.entries.last().map(|e| &e.id).unwrap();
+    let words = Value::Map(vec![
+        (
+            Value::Uint(comment_words_key::BODY),
+            Value::Text("me too".into()),
+        ),
+        (
+            Value::Uint(comment_words_key::QUOTES),
+            Value::Array(vec![Value::Bytes(forum.reply.to_bytes().to_vec())]),
+        ),
+    ]);
+    let quoting = forum
+        .journal
+        .add_with_content(ALICE, &comment(forum.plain), &[last], words);
+    forum.journal.add(BOB, &hide(quoting, true), &[quoting]);
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_of(&forum.journal, dir.path());
+    let listed = read::comment(&store, &quoting).unwrap().unwrap();
+    assert_eq!(listed.quotes, Vec::<Id>::new());
+    let revealed = read::reveal(&store, &quoting).unwrap();
+    assert_eq!(revealed.quotes, vec![forum.reply]);
 }

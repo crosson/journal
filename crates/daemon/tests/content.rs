@@ -139,3 +139,21 @@ fn writing_to_a_missing_post_fails() {
     assert!(content::star(&mut open, &nowhere, true).is_err());
     assert!(content::delete(&mut open, &nowhere).is_err());
 }
+
+#[test]
+fn the_app_can_fetch_what_a_comment_quotes() {
+    let (_dir, mut open, topic) = journal_with_topic();
+    let post = content::post(&mut open, &topic, "Hi", "words").unwrap();
+    let first = content::comment(&mut open, &post, "one", &[]).unwrap();
+    let reply = content::comment(&mut open, &post, "yes", &[first]).unwrap();
+    let page = read::comments(&open.store, &post, 0, u64::MAX).unwrap();
+    let listed = page.comments.iter().find(|c| c.id == reply).unwrap();
+    assert_eq!(listed.quotes, vec![first]);
+    let quoted = read::comment(&open.store, &first).unwrap().unwrap();
+    assert_eq!(quoted.words.as_deref(), Some("one"));
+    content::delete(&mut open, &first).unwrap();
+    let gone = read::comment(&open.store, &first).unwrap().unwrap();
+    assert_eq!(gone.words, None, "a deleted quote shows as deleted");
+    assert_eq!(gone.note.unwrap().status, Status::Deleted);
+    assert_eq!(read::comment(&open.store, &post).unwrap(), None);
+}
