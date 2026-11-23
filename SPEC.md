@@ -871,6 +871,7 @@ Append-only, length-prefixed (a torn write loses only the last entry). One envel
 - Only one program writes a journal file at a time (file lock).
 
 **Identity logs** are kept once per client, not once per journal: a shared folder holds one file per identity, in the same format as a journal file. One person in many journals has one log, and a revocation reaches every journal at once. Exports and archives carry copies of the identity logs their entries need.
+- **Profile words:** next to each log, the body of that identity's latest `id.profile` (its display name and bio) is kept, and nothing older. A body is taken in only if it matches the latest profile's `body_hash` and its words follow the rules (§13.2, §8); otherwise it is ignored and the person shows without a display name. Exports carry these bodies with the logs.
 
 **On a client**, each journal has its own folder:
 ```
@@ -960,7 +961,7 @@ New-member experience:
 ### 14.4 Reconciliation
 - **Catch-up: Negentropy** pairwise over envelope IDs (few round trips even for tens of thousands of entries). Negentropy orders by timestamp for range-splitting efficiency only — claimed timestamps still never affect validity.
 - **Live: gossip** — per-journal topic swarm (iroh gossip); new entries arrive in seconds. Missed gossip is harmless; the next reconciliation fills gaps.
-- **Identity logs** of all authors sync alongside each journal (tiny; requested by identity ID with `WANT_LOG`). A peer sends at most 1,000 entries of one log, and each must belong to that log.
+- **Identity logs** of all authors sync alongside each journal (tiny; requested by identity ID with `WANT_LOG`). A peer sends at most 1,000 entries of one log, and each must belong to that log. `LOG` also carries the body of the log's latest `id.profile`, if the peer has it (at most one body), so display names travel with the log. A body whose hash matches no profile in the log is misbehavior.
 
 ### 14.5 Replication modes (local setting)
 | Mode | Envelopes | Bodies | Use |
@@ -1020,7 +1021,7 @@ are never reused.
  9 BODIES       { bodies }                     (≤1024)
 10 GONE         { ids }                        (asked for, but deleted or pruned)
 11 WANT_LOG     { identities }                 (≤256) → LOG
-12 LOG          { identity, entries }          (one identity's log; §14.4)
+12 LOG          { identity, entries, profile? } (one identity's log, and its latest profile body; §14.4)
 13 ANNOUNCE     { ids }                        (new entries; the only thing sent by gossip)
 14 PEERS        { node IDs }                   (≤64; only in subscribed streams)
 15 PROOF        { envelope, body }             (bad-body proof, §9.7)
