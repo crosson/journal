@@ -269,3 +269,27 @@ fn a_hidden_comment_shows_its_quotes_only_when_revealed() {
     let revealed = read::reveal(&store, &quoting).unwrap();
     assert_eq!(revealed.quotes, vec![forum.reply]);
 }
+
+#[test]
+fn read_results_go_out_as_plain_json() {
+    let forum = forum();
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_of(&forum.journal, dir.path());
+    let hex = |id: &Id| journal_daemon::hex::id_to_hex(id);
+    let list = read::posts(&store, Some(&forum.topic), Sort::LatestActivity, 0, NOW).unwrap();
+    let json = serde_json::to_value(&list).unwrap();
+    let hidden = json["posts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == hex(&forum.hidden).as_str())
+        .unwrap();
+    assert_eq!(hidden["topic"], hex(&forum.topic).as_str());
+    assert_eq!(hidden["title"], "");
+    assert_eq!(hidden["note"]["status"], "hidden");
+    assert_eq!(hidden["note"]["by"], hex(&BOB.id()).as_str());
+    assert_eq!(hidden["note"]["reason"], "off_topic");
+    let topics = serde_json::to_value(read::topics(&store).unwrap()).unwrap();
+    assert_eq!(topics[0]["id"], hex(&forum.topic).as_str());
+    assert_eq!(topics[0]["post_rights"], "members");
+}

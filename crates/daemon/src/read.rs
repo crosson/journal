@@ -7,6 +7,7 @@ use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, TopicRow
 use serde::{Deserialize, Serialize};
 
 use crate::error::DaemonError;
+use crate::json;
 use crate::markdown::to_html;
 
 /// Posts or comments per page.
@@ -35,20 +36,25 @@ pub enum StarWindow {
 }
 
 /// Why words are not shown, and who chose that (SPEC §9.5).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Note {
+    #[serde(serialize_with = "json::status")]
     pub status: Status,
     /// The mod or admin who hid or removed it, if known.
+    #[serde(serialize_with = "json::optional_id")]
     pub by: Option<Id>,
     /// The reason code's name, like "spam".
     pub reason: Option<String>,
 }
 
 /// A post as listed. The title is empty unless the post is shown.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PostItem {
+    #[serde(serialize_with = "json::id")]
     pub id: Id,
+    #[serde(serialize_with = "json::id")]
     pub topic: Id,
+    #[serde(serialize_with = "json::id")]
     pub author: Id,
     pub title: String,
     pub time: u64,
@@ -62,7 +68,7 @@ pub struct PostItem {
 }
 
 /// One page of a topic. Pinned posts come only with the first page.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PostList {
     pub pinned: Vec<PostItem>,
     pub posts: Vec<PostItem>,
@@ -71,7 +77,7 @@ pub struct PostList {
 }
 
 /// An open post: its row, and its words if shown.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PostDetail {
     pub item: PostItem,
     /// The words as written, for quoting and editing.
@@ -80,9 +86,11 @@ pub struct PostDetail {
     pub html: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommentItem {
+    #[serde(serialize_with = "json::id")]
     pub id: Id,
+    #[serde(serialize_with = "json::id")]
     pub author: Id,
     pub time: u64,
     /// The words, if shown.
@@ -90,29 +98,54 @@ pub struct CommentItem {
     /// The words as safe HTML, if shown.
     pub html: Option<String>,
     /// Comments this one quotes, if shown. Fetch each with `comment`.
+    #[serde(serialize_with = "json::ids")]
     pub quotes: Vec<Id>,
     pub note: Option<Note>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommentPage {
     pub comments: Vec<CommentItem>,
     pub more: bool,
 }
 
 /// Hidden or held words, when the reader asks to see them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Revealed {
     /// Posts have a title; comments don't.
     pub title: Option<String>,
     pub words: String,
     pub html: String,
     /// Comments a comment quotes.
+    #[serde(serialize_with = "json::ids")]
     pub quotes: Vec<Id>,
 }
 
-pub fn topics(store: &JournalStore) -> Result<Vec<TopicRow>, DaemonError> {
-    Ok(store.index().topic_rows()?)
+/// A topic as listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TopicItem {
+    #[serde(serialize_with = "json::id")]
+    pub id: Id,
+    pub title: String,
+    pub description: String,
+    /// Who may post: "members" or "mods".
+    pub post_rights: String,
+    pub archived: bool,
+}
+
+pub fn topics(store: &JournalStore) -> Result<Vec<TopicItem>, DaemonError> {
+    let rows = store.index().topic_rows()?;
+    Ok(rows.into_iter().map(topic_item).collect())
+}
+
+fn topic_item(row: TopicRow) -> TopicItem {
+    TopicItem {
+        id: row.id,
+        title: row.title,
+        description: row.description,
+        post_rights: row.post_rights,
+        archived: row.archived,
+    }
 }
 
 /// Set once the journal is archived: it is read-only (SPEC §7.2).
