@@ -33,6 +33,7 @@ pub struct TopicRow {
     pub description: String,
     pub post_rights: String,
     pub archived: bool,
+    pub order: u16,
 }
 
 /// A post as listed. Times are claimed, never trusted (SPEC §11).
@@ -64,11 +65,11 @@ const POST_COLUMNS: &str =
     "id, topic, author, title, time, last_activity, comments, stars, pin, locked, status";
 
 impl Index {
-    /// Every topic, by title.
+    /// Every topic, in the journal's order, then by title.
     pub fn topic_rows(&self) -> Result<Vec<TopicRow>, StoreError> {
         let mut query = self.conn.prepare(
-            "SELECT id, title, description, post_rights, archived FROM topics \
-             ORDER BY title, id",
+            "SELECT id, title, description, post_rights, archived, ord FROM topics \
+             ORDER BY ord, title, id",
         )?;
         let rows = query.query_map([], |row| {
             Ok((
@@ -77,11 +78,12 @@ impl Index {
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, bool>(4)?,
+                row.get::<_, u16>(5)?,
             ))
         })?;
         let mut found = Vec::new();
         for row in rows {
-            let (id, title, description, post_rights, archived) = row?;
+            let (id, title, description, post_rights, archived, order) = row?;
             if let Ok(id) = Id::from_bytes(&id) {
                 found.push(TopicRow {
                     id,
@@ -89,6 +91,7 @@ impl Index {
                     description,
                     post_rights,
                     archived,
+                    order,
                 });
             }
         }

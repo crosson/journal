@@ -48,11 +48,11 @@ pub fn create_topic(
     Ok(write_entry(open, &facts, Some(words))?)
 }
 
-/// Topics from the index, by title.
+/// Topics from the index, in the journal's order.
 pub fn list_topics(open: &OpenJournal) -> Result<Vec<TopicRow>, CliError> {
     let conn = open.store.index().connection();
     let mut query = conn
-        .prepare("SELECT id, title, post_rights, archived FROM topics ORDER BY title, id")
+        .prepare("SELECT id, title, post_rights, archived FROM topics ORDER BY ord, title, id")
         .map_err(journal_store::StoreError::from)?;
     let rows = query
         .query_map([], |row| {

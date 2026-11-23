@@ -135,6 +135,8 @@ pub struct TopicItem {
     /// Who may post: "members" or "mods".
     pub post_rights: String,
     pub archived: bool,
+    /// Where it goes in the topic list, lowest first.
+    pub order: u16,
 }
 
 pub fn topics(store: &JournalStore) -> Result<Vec<TopicItem>, DaemonError> {
@@ -149,6 +151,7 @@ fn topic_item(row: TopicRow) -> TopicItem {
         description: row.description,
         post_rights: row.post_rights,
         archived: row.archived,
+        order: row.order,
     }
 }
 

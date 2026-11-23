@@ -6,7 +6,8 @@ CREATE TABLE topics (
     title TEXT NOT NULL,
     description TEXT NOT NULL,
     post_rights TEXT NOT NULL,
-    archived INTEGER NOT NULL
+    archived INTEGER NOT NULL,
+    ord INTEGER NOT NULL
 ) STRICT;
 
 CREATE TABLE posts (

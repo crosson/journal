@@ -16,13 +16,14 @@ fn id(n: u8) -> Id {
     Id::hash_of(&[n])
 }
 
-fn topic(n: u8, title: &str) -> TopicView {
+fn topic(n: u8, title: &str, order: u16) -> TopicView {
     TopicView {
         id: id(n),
         title: title.to_string(),
         description: String::new(),
         post_rights: PostRights::Members,
         archived: false,
+        order,
     }
 }
 
@@ -60,7 +61,7 @@ fn index_with(posts: Vec<PostView>, comments: Vec<CommentView>) -> (tempfile::Te
     let dir = tempfile::tempdir().unwrap();
     let mut index = Index::create(&dir.path().join("index.db")).unwrap();
     let view = JournalView {
-        topics: vec![topic(1, "General"), topic(2, "Admin")],
+        topics: vec![topic(1, "General", 0), topic(2, "Admin", 1)],
         posts,
         comments,
         members: Vec::new(),
@@ -251,7 +252,7 @@ fn topics_and_single_posts_read_back() {
         .into_iter()
         .map(|t| t.title)
         .collect();
-    assert_eq!(topics, ["Admin", "General"]);
+    assert_eq!(topics, ["General", "Admin"], "by order, not by title");
     let row = index.post_row(&id(10)).unwrap().unwrap();
     assert_eq!((row.stars, row.status), (4, Status::Shown));
     assert!(index.post_row(&id(99)).unwrap().is_none());

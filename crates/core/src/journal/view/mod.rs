@@ -53,6 +53,8 @@ pub struct TopicView {
     pub description: String,
     pub post_rights: PostRights,
     pub archived: bool,
+    /// Where it goes in the topic list, lowest first.
+    pub order: u16,
 }
 
 /// A post. Title and words are the latest edit's, and empty once the post

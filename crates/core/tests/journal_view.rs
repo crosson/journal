@@ -9,7 +9,7 @@ use journal_core::cbor::Value;
 use journal_core::journal::{
     JournalView, PostRights, PostView, ReasonCode, Role, Status, Viewer, view_journal,
 };
-use journal_core::registry::comment_words_key;
+use journal_core::registry::{comment_words_key, topic_words_key};
 
 /// Alice makes a topic and Carol joins. Returns (journal, topic, Carol's admit).
 fn forum(journal: Journal) -> (Journal, Id, Id) {
@@ -281,4 +281,16 @@ fn comments_keep_their_quotes_until_removed() {
     assert_eq!(quotes_of(reply), vec![first], "an edit keeps the quotes");
     assert_eq!(quotes_of(first), Vec::<Id>::new());
     assert_eq!(quotes_of(gone), Vec::<Id>::new(), "deleted words are gone");
+}
+
+#[test]
+fn topics_keep_their_latest_order() {
+    let (mut journal, topic, carol) = forum(Journal::without_probation());
+    assert_eq!(view(&journal).topics[0].order, 1, "as made");
+    let words = Value::Map(vec![(Value::Uint(topic_words_key::ORDER), Value::Uint(5))]);
+    let moved = journal.add_with_content(ALICE, &update_topic(topic, None, None), &[carol], words);
+    journal.add(ALICE, &update_topic(topic, None, None), &[moved]);
+    let view = view(&journal);
+    assert_eq!(view.topics[0].order, 5, "a rename keeps the order");
+    assert_eq!(view.topics[0].title, "Renamed");
 }

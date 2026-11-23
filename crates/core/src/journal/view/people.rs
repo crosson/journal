@@ -1,5 +1,6 @@
 //! Topics, members, and the mod log as shown.
 
+use crate::fields::optional_uint;
 use crate::id::Id;
 use crate::journal::facts::JournalFacts;
 use crate::journal::members::Member;
@@ -24,7 +25,25 @@ impl Viewer<'_> {
             description: self.topic_text(id, topic_words_key::DESCRIPTION),
             post_rights: topic.post_rights,
             archived: topic.archived,
+            order: self.topic_order(id),
         })
+    }
+
+    /// The latest update that set the order, or what the topic was made
+    /// with. Checked words always fit in a u16 (SPEC §13.3).
+    fn topic_order(&self, topic: &Id) -> u16 {
+        let order_of = |entry: &Id| {
+            let words = self.words(entry)?;
+            let number = optional_uint(&words, topic_words_key::ORDER).ok()??;
+            u16::try_from(number).ok()
+        };
+        let updates: Vec<Id> = self
+            .pointing(topic, |f| matches!(f, JournalFacts::TopicUpdate { .. }))
+            .into_iter()
+            .filter(|update| order_of(update).is_some())
+            .collect();
+        let from = self.latest(&updates).unwrap_or(*topic);
+        order_of(&from).unwrap_or(0)
     }
 
     /// The latest update that set this field, or what the topic was made with.
