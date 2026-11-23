@@ -2,10 +2,11 @@
 // then the comment box.
 
 import * as api from "./api.js";
-import { commentActions, postActions } from "./actions.js";
+import { commentActions, commentChoices, postActions } from "./actions.js";
 import { button, el, setSafeHtml } from "./dom.js";
 import * as forms from "./forms.js";
 import { act, hooks } from "./hooks.js";
+import { openMenu } from "./menu.js";
 import { canReveal, noteText } from "./notes.js";
 import { canWrite, loadMoreComments, state } from "./state.js";
 import { ago } from "./time.js";
@@ -21,7 +22,7 @@ export function postBody(post) {
   } else {
     body.append(words(item.id, detail.html, item.note, item.topic));
   }
-  body.append(postActions(item, detail.words));
+  body.append(postActions(item));
   if (comments.length > 0) {
     const list = el("ol", "comments");
     for (const comment of comments) list.append(commentItem(item, comment));
@@ -43,6 +44,10 @@ function commentBox(item) {
 
 function commentItem(post, comment) {
   const item = el("li", "comment");
+  item.addEventListener("contextmenu", (event) => {
+    if (!canWrite() || keepBrowserMenu(event)) return;
+    openMenu(event, comment.id, commentChoices(post, comment));
+  });
   const meta = el("div", "meta", `${comment.author_name} · ${ago(comment.time)}`);
   meta.append(commentActions(post, comment));
   item.append(meta);
@@ -53,6 +58,13 @@ function commentItem(post, comment) {
     item.append(words(comment.id, comment.html, comment.note, post.topic));
   }
   return item;
+}
+
+// Right-clicking selected text or a text box keeps the usual menu, so
+// copy and paste still work there.
+function keepBrowserMenu(event) {
+  const typing = event.target.closest("textarea, input");
+  return Boolean(typing) || String(window.getSelection()).length > 0;
 }
 
 // Shown words, or the note in their place with a way to see them anyway.

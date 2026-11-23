@@ -2,9 +2,11 @@
 // open as drawers inside them. Clicks change the state, then redraw.
 
 import * as api from "./api.js";
+import { postChoices, starChoice } from "./actions.js";
 import { button, el } from "./dom.js";
 import * as forms from "./forms.js";
 import { act, hooks } from "./hooks.js";
+import { openMenu } from "./menu.js";
 import { noteText } from "./notes.js";
 import { postBody } from "./post.js";
 import {
@@ -23,6 +25,16 @@ let page = null;
 export function setUp(pageNode) {
   page = pageNode;
   hooks.drawTopic = drawTopic;
+  hooks.editPost = editPost;
+}
+
+// Open the post if it isn't, then edit it with its words filled in.
+async function editPost(post) {
+  if (!state.details.has(post.id)) await loadDetail(post.id);
+  state.postOpen.add(post.id);
+  const detail = state.details.get(post.id).detail;
+  forms.startEdit(post.id, detail.item.title, detail.words, post.topic);
+  await api.setDrawer(post.id, true);
 }
 
 export function drawAll() {
@@ -97,19 +109,32 @@ function postSection(post) {
     ? el("span", "title muted", noteText(post.note))
     : el("span", "title", post.title);
   head.append(dot(post.unread), title, postMeta(post));
+  head.addEventListener("contextmenu", (event) => {
+    if (!canWrite()) return;
+    openMenu(event, post.id, [starChoice(post), ...postChoices(post)]);
+  });
   article.append(head);
   if (open) article.append(postBody(post));
   return article;
 }
 
+// "Pinned · ~name · 3h ago · 2 comments · ★ 4 · Locked". The star is
+// gold if you starred it.
 function postMeta(post) {
   const meta = el("span", "meta");
-  const parts = [post.author_name, ago(post.time)];
-  if (post.comments > 0) parts.push(plural(post.comments, "comment"));
-  if (post.stars > 0) parts.push(`★ ${post.stars}`);
-  if (post.pinned) parts.unshift("Pinned");
-  if (post.locked) parts.push("Locked");
-  meta.textContent = parts.join(" · ");
+  const parts = [];
+  if (post.pinned) parts.push(el("span", "", "Pinned"));
+  parts.push(el("span", "", post.author_name), el("span", "", ago(post.time)));
+  if (post.comments > 0) parts.push(el("span", "", plural(post.comments, "comment")));
+  if (post.stars > 0 || post.starred) {
+    const count = post.stars > 0 ? ` ${post.stars}` : "";
+    parts.push(el("span", post.starred ? "stars mine" : "stars", `★${count}`));
+  }
+  if (post.locked) parts.push(el("span", "", "Locked"));
+  parts.forEach((part, at) => {
+    if (at > 0) meta.append(" · ");
+    meta.append(part);
+  });
   return meta;
 }
 

@@ -1,69 +1,122 @@
-// What you can do to a post or comment: star it, and the "…" menu with
-// edit and delete (yours) and mod tools (if you are a mod). Mod tools
-// stay out of sight until you open the menu.
+// What you can do to a post or comment. The same choices show in two
+// places: the "…" menu under an open post or on a comment line, and the
+// menu you get by right-clicking. Mod tools stay out of sight in both.
+//
+// A choice either runs at once ({ label, run }) or asks first
+// ({ label, ask }): delete asks "sure?", and hide, pin, and lock ask why.
 
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { addQuote, startEdit } from "./forms.js";
 import { hooks, write } from "./hooks.js";
-import { canWrite, isMine, isMod, state } from "./state.js";
+import { canWrite, findPost, isMine, isMod, state } from "./state.js";
 
-const REASONS = [
+export const REASONS = [
   ["spam", "spam"],
   ["off_topic", "off topic"],
   ["rules", "rules"],
   ["other", "other"],
 ];
 
-// The row under an open post's words.
-export function postActions(item, words) {
+function hasStar(postId) {
+  const listed = findPost(postId);
+  if (listed) return listed.starred;
+  return state.starred.get(postId) === true;
+}
+
+export function starChoice(post) {
+  const on = hasStar(post.id);
+  return {
+    label: on ? "Unstar" : "Star",
+    run: () => write(api.star(post.id, !on)),
+  };
+}
+
+// Your edit and delete, then mod tools. `post` is a listed post or an
+// open post's item; both have id, topic, author, note, pinned, locked.
+export function postChoices(post) {
+  const choices = [];
+  if (isMine(post) && !post.note) {
+    choices.push({ label: "Edit", run: () => hooks.editPost(post) });
+  }
+  if (isMine(post)) choices.push({ label: "Delete", ask: "delete" });
+  if (isMod()) {
+    choices.push(hideChoice(post));
+    choices.push(post.pinned
+      ? { label: "Unpin", run: () => write(api.pin(post.id, null)) }
+      : { label: "Pin", ask: "pin" });
+    choices.push(post.locked
+      ? { label: "Unlock", run: () => write(api.lock(post.id, null)) }
+      : { label: "Lock", ask: "lock" });
+  }
+  return choices;
+}
+
+export function commentChoices(post, comment) {
+  const choices = [];
+  if (comment.html !== null && !post.locked) {
+    choices.push({ label: "Quote", run: () => addQuote(post, comment.id) });
+  }
+  if (isMine(comment) && !comment.note) {
+    const edit = () => startEdit(comment.id, null, comment.words, post.topic);
+    choices.push({ label: "Edit", run: edit });
+  }
+  if (isMine(comment) && comment.note?.status !== "deleted") {
+    choices.push({ label: "Delete", ask: "delete" });
+  }
+  if (isMod()) choices.push(hideChoice(comment));
+  return choices;
+}
+
+function hideChoice(item) {
+  if (item.note?.status === "hidden") {
+    return { label: "Unhide", run: () => write(api.unhide(item.id)) };
+  }
+  return { label: "Hide", ask: "hide" };
+}
+
+// The answer to a question: delete, or hide, pin, or lock for a reason.
+export function answer(id, what, reason) {
+  const work = what === "delete" ? api.remove(id) : api[what](id, reason);
+  write(work.then(() => done(id)));
+}
+
+// The words of a question and its answers, as [label, pick] pairs.
+export function questionFor(id, what) {
+  if (what === "delete") {
+    return {
+      text: "Delete this for good?",
+      answers: [["Delete", () => answer(id, "delete", null), "danger"]],
+    };
+  }
+  const name = `${what[0].toUpperCase()}${what.slice(1)}`;
+  return {
+    text: `${name} because:`,
+    answers: REASONS.map(([reason, label]) => [label, () => answer(id, what, reason), ""]),
+  };
+}
+
+// The row under an open post's words: the star, then "…".
+export function postActions(item) {
   const row = el("div", "actions");
   if (!canWrite()) return row;
-  const on = state.starred.get(item.id) === true;
-  const label = on ? "★ Starred" : "☆ Star";
-  row.append(button(on ? "link starred" : "link", label, () => write(api.star(item.id, !on))));
-  const choices = [];
-  if (isMine(item) && !item.note) {
-    choices.push(["Edit", () => startEdit(item.id, item.title, words, item.topic)]);
-  }
-  if (isMine(item)) choices.push(["Delete", () => ask(item.id, "delete", item.topic)]);
-  if (isMod()) {
-    choices.push(hideChoice(item, item.topic));
-    choices.push(item.pinned
-      ? ["Unpin", () => write(api.pin(item.id, null))]
-      : ["Pin", () => ask(item.id, "pin", item.topic)]);
-    choices.push(item.locked
-      ? ["Unlock", () => write(api.lock(item.id, null))]
-      : ["Lock", () => ask(item.id, "lock", item.topic)]);
-  }
-  addMenu(row, item.id, item.topic, choices);
+  const on = hasStar(item.id);
+  const star = starChoice(item);
+  row.append(button(on ? "link starred" : "link", on ? "★ Starred" : "☆ Star", star.run));
+  addMenu(row, item.id, item.topic, postChoices(item));
   return row;
 }
 
-// The links on a comment's line: quote, and the "…" menu.
+// The links on a comment's line: quote, then "…" for the rest.
 export function commentActions(post, comment) {
   const row = el("span", "actions");
   if (!canWrite()) return row;
-  if (comment.html !== null && !post.locked) {
-    row.append(button("link", "Quote", () => addQuote(post, comment.id)));
-  }
-  const choices = [];
-  if (isMine(comment) && !comment.note) {
-    choices.push(["Edit", () => startEdit(comment.id, null, comment.words, post.topic)]);
-  }
-  if (isMine(comment) && comment.note?.status !== "deleted") {
-    choices.push(["Delete", () => ask(comment.id, "delete", post.topic)]);
-  }
-  if (isMod()) choices.push(hideChoice(comment, post.topic));
-  addMenu(row, comment.id, post.topic, choices);
+  const choices = commentChoices(post, comment);
+  const quote = choices.find((choice) => choice.label === "Quote");
+  if (quote) row.append(button("link", quote.label, quote.run));
+  const rest = choices.filter((choice) => choice !== quote);
+  addMenu(row, comment.id, post.topic, rest);
   return row;
-}
-
-function hideChoice(item, topicId) {
-  if (item.note?.status === "hidden") {
-    return ["Unhide", () => write(api.unhide(item.id))];
-  }
-  return ["Hide", () => ask(item.id, "hide", topicId)];
 }
 
 // "…", or the choices once it is open, or the question being asked.
@@ -71,14 +124,17 @@ function addMenu(row, id, topicId, choices) {
   if (choices.length === 0) return;
   const asking = state.asking.get(id);
   if (asking) {
-    row.append(question(id, asking, topicId));
+    row.append(inlineQuestion(id, asking, topicId));
     return;
   }
   if (!state.menus.has(id)) {
     row.append(button("link more-menu", "…", () => toggle(id, topicId)));
     return;
   }
-  for (const [label, choose] of choices) row.append(button("link", label, choose));
+  for (const choice of choices) {
+    const pick = choice.ask ? () => ask(id, choice.ask, topicId) : choice.run;
+    row.append(button("link", choice.label, pick));
+  }
   row.append(button("link quiet", "Close", () => toggle(id, topicId)));
 }
 
@@ -98,24 +154,17 @@ function done(id) {
   state.menus.delete(id);
 }
 
-// Delete asks "sure?"; hide, pin, and lock ask why (SPEC §6.2).
-function question(id, what, topicId) {
+function inlineQuestion(id, what, topicId) {
   const box = el("span", "question");
+  const { text, answers } = questionFor(id, what);
+  box.append(el("span", "", text));
+  for (const [label, pick, className] of answers) {
+    box.append(button(`link ${className}`, label, pick));
+  }
   const cancel = () => {
     done(id);
     hooks.drawTopic(topicId);
   };
-  if (what === "delete") {
-    box.append(el("span", "", "Delete this for good?"));
-    const yes = () => write(api.remove(id).then(() => done(id)));
-    box.append(button("link danger", "Delete", yes), button("link", "Keep", cancel));
-    return box;
-  }
-  box.append(el("span", "", `${what[0].toUpperCase()}${what.slice(1)} because:`));
-  for (const [reason, label] of REASONS) {
-    const choose = () => write(api[what](id, reason).then(() => done(id)));
-    box.append(button("link", label, choose));
-  }
-  box.append(button("link quiet", "Cancel", cancel));
+  box.append(button("link quiet", what === "delete" ? "Keep" : "Cancel", cancel));
   return box;
 }

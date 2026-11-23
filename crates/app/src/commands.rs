@@ -39,6 +39,8 @@ pub struct PostOut {
     pub post: PostItem,
     pub unread: bool,
     pub open: Option<bool>,
+    /// You starred it.
+    pub starred: bool,
 }
 
 #[derive(Serialize)]
@@ -116,20 +118,26 @@ pub async fn posts(
     let slot = state.slot();
     let opened = opened(&slot)?;
     let sort = opened.settings.sort;
-    let list = read::posts(
-        &opened.local()?.store,
-        topic.as_ref(),
-        sort,
-        start,
-        now_ms(),
-    )
-    .map_err(text)?;
-    let with_marks = |items: Vec<PostItem>| -> Vec<PostOut> {
+    let local = opened.local()?;
+    let list = read::posts(&local.store, topic.as_ref(), sort, start, now_ms()).map_err(text)?;
+    let ids: Vec<Id> = list
+        .pinned
+        .iter()
+        .chain(&list.posts)
+        .map(|p| p.id)
+        .collect();
+    let mine = match local.me.as_ref() {
+        Some(me) => read::starred_among(&local.store, &ids, &me.identity),
+        None => vec![false; ids.len()],
+    };
+    let mut stars = mine.into_iter();
+    let mut with_marks = |items: Vec<PostItem>| -> Vec<PostOut> {
         items
             .into_iter()
             .map(|post| PostOut {
                 unread: opened.settings.is_unread(&post.id, post.last_activity),
                 open: opened.settings.drawer(&post.id),
+                starred: stars.next().unwrap_or(false),
                 post,
             })
             .collect()

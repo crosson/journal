@@ -7,6 +7,8 @@ export const hooks = {
   refresh: async () => {},
   // Redraw one topic in place.
   drawTopic: () => {},
+  // Open a post and start editing it.
+  editPost: async () => {},
 };
 
 // Run a click's work; show what went wrong, if anything.
