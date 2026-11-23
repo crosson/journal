@@ -89,7 +89,7 @@ fn triggers_never_fire() {
     conn.execute_batch(
         "CREATE TRIGGER sneaky AFTER INSERT ON members
          BEGIN DELETE FROM topics; END;
-         INSERT INTO topics VALUES (x'01', 't', 'd', 'members', 0);
+         INSERT INTO topics VALUES (x'01', 't', 'd', 'members', 0, 0);
          INSERT INTO members VALUES (x'02', 'member', 0);",
     )
     .unwrap();
