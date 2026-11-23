@@ -44,6 +44,8 @@ pub struct Note {
     /// The mod or admin who hid or removed it, if known.
     #[serde(serialize_with = "json::optional_id")]
     pub by: Option<Id>,
+    /// Their name, like "~lusab-dorif".
+    pub by_name: Option<String>,
     /// The reason code's name, like "spam".
     pub reason: Option<String>,
 }
@@ -361,5 +363,11 @@ fn note_for(store: &JournalStore, id: &Id, status: Status) -> Result<Option<Note
         Some((who, reason)) => (Some(who), reason),
         None => (None, None),
     };
-    Ok(Some(Note { status, by, reason }))
+    let by_name = by.as_ref().map(name_of);
+    Ok(Some(Note {
+        status,
+        by,
+        by_name,
+        reason,
+    }))
 }

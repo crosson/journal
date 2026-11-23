@@ -290,6 +290,8 @@ fn read_results_go_out_as_plain_json() {
     assert_eq!(hidden["author_name"], name.as_str());
     assert_eq!(hidden["note"]["status"], "hidden");
     assert_eq!(hidden["note"]["by"], hex(&BOB.id()).as_str());
+    let bob = format!("~{}", journal_core::display::proquint_name(&BOB.id()));
+    assert_eq!(hidden["note"]["by_name"], bob.as_str());
     assert_eq!(hidden["note"]["reason"], "off_topic");
     let topics = serde_json::to_value(read::topics(&store).unwrap()).unwrap();
     assert_eq!(topics[0]["id"], hex(&forum.topic).as_str());
