@@ -48,6 +48,8 @@ pub struct JournalStore {
     index: Index,
     /// The members as the index shows them, to spot who changed.
     members: Vec<MemberView>,
+    /// Goes up each time something a reader can see changes.
+    change_count: u64,
 }
 
 const JOURNAL_FILE: &str = "journal.jrnl";
@@ -119,12 +121,14 @@ impl JournalStore {
             full_checks_seen: 0,
             index,
             members: Vec::new(),
+            change_count: 0,
         };
         if store.drop_removed_bodies(None)? {
             store.check_all(identities)?;
         }
         store.settle()?;
         store.refresh_index()?;
+        store.change_count = 0;
         Ok(store)
     }
 
@@ -167,12 +171,14 @@ impl JournalStore {
             full_checks_seen: 0,
             index: Index::create(&dir.join(INDEX_FILE))?,
             members: Vec::new(),
+            change_count: 0,
         };
         if store.drop_removed_bodies(None)? {
             store.check_all(identities)?;
         }
         store.settle()?;
         store.refresh_index()?;
+        store.change_count = 0;
         Ok(store)
     }
 
@@ -390,6 +396,12 @@ impl JournalStore {
         self.refresh_index()
     }
 
+    /// Goes up each time something a reader can see changes, so the app
+    /// knows when to look again. Starts at 0 when the journal opens.
+    pub fn change_count(&self) -> u64 {
+        self.change_count
+    }
+
     /// Bring the index up to date, redoing only the rows that changed.
     fn refresh_index(&mut self) -> Result<(), StoreError> {
         let changes = self.checker.take_changes();
@@ -397,6 +409,9 @@ impl JournalStore {
         let touched = viewer.touched(&changes, &self.members);
         self.index.update(&viewer, &touched)?;
         self.members = viewer.members();
+        if !touched.is_empty() {
+            self.change_count += 1;
+        }
         Ok(())
     }
 

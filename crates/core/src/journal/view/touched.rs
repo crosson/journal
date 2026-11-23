@@ -22,6 +22,20 @@ pub enum Touched {
     },
 }
 
+impl Touched {
+    /// True if no row changed.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Touched::Everything => false,
+            Touched::Rows {
+                entries,
+                members,
+                topics,
+            } => entries.is_empty() && members.is_empty() && topics.is_empty(),
+        }
+    }
+}
+
 impl Viewer<'_> {
     /// The rows these changes touched. `members_before` is the member list
     /// as it was before them.
