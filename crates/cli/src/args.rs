@@ -16,6 +16,9 @@ pub enum Command {
         private: bool,
     },
     ListJournals,
+    Demo {
+        name: String,
+    },
     Fork {
         journal: String,
         name: String,
@@ -223,6 +226,12 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             private,
         },
         ["journals"] => Command::ListJournals,
+        ["demo"] => Command::Demo {
+            name: "Demo".to_string(),
+        },
+        ["demo", name] => Command::Demo {
+            name: name.to_string(),
+        },
         [journal, "topic", "create", title] => Command::CreateTopic {
             journal: journal.to_string(),
             title: title.to_string(),
@@ -399,6 +408,8 @@ not inside a journal:
                         found a journal with a fresh identity; the Classic
                         forum (Admin + General topics, pinned Rules) unless
                         --blank; --private shares it only with members
+  demo [NAME]           make a fake journal full of posts to try the app with
+                        (use a fresh --home; default name Demo)
   join LINK [--via ADDRESS] [--lan]
                         join over the network, from the link's peers;
                         ADDRESS (IP:PORT, or NODE_ID@IP:PORT) says where

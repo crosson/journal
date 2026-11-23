@@ -8,6 +8,8 @@ pub mod archive;
 pub mod args;
 mod commands;
 pub mod content;
+pub mod demo;
+mod demo_text;
 pub mod error;
 pub mod export;
 pub mod fork;

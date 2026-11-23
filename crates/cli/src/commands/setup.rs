@@ -24,6 +24,7 @@ pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<
             private,
         } => create_journal(home, &name, blank, private, out)?,
         Command::ListJournals => list_journals(home, out)?,
+        Command::Demo { name } => make_demo(home, &name, out)?,
         Command::Fork {
             journal,
             name,
@@ -117,6 +118,23 @@ fn new_identity(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
         "Made identity {}: {}",
         identity.branch,
         digest_hex(&identity.id)
+    )?;
+    Ok(())
+}
+
+fn make_demo(home: &Home, name: &str, out: &mut impl Write) -> Result<(), CliError> {
+    let seed = crate::seed_file::read_seed(home)?;
+    let made = crate::demo::make(home, &seed, name)?;
+    writeln!(
+        out,
+        "Made '{name}': {} posts, {} comments, {} stars by {} made-up people and you.",
+        made.posts, made.comments, made.stars, made.people
+    )?;
+    writeln!(out, "ID: {}", digest_hex(&made.journal))?;
+    writeln!(
+        out,
+        "Try it: JOURNAL_HOME={} cargo run -p journal-app",
+        home.dir().display()
     )?;
     Ok(())
 }
