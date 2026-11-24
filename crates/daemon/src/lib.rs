@@ -32,6 +32,7 @@ pub mod settings;
 pub mod sign;
 pub mod sync_status;
 pub mod topics;
+pub mod waiting;
 pub mod write;
 
 pub use error::DaemonError;
