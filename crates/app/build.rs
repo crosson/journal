@@ -53,6 +53,8 @@ const COMMANDS: &[&str] = &[
     "devices",
     "renew_device",
     "change_passphrase",
+    "journal_info",
+    "make_invite",
 ];
 
 fn main() {

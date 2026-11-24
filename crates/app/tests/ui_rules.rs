@@ -145,7 +145,8 @@ fn every_command_is_listed_allowed_and_handled() {
             || main.contains(&format!("forking::{command},"))
             || main.contains(&format!("status::{command},"))
             || main.contains(&format!("approvals::{command},"))
-            || main.contains(&format!("devices::{command},"));
+            || main.contains(&format!("devices::{command},"))
+            || main.contains(&format!("info::{command},"));
         assert!(handled, "{command} is not handled");
     }
     // Nothing else: only our commands and the two event calls.

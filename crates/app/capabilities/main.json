@@ -12,6 +12,8 @@
     "allow-devices",
     "allow-renew-device",
     "allow-change-passphrase",
+    "allow-journal-info",
+    "allow-make-invite",
     "allow-open-journal",
     "allow-topics",
     "allow-posts",

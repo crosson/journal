@@ -112,3 +112,8 @@ export const devices = () => call("devices");
 // A fresh year for this device's cert. Needs your passphrase.
 export const renewDevice = (passphrase) => call("renew_device", { passphrase });
 export const changePassphrase = (old, next) => call("change_passphrase", { old, new: next });
+
+// The open journal's info page.
+export const journalInfo = () => call("journal_info");
+// An invite link for `uses` people.
+export const makeInvite = (uses) => call("make_invite", { uses });

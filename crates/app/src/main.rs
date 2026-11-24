@@ -11,6 +11,7 @@ mod create;
 mod devices;
 mod forking;
 mod guard;
+mod info;
 mod join;
 mod notify;
 mod people;
@@ -90,6 +91,8 @@ fn main() {
             devices::devices,
             devices::renew_device,
             devices::change_passphrase,
+            info::journal_info,
+            info::make_invite,
         ])
         .setup(|app| {
             open_window(app)?;
