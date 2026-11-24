@@ -58,6 +58,21 @@ body {
 #status[data-state="up_to_date"]::before { background: #7cbf8a; }
 #status[data-state="offline"]::before { background: #d6a35c; }
 
+/* The journal's info page. */
+#status { cursor: pointer; }
+.info-page h2 { font-size: 1rem; margin: 1.5rem 0 0.4rem; }
+.info-line { margin: 0.2rem 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.invite-link {
+  display: block;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.7rem;
+  border-left: 2px solid var(--accent);
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 /* Your devices, and the You button in the bar. */
 .device { display: flex; gap: 1rem; align-items: baseline; padding: 0.3rem 0; }
 .device .meta { font-size: 0.85rem; }

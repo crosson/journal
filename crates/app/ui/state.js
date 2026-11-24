@@ -43,6 +43,8 @@ export const state = {
   searchOpen: false,
   // The mods' waiting-for-approval page is showing.
   waitingOpen: false,
+  // The journal's info page is showing.
+  infoOpen: false,
   // A setup page (seed, passphrase) is showing. Nothing else may draw
   // over it, or what you are typing would vanish.
   setupOpen: false,
@@ -70,6 +72,7 @@ export function resetJournal() {
   state.noticesOpen = false;
   state.searchOpen = false;
   state.waitingOpen = false;
+  state.infoOpen = false;
 }
 
 export function draft(key) {

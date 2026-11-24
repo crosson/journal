@@ -42,7 +42,16 @@ async function toggle(name, open) {
     if (journal.unseen > 0) row.append(el("span", "journal-new", String(journal.unseen)));
     list.append(row);
   }
-  const start = button("journal-row start first", "", () => {
+  const current = journals.find((journal) => journal.id === name.dataset.current);
+  if (current) {
+    const about = button("journal-row start first", "", () => {
+      close();
+      hooks.openInfo();
+    });
+    about.append(el("span", "journal-name", `About ${current.name}…`));
+    list.append(about);
+  }
+  const start = button(current ? "journal-row start" : "journal-row start first", "", () => {
     close();
     hooks.startJournal();
   });
@@ -54,7 +63,6 @@ async function toggle(name, open) {
   });
   join.append(el("span", "journal-name", "Join a journal…"));
   list.append(join);
-  const current = journals.find((journal) => journal.id === name.dataset.current);
   if (current) {
     const fork = button("journal-row start", "", () => {
       close();

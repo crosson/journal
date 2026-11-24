@@ -30,6 +30,9 @@ export const hooks = {
   // Show the mods' waiting page, and go back to the topics.
   openWaiting: () => {},
   closeWaiting: () => {},
+  // Show the journal's info page, and go back to the topics.
+  openInfo: () => {},
+  closeInfo: () => {},
 };
 
 // Run a click's work; show what went wrong, if anything.

@@ -18,6 +18,7 @@ import * as joining from "./joinpage.js";
 import * as forking from "./forkpage.js";
 import * as finder from "./searchpage.js";
 import * as waits from "./waitingpage.js";
+import * as about from "./infopage.js";
 import { searchButton } from "./bell.js";
 import { setOpening, startStatus } from "./statusbar.js";
 import { sigil } from "./sigil.js";
@@ -73,6 +74,9 @@ async function start() {
   forking.setUp(page);
   finder.setUp(page);
   waits.setUp(page);
+  about.setUp(page);
+  hooks.openInfo = () => openInfo().catch(report);
+  hooks.closeInfo = closePage;
   hooks.openWaiting = () => openWaiting().catch(report);
   hooks.closeWaiting = closePage;
   hooks.openSearch = openSearch;
@@ -103,6 +107,9 @@ async function begin() {
   const start = all.find((journal) => journal.last) ?? all[0];
   await openJournal(start.id);
 }
+
+// The journal open now: { id, name, sigil }.
+let currentJournal = null;
 
 let wired = false;
 
@@ -152,6 +159,7 @@ async function openJournal(id) {
   try {
     await wireUp();
     const open = await api.openJournal(id);
+    currentJournal = open;
     resetJournal();
     finder.clearSearch();
     away.hidden = true;
@@ -223,28 +231,35 @@ let topicsScroll = 0;
 
 function onTopics() {
   return (
-    state.personId === null && !state.noticesOpen && !state.searchOpen && !state.waitingOpen
+    state.personId === null &&
+    !state.noticesOpen &&
+    !state.searchOpen &&
+    !state.waitingOpen &&
+    !state.infoOpen
   );
+}
+
+// Leave whatever page is showing, keeping your place in the topics.
+function leavePage() {
+  if (onTopics()) topicsScroll = window.scrollY;
+  state.setupOpen = false;
+  state.searchOpen = false;
+  state.personId = null;
+  state.noticesOpen = false;
+  state.waitingOpen = false;
+  state.infoOpen = false;
 }
 
 // Show the search page; your last search is still there.
 function openSearch() {
-  if (onTopics()) topicsScroll = window.scrollY;
-  state.personId = null;
-  state.noticesOpen = false;
-  state.setupOpen = false;
-  state.waitingOpen = false;
+  leavePage();
   state.searchOpen = true;
   finder.drawSearch();
   window.scrollTo(0, 0);
 }
 
 async function openPerson(id) {
-  if (onTopics()) topicsScroll = window.scrollY;
-  state.setupOpen = false;
-  state.searchOpen = false;
-  state.noticesOpen = false;
-  state.waitingOpen = false;
+  leavePage();
   state.personId = id;
   await people.loadPerson(id);
   people.drawPerson();
@@ -254,11 +269,7 @@ async function openPerson(id) {
 // Show your notices. Looking at them marks them seen; the new ones keep
 // their dot until you leave.
 async function openNotices() {
-  if (onTopics()) topicsScroll = window.scrollY;
-  state.setupOpen = false;
-  state.searchOpen = false;
-  state.personId = null;
-  state.waitingOpen = false;
+  leavePage();
   state.noticesOpen = true;
   away.hidden = true;
   await bells.loadNotices();
@@ -270,15 +281,22 @@ async function openNotices() {
 
 // Show what waits for a mod.
 async function openWaiting() {
-  if (onTopics()) topicsScroll = window.scrollY;
-  state.setupOpen = false;
-  state.searchOpen = false;
-  state.personId = null;
-  state.noticesOpen = false;
+  leavePage();
   state.waitingOpen = true;
   away.hidden = true;
   await waits.loadWaiting(waitingNode);
   waits.drawWaiting();
+  window.scrollTo(0, 0);
+}
+
+// The open journal's info page.
+async function openInfo() {
+  if (!currentJournal) return;
+  leavePage();
+  state.infoOpen = true;
+  away.hidden = true;
+  await about.loadInfo(currentJournal);
+  about.drawInfo();
   window.scrollTo(0, 0);
 }
 
@@ -290,6 +308,7 @@ function closePage() {
   state.noticesOpen = false;
   state.searchOpen = false;
   state.waitingOpen = false;
+  state.infoOpen = false;
   drawAll();
   window.scrollTo(0, topicsScroll);
 }
@@ -303,6 +322,9 @@ async function drawCurrent() {
     // Leave a setup or search page alone; it redraws itself.
   } else if (state.waitingOpen) {
     waits.drawWaiting();
+  } else if (state.infoOpen) {
+    await about.loadInfo(currentJournal);
+    about.drawInfo();
   } else if (state.noticesOpen) {
     await bells.loadNotices();
     bells.drawNotices();
