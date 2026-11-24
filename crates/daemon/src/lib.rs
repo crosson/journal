@@ -12,6 +12,7 @@ pub mod fork_join;
 pub mod found;
 pub mod hex;
 pub mod home;
+pub mod info;
 pub mod journals;
 pub mod json;
 pub mod known_peers;
