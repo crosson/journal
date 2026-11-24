@@ -499,3 +499,15 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .snippet { color: var(--quiet); font-size: 0.9rem; }
 .snippet mark { background: none; color: var(--text); font-weight: 600; }
 .search-result .meta { font-size: 0.8rem; }
+
+/* Comments sit indented under their post, with a faint line down the
+   left, so they read as the post's and not as the next post. */
+.post-body > .comments,
+.post-body > .composer,
+.post-body > .more,
+.post-body > .note {
+  margin-left: 1.5rem;
+  padding-left: 1rem;
+  border-left: 2px solid var(--open-line);
+}
+.post-body > .comments .comment:first-child { border-top: none; }
