@@ -11,6 +11,7 @@ import { nameFor, ownName, sigil } from "./sigil.js";
 import { isMod, state } from "./state.js";
 import { ago } from "./time.js";
 import { letOffButton, probationText } from "./waitingpage.js";
+import { devicesBox, passphraseForm } from "./yourpage.js";
 
 let page = null;
 // What the page shows: { info, posts, more, fullPrint, offer, typed }.
@@ -23,9 +24,12 @@ export function setUp(pageNode) {
 export async function loadPerson(id) {
   const info = await api.person(id);
   const list = await api.postsBy(id, 0);
+  const yours = Boolean(state.you) && state.you.id === id;
+  const devices = yours ? await api.devices() : [];
   const same = shown && shown.info.id === id;
   shown = {
     info,
+    devices,
     posts: list.posts,
     more: list.more,
     fullPrint: same && shown.fullPrint,
@@ -55,8 +59,16 @@ export function drawPerson() {
   view.append(fingerprint(info));
   if (info.probation) view.append(probationLine(info));
   // Petnames are for other people; your own page has your words instead.
-  if (you) view.append(nameForm(info), backupBox(drawPerson));
-  else view.append(petnameForm(info));
+  if (you) {
+    view.append(
+      nameForm(info),
+      backupBox(drawPerson),
+      passphraseForm(drawPerson),
+      devicesBox(shown.devices, () => act(reloadPerson(info.id))),
+    );
+  } else {
+    view.append(petnameForm(info));
+  }
   view.append(postList(info));
   page.replaceChildren(view);
 }
@@ -67,6 +79,11 @@ function probationLine(info) {
   line.append(`On probation: ${probationText(info)}. `);
   if (isMod()) line.append(letOffButton(info.id));
   return line;
+}
+
+async function reloadPerson(id) {
+  await loadPerson(id);
+  drawPerson();
 }
 
 function roleText(info, you) {

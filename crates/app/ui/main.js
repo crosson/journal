@@ -20,6 +20,8 @@ import * as finder from "./searchpage.js";
 import * as waits from "./waitingpage.js";
 import { searchButton } from "./bell.js";
 import { setOpening, startStatus } from "./statusbar.js";
+import { sigil } from "./sigil.js";
+import { needsRenewing } from "./yourpage.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
@@ -30,6 +32,12 @@ const away = document.getElementById("away");
 const seedWarning = document.getElementById("seed-warning");
 const bell = makeBell();
 const waitingNode = waits.waitingButton();
+const renewWarning = document.getElementById("renew-warning");
+const youButton = button("you-button", "", () => {
+  if (state.you) hooks.openPerson(state.you.id);
+});
+youButton.setAttribute("aria-label", "You");
+youButton.title = "You";
 
 // Wait this long after a change, so a burst of sync is one redraw.
 const SETTLE_MS = 300;
@@ -73,6 +81,7 @@ async function start() {
   hooks.startJournal = startJournal;
   hooks.joinJournal = joinJournal;
   document.getElementById("bar-right").prepend(waitingNode, searchButton(), bell);
+  document.getElementById("bar-right").append(youButton);
   await begin();
 }
 
@@ -153,10 +162,30 @@ async function openJournal(id) {
     drawAll();
     window.scrollTo(0, 0);
     await waits.loadWaiting(waitingNode);
+    drawYouButton();
   } finally {
     setOpening(false);
   }
   await showAway();
+  await warnIfRenewing();
+}
+
+// Your sigil in the bar opens your own page.
+function drawYouButton() {
+  youButton.replaceChildren();
+  youButton.hidden = !state.you;
+  if (state.you) youButton.append(sigil(state.you.sigil));
+}
+
+// This computer's cert here runs out soon (SPEC §4.4): say so once.
+async function warnIfRenewing() {
+  renewWarning.hidden = true;
+  if (!state.you || !state.you.member) return;
+  const devices = await api.devices();
+  if (!needsRenewing(devices)) return;
+  renewWarning.replaceChildren("This computer's key for this journal runs out soon. ");
+  renewWarning.append(button("link", "Renew it", () => hooks.openPerson(state.you.id)));
+  renewWarning.hidden = false;
 }
 
 function setUpSort() {
