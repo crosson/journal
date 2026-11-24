@@ -35,6 +35,10 @@ const COMMANDS: &[&str] = &[
     "mark_notices_seen",
     "set_watch",
     "set_notify_level",
+    "seed_state",
+    "new_seed_words",
+    "save_seed",
+    "protect_seed",
 ];
 
 fn main() {

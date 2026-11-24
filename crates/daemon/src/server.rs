@@ -33,6 +33,8 @@ pub struct Server {
 impl Server {
     /// Start the node and serve every journal in this home.
     pub async fn start(home: &Home, network: Network) -> Result<Server, DaemonError> {
+        // On the app's first run the folders aren't there yet.
+        home.make_folders()?;
         let node = Node::start(node_key(home)?, network)
             .await
             .map_err(|e| DaemonError::Network(e.to_string()))?;

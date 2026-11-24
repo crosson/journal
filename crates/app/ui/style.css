@@ -404,3 +404,24 @@ button:focus-visible, select:focus-visible {
 .notice .notice-words { flex: 1; }
 .notice.new .notice-words { color: var(--text); }
 .notice .meta { font-size: 0.85rem; white-space: nowrap; }
+
+/* First-run setup. */
+.setup-page { padding: 2rem 1.25rem 3rem; max-width: 36rem; display: flex; flex-direction: column; gap: 0.8rem; }
+.setup-page h1 { font-size: 1.4rem; margin: 0; }
+.setup-page p { margin: 0; }
+.seed-words {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.3rem 1rem;
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+  font-family: ui-monospace, monospace;
+  color: var(--text);
+}
+.field { display: flex; flex-direction: column; gap: 0.2rem; }
+#seed-warning {
+  margin: 0;
+  padding: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  color: #e3c06a;
+}

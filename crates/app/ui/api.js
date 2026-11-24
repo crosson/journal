@@ -63,3 +63,9 @@ export const markNoticesSeen = () => call("mark_notices_seen");
 export const setWatch = (post, on) => call("set_watch", { post, on });
 // "all", "replies_and_mentions", or "none".
 export const setNotifyLevel = (level) => call("set_notify_level", { level });
+
+// Your seed (SPEC §4.1): "none", "plain", or "sealed".
+export const seedState = () => call("seed_state");
+export const newSeedWords = () => call("new_seed_words");
+export const saveSeed = (words, passphrase) => call("save_seed", { words, passphrase });
+export const protectSeed = (passphrase) => call("protect_seed", { passphrase });

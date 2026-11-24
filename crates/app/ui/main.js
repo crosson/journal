@@ -12,12 +12,14 @@ import * as people from "./personpage.js";
 import * as bells from "./noticepage.js";
 import { makeBell, setCount } from "./bell.js";
 import { button } from "./dom.js";
+import * as setup from "./setuppage.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
 const sort = document.getElementById("sort");
 const problem = document.getElementById("problem");
 const away = document.getElementById("away");
+const seedWarning = document.getElementById("seed-warning");
 const bell = makeBell();
 
 // Wait this long after a change, so a burst of sync is one redraw.
@@ -36,6 +38,7 @@ function report(error) {
   }, PROBLEM_MS);
 }
 
+// Once, at start: connect the pages, then open.
 async function start() {
   hooks.report = report;
   hooks.refresh = redraw;
@@ -46,7 +49,19 @@ async function start() {
   setUp(page);
   people.setUp(page);
   bells.setUp(page);
+  setup.setUp(page);
   document.getElementById("bar-right").prepend(bell);
+  await begin();
+}
+
+// Set up your seed if there is none yet, then open your first journal.
+async function begin() {
+  const seed = await api.seedState();
+  if (seed === "none") {
+    setup.startSetup(() => begin().catch(report));
+    return;
+  }
+  if (seed === "plain") offerProtect();
   const all = await api.journals();
   if (all.length === 0) {
     page.append(el("p", "quiet", "No journals yet. Make one with the CLI."));
@@ -54,6 +69,7 @@ async function start() {
   }
   const open = await api.openJournal(all[0].id);
   name.replaceChildren(sigil(open.sigil), el("span", "", open.name));
+  document.getElementById("bar-right").hidden = false;
   await setUpSort();
   await loadAll();
   drawAll();
@@ -146,6 +162,22 @@ async function drawCurrent() {
   } else {
     drawAll();
   }
+}
+
+// The CLI's seed has no lock; offer one (SPEC §4.1).
+function offerProtect() {
+  seedWarning.replaceChildren("Your seed is stored without a passphrase. ");
+  const lock = () => {
+    seedWarning.hidden = true;
+    setup.startProtect(() => closeAfterSetup());
+  };
+  seedWarning.append(button("link", "Lock it", lock));
+  seedWarning.hidden = false;
+}
+
+// After protecting the seed, back to the topics.
+function closeAfterSetup() {
+  drawAll();
 }
 
 // On opening the app: what came while you were away (SPEC §12.1).

@@ -1,0 +1,56 @@
+//! The page's calls for your seed (SPEC §4.1): first-run setup, and
+//! protecting the CLI's plain seed. The seed itself never stays in the
+//! app: it is sealed with your passphrase right away.
+
+use journal_core::Seed;
+use journal_daemon::seed_store::{self, SeedState};
+use tauri::State;
+
+use crate::state::AppState;
+
+type Reply<T> = Result<T, String>;
+
+/// "none" (first run), "plain" (the CLI's unprotected seed), or "sealed".
+#[tauri::command]
+pub async fn seed_state(state: State<'_, AppState>) -> Reply<&'static str> {
+    Ok(match seed_store::seed_state(&state.home) {
+        SeedState::None => "none",
+        SeedState::Plain => "plain",
+        SeedState::Sealed => "sealed",
+    })
+}
+
+/// 24 fresh words to write down. Nothing is saved until `save_seed`.
+#[tauri::command]
+pub async fn new_seed_words() -> Reply<String> {
+    let seed = seed_store::new_seed().map_err(|e| e.to_string())?;
+    Ok(seed.to_words())
+}
+
+/// Seal these words with this passphrase as this home's seed. Only on the
+/// first run: an existing seed is never replaced.
+#[tauri::command]
+pub async fn save_seed(state: State<'_, AppState>, words: String, passphrase: String) -> Reply<()> {
+    if seed_store::seed_state(&state.home) != SeedState::None {
+        return Err("this home already has a seed".to_string());
+    }
+    let seed = Seed::from_words(&tidy_words(&words))
+        .map_err(|_| "those aren't 24 seed words; check each one".to_string())?;
+    state.home.make_folders().map_err(|e| e.to_string())?;
+    seed_store::seal(&state.home, &seed, &passphrase).map_err(|e| e.to_string())
+}
+
+/// Seal the CLI's plain seed with a passphrase, and remove the plain file.
+#[tauri::command]
+pub async fn protect_seed(state: State<'_, AppState>, passphrase: String) -> Reply<()> {
+    seed_store::protect_plain(&state.home, &passphrase).map_err(|e| e.to_string())
+}
+
+/// Words as people type or paste them: any spacing, any case.
+fn tidy_words(words: &str) -> String {
+    words
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}

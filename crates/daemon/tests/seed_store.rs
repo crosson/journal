@@ -147,3 +147,16 @@ fn the_normal_cost_is_strong() {
     const { assert!(Cost::NORMAL.memory_kib >= 64 * 1024) };
     const { assert!(Cost::NORMAL.passes >= 3) };
 }
+
+/// How long a real seal takes; run by hand:
+/// cargo test -p journal-daemon --test seed_store time_a_real_seal -- --ignored --nocapture
+#[test]
+#[ignore]
+fn time_a_real_seal() {
+    let (_dir, home) = home();
+    let start = std::time::Instant::now();
+    seed_store::seal(&home, &seed(), PASS).unwrap();
+    let sealed = start.elapsed();
+    seed_store::unseal(&home, PASS).unwrap();
+    eprintln!("seal {sealed:?}, unseal {:?}", start.elapsed() - sealed);
+}

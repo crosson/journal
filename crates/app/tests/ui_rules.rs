@@ -138,7 +138,8 @@ fn every_command_is_listed_allowed_and_handled() {
         let handled = main.contains(&format!("commands::{command},"))
             || main.contains(&format!("writes::{command},"))
             || main.contains(&format!("people::{command},"))
-            || main.contains(&format!("notify::{command},"));
+            || main.contains(&format!("notify::{command},"))
+            || main.contains(&format!("seed::{command},"));
         assert!(handled, "{command} is not handled");
     }
     // Nothing else: only our commands and the two event calls.

@@ -9,6 +9,7 @@ mod commands;
 mod guard;
 mod notify;
 mod people;
+mod seed;
 mod state;
 mod writes;
 
@@ -65,6 +66,10 @@ fn main() {
             notify::mark_notices_seen,
             notify::set_watch,
             notify::set_notify_level,
+            seed::seed_state,
+            seed::new_seed_words,
+            seed::save_seed,
+            seed::protect_seed,
         ])
         .setup(|app| {
             open_window(app)?;
