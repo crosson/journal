@@ -25,6 +25,12 @@ pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<
         } => create_journal(home, &name, blank, private, out)?,
         Command::ListJournals => list_journals(home, out)?,
         Command::Demo { name } => make_demo(home, &name, out)?,
+        Command::SetName { journal, name, bio } => {
+            let seed = crate::seed_file::read_seed(home)?;
+            let open = journals::open(home, &journal)?;
+            me::set_profile(home, &seed, &open.me, Some(&name), bio.as_deref())?;
+            writeln!(out, "Others now see you as '{}' here.", name.trim())?;
+        }
         Command::Fork {
             journal,
             name,

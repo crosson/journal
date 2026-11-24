@@ -10,7 +10,11 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
-use journal_core::identity::{Action, DeviceCert, DeviceKind, IdentityFacts, JournalScope};
+use journal_core::cbor::Value;
+use journal_core::identity::{
+    Action, DeviceCert, DeviceKind, IdentityFacts, JournalScope, build_identity, read_profile,
+};
+use journal_core::registry::profile_words_key;
 use journal_core::{Id, PublicKey, SecretKey, Seed, SignedEnvelope, next_root_hash, root_key};
 use journal_store::IdentityStore;
 
@@ -21,6 +25,9 @@ use crate::sign::{Draft, now_ms, random_32, sign_draft};
 
 /// One year, in milliseconds: the default app cert expiry (SPEC §4.4).
 const YEAR_MS: u64 = 365 * 24 * 60 * 60 * 1000;
+
+/// How far along your seed we look for your current root key.
+const MAX_ROTATIONS: u32 = 1024;
 
 const APP_ACTIONS: [Action; 7] = [
     Action::Post,
@@ -97,6 +104,71 @@ pub fn sign_identity(
     let draft = identity_draft(&cert, Some(id), Some(first.id), 1, first.envelope.ts);
     let second = sign_draft(draft, root)?.entry;
     Ok(vec![first, second])
+}
+
+/// Set what you say about yourself: your display name, and maybe a bio
+/// (SPEC §4.7, §13.2). It is signed with your current root key, so it
+/// needs your seed. `None` leaves a word out.
+pub fn set_profile(
+    home: &Home,
+    seed: &Seed,
+    me: &MyIdentity,
+    display_name: Option<&str>,
+    bio: Option<&str>,
+) -> Result<Id, DaemonError> {
+    let store = IdentityStore::open(&home.identities_dir())?;
+    let log = store.entries(&me.id)?;
+    let state = build_identity(&me.id, &log).map_err(|_| DaemonError::BadMeFile(me.branch))?;
+    let root =
+        current_root(seed, me.branch, &state.root).ok_or(DaemonError::BadMeFile(me.branch))?;
+    let head = log
+        .iter()
+        .find(|e| e.id == state.head)
+        .ok_or(DaemonError::BadMeFile(me.branch))?;
+    let (entry, body) = sign_profile(&root, &me.id, head, display_name, bio)?;
+    store.add(&entry)?;
+    store.add_profile(&me.id, &body)?;
+    Ok(entry.id)
+}
+
+/// An `id.profile` entry after `head` in this identity's log, and its
+/// body. The words are checked first, so a bad name never gets signed.
+pub fn sign_profile(
+    root: &SecretKey,
+    identity: &Id,
+    head: &SignedEnvelope,
+    display_name: Option<&str>,
+    bio: Option<&str>,
+) -> Result<(SignedEnvelope, Vec<u8>), DaemonError> {
+    let mut words = Vec::new();
+    if let Some(name) = display_name {
+        let name = Value::Text(name.trim().to_string());
+        words.push((Value::Uint(profile_words_key::DISPLAY_NAME), name));
+    }
+    if let Some(bio) = bio {
+        let bio = Value::Text(bio.to_string());
+        words.push((Value::Uint(profile_words_key::BIO), bio));
+    }
+    let mut draft = identity_draft(
+        &IdentityFacts::Profile,
+        Some(*identity),
+        Some(head.id),
+        head.envelope.seq + 1,
+        head.envelope.ts,
+    );
+    draft.words = Some(Value::Map(words));
+    let signed = sign_draft(draft, root)?;
+    let body = signed.body.ok_or(DaemonError::NotAccepted)?;
+    read_profile(&body, &Id::hash_of(&body)).map_err(|_| DaemonError::BadProfile)?;
+    Ok((signed.entry, body))
+}
+
+/// Your root key now: the first one from your seed whose public half the
+/// log names. Each rotation moves one step along (SPEC §4.1).
+fn current_root(seed: &Seed, branch: u32, root: &PublicKey) -> Option<SecretKey> {
+    (0..MAX_ROTATIONS)
+        .map(|n| root_key(seed, branch, n))
+        .find(|key| key.public_key() == *root)
 }
 
 fn identity_draft(

@@ -1,5 +1,15 @@
 //! Made-up words for `journal demo`. A hobby forum about small drones.
 
+/// The made-up people: the name each gives themself, and a bio. Two pick
+/// the same name, and one picks none, to show how names are shown.
+pub const NAMES: [(Option<&str>, &str); 5] = [
+    (Some("Sam"), "Freestyle, mostly. Breaks props weekly."),
+    (Some("Rita"), "Builds long-range wings."),
+    (Some("Sam"), "Tiny whoops in the living room."),
+    (Some("Jo"), "Just started. Be nice!"),
+    (None, ""),
+];
+
 pub const RULES: &str = "\
 Welcome! Three rules:
 

@@ -29,7 +29,8 @@ pub fn dispatch(
         | Command::Fork { .. }
         | Command::Successor { .. }
         | Command::CreateTopic { .. }
-        | Command::ListTopics { .. } => setup::run_setup(home, command, out)?,
+        | Command::ListTopics { .. }
+        | Command::SetName { .. } => setup::run_setup(home, command, out)?,
         Command::Invite { .. }
         | Command::ShareLink { .. }
         | Command::Export { .. }

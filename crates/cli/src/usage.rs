@@ -23,6 +23,7 @@ pub const IN_JOURNAL: &[(&str, &str, Option<Hint>)] = &[
     ("fork", "fork NAME [--private]", None),
     ("successor", "successor NAME [--carry-months N]", None),
     ("topics", "topics", None),
+    ("name", "name NAME [--bio TEXT]", None),
     (
         "topic",
         "topic create TITLE [--mods-only] [--description TEXT]",

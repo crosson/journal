@@ -10,13 +10,13 @@ use journal_core::registry::{comment_words_key, edit_words_key, post_words_key, 
 use journal_core::{Id, SecretKey, Seed};
 use journal_daemon::Home;
 use journal_daemon::journals::{self, OpenJournal};
-use journal_daemon::me::sign_identity;
+use journal_daemon::me::{sign_identity, sign_profile};
 use journal_daemon::settings::{self, Settings};
 use journal_daemon::sign::{now_ms, random_32};
 use journal_daemon::write::{Writer, write_at};
 use journal_store::IdentityStore;
 
-use crate::demo_text::{BODIES, COMMENTS, RULES, TITLES, TOPICS};
+use crate::demo_text::{BODIES, COMMENTS, NAMES, RULES, TITLES, TOPICS};
 use crate::error::CliError;
 
 const MINUTE: u64 = 60 * 1000;
@@ -25,7 +25,7 @@ const DAY: u64 = 24 * HOUR;
 const DAYS_BACK: u64 = 30;
 /// Posts with activity in these last days start unread.
 const UNREAD_DAYS: u64 = 3;
-const PEOPLE: usize = 5;
+const PEOPLE: usize = NAMES.len();
 /// "You" are person 0, the admin. The made-up people are 1 to PEOPLE.
 const YOU: usize = 0;
 
@@ -153,13 +153,18 @@ fn open_knobs() -> Knobs {
 fn make_people(home: &Home, open: &mut OpenJournal) -> Result<Vec<Person>, CliError> {
     let store = IdentityStore::open(&home.identities_dir())?;
     let mut people = Vec::new();
-    for _ in 0..PEOPLE {
+    for (name, bio) in NAMES {
         let root = SecretKey::from_bytes(&random_32()?);
         let next = SecretKey::from_bytes(&random_32()?).public_key();
         let device = SecretKey::from_bytes(&random_32()?);
         let log = sign_identity(&root, &next, &device)?;
         for entry in &log {
             store.add(entry)?;
+        }
+        if let (Some(name), Some(head)) = (name, log.last()) {
+            let (profile, body) = sign_profile(&root, &log[0].id, head, Some(name), Some(bio))?;
+            store.add(&profile)?;
+            store.add_profile(&log[0].id, &body)?;
         }
         people.push(Person {
             id: log[0].id,

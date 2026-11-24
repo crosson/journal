@@ -23,6 +23,8 @@ pub enum DaemonError {
     NoSuchPost,
     /// This copy of the journal doesn't know which identity is yours.
     NoIdentity,
+    /// A display name or bio that breaks the rules.
+    BadProfile,
     /// Your settings could not be written out.
     BadSettings,
     /// A quote that is not a comment we have, nor this comment's post.
@@ -48,6 +50,9 @@ impl fmt::Display for DaemonError {
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::BadProfile => f.write_str(
+                "a display name needs a few letters, up to 64, on one line; a bio up to 500",
+            ),
             DaemonError::BadSettings => f.write_str("could not save your settings"),
             DaemonError::NoIdentity => f.write_str("you have no identity in this journal"),
             DaemonError::NotAComment => f.write_str("you can quote only comments or this post"),

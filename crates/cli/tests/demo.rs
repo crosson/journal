@@ -10,6 +10,7 @@ use journal_core::journal::Status;
 use journal_daemon::read::{self, Sort};
 use journal_daemon::sign::now_ms;
 use journal_daemon::{Home, journals};
+use journal_store::IdentityStore;
 
 #[test]
 fn the_demo_fills_a_journal_to_browse() {
@@ -47,6 +48,14 @@ fn the_demo_fills_a_journal_to_browse() {
     assert!(authors.len() >= 4, "{} authors", authors.len());
     assert!(view.comments.iter().any(|c| !c.quotes.is_empty()));
     assert!(view.comments.iter().any(|c| c.status == Status::Deleted));
+
+    // Four of the five made-up people gave themselves names.
+    let names = IdentityStore::open(&home.identities_dir()).unwrap();
+    let named = names.profiles().unwrap();
+    let sams = named
+        .values()
+        .filter(|p| p.display_name.as_deref() == Some("Sam"));
+    assert_eq!((named.len(), sams.count()), (4, 2));
 
     // Spread over a month, all in the past.
     let now = now_ms();

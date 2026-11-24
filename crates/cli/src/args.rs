@@ -38,6 +38,11 @@ pub enum Command {
     ListTopics {
         journal: String,
     },
+    SetName {
+        journal: String,
+        name: String,
+        bio: Option<String>,
+    },
     Post {
         journal: String,
         topic: String,
@@ -193,6 +198,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let title = take_value(&mut words, "--title")?;
     let reason = take_value(&mut words, "--reason")?;
     let note = take_value(&mut words, "--note")?;
+    let bio = take_value(&mut words, "--bio")?;
     let successor = take_value(&mut words, "--successor")?;
     let position = match take_value(&mut words, "--position")? {
         None => 1,
@@ -250,6 +256,11 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         },
         [journal, "topics"] => Command::ListTopics {
             journal: journal.to_string(),
+        },
+        [journal, "name", name] => Command::SetName {
+            journal: journal.to_string(),
+            name: name.to_string(),
+            bio,
         },
         [journal, "post", topic, post_title] => Command::Post {
             journal: journal.to_string(),
@@ -423,6 +434,8 @@ not inside a journal:
 inside a journal (JOURNAL is its name, or the start of its ID):
   JOURNAL fork NAME [--private]     start a new journal with the same members and
                                     history, and you as its only admin
+  JOURNAL name NAME [--bio TEXT]    the name others see next to your sigil in
+                                    this journal (your identity there)
   JOURNAL topics
   JOURNAL topic create TITLE [--mods-only] [--description TEXT]
   JOURNAL list [TOPIC]              posts, pinned first, then latest activity
