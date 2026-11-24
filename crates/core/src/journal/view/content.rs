@@ -34,6 +34,15 @@ impl Viewer<'_> {
         })
     }
 
+    /// The people a post, comment, or edit mentions (SPEC §12.1). Words,
+    /// so empty once they are removed.
+    pub fn mentions(&self, id: &Id) -> Vec<Id> {
+        // Posts, comments, and edits all keep mentions under the same key.
+        self.words(id)
+            .and_then(|words| get_id_list(&words, post_words_key::MENTIONS).ok())
+            .unwrap_or_default()
+    }
+
     /// Did this person star the post, as of now?
     pub fn starred(&self, post: &Id, person: &Id) -> bool {
         self.state.has_starred(post, person, &self.all)
@@ -79,7 +88,7 @@ impl Viewer<'_> {
     }
 
     /// Deleted beats pruned beats hidden beats held (SPEC §9.5).
-    fn status(&self, id: &Id) -> Status {
+    pub fn status(&self, id: &Id) -> Status {
         match removal(self.state, id, &self.all) {
             Some(Removal::Deleted) => Status::Deleted,
             Some(Removal::Pruned) => Status::Pruned,

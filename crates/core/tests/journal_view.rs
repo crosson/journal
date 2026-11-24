@@ -310,3 +310,25 @@ fn each_person_sees_their_own_star() {
     assert!(viewer.starred(&p, &CAROL.id()), "shown to her on probation");
     assert_eq!(viewer.post(&p).unwrap().stars, 0, "but not counted yet");
 }
+
+#[test]
+fn mentions_are_read_from_the_words() {
+    let (mut journal, topic, carol) = forum(Journal::without_probation());
+    let ids = Value::Array(vec![
+        Value::Bytes(BOB.id().to_bytes().to_vec()),
+        Value::Bytes(CAROL.id().to_bytes().to_vec()),
+    ]);
+    let words = Value::Map(vec![
+        (Value::Uint(0), Value::Text("Hi".into())),
+        (Value::Uint(1), Value::Text("hey you two".into())),
+        (Value::Uint(2), ids),
+    ]);
+    let p = journal.add_with_content(ALICE, &new_post(topic), &[carol], words);
+    let plain = journal.add(ALICE, &new_post(topic), &[p]);
+    let state = assert_same_in_any_order(&journal);
+    let by_id = journal.entries.iter().map(|e| (e.id, e.clone())).collect();
+    let viewer = Viewer::new(&state, &by_id, &journal.bodies);
+    assert_eq!(viewer.mentions(&p), vec![BOB.id(), CAROL.id()]);
+    assert_eq!(viewer.mentions(&plain), Vec::<Id>::new());
+    assert_eq!(viewer.status(&p), Status::Shown);
+}
