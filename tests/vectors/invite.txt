@@ -1,0 +1,7 @@
+# Invite keys and invite signatures (SPEC §6.6, label "jrnl invite v1").
+# Regenerate only on purpose: see print_invite_vectors in crates/core/tests/invite_key.rs
+secret = 0909090909090909090909090909090909090909090909090909090909090909
+journal = 01f9fd322e7c4ef21abe345f938e476491b7d5aed45bcc553e969372f25edb784b
+joiner = 01d76c43e896d58f21d8a2a6bb79ec6ab095551c2ea714f8e28f233e9a30becb69
+invite_pub = fcd8a70548386a0d67c836ae7a83c2b1198b079bd002f9b921c76e49f3ab193f
+invite_sig = 24ef63f8ef8d4022aeb62a3e6f492778933bd24d1e3f28a9823ee0371c24378b174ab01806f123bbdffa140243ba75f14b8afdf9e910a92d2a9d3d6b83995f01

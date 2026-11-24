@@ -1,0 +1,345 @@
+// The app's start: open your first journal, draw it, and redraw when it
+// changes. Journal picking and the other tabs come in later steps.
+
+import * as api from "./api.js";
+import { el } from "./dom.js";
+import { hooks } from "./hooks.js";
+import { CHOICES, toChoice, toSort } from "./sort.js";
+import { loadAll, loadList, resetJournal, state } from "./state.js";
+import { makePicker, showCurrent } from "./picker.js";
+import { drawAll, setUp } from "./view.js";
+import * as people from "./personpage.js";
+import * as bells from "./noticepage.js";
+import { makeBell, setCount } from "./bell.js";
+import { button } from "./dom.js";
+import * as setup from "./setuppage.js";
+import * as create from "./createpage.js";
+import * as joining from "./joinpage.js";
+import * as forking from "./forkpage.js";
+import * as finder from "./searchpage.js";
+import { searchButton } from "./bell.js";
+import { setOpening, startStatus } from "./statusbar.js";
+
+const page = document.getElementById("page");
+const name = document.getElementById("journal-name");
+const picker = makePicker((id) => openJournal(id));
+const sort = document.getElementById("sort");
+const problem = document.getElementById("problem");
+const away = document.getElementById("away");
+const seedWarning = document.getElementById("seed-warning");
+const bell = makeBell();
+
+// Wait this long after a change, so a burst of sync is one redraw.
+const SETTLE_MS = 300;
+// A problem line goes away after this long.
+const PROBLEM_MS = 8000;
+
+let problemTimer = null;
+
+function report(error) {
+  problem.textContent = String(error);
+  problem.hidden = false;
+  clearTimeout(problemTimer);
+  problemTimer = setTimeout(() => {
+    problem.hidden = true;
+  }, PROBLEM_MS);
+}
+
+// Once, at start: connect the pages, then open.
+async function start() {
+  startStatus();
+  hooks.report = report;
+  hooks.refresh = redraw;
+  hooks.openPerson = (id) => openPerson(id).catch(report);
+  hooks.closePerson = closePage;
+  hooks.openNotices = () => openNotices().catch(report);
+  hooks.closeNotices = closePage;
+  setUp(page);
+  people.setUp(page);
+  bells.setUp(page);
+  setup.setUp(page);
+  create.setUp(page);
+  joining.setUp(page);
+  forking.setUp(page);
+  finder.setUp(page);
+  hooks.openSearch = openSearch;
+  hooks.closeSearch = closePage;
+  hooks.forkJournal = (parent) => forkJournal(parent).catch(report);
+  hooks.startJournal = startJournal;
+  hooks.joinJournal = joinJournal;
+  document.getElementById("bar-right").prepend(searchButton(), bell);
+  await begin();
+}
+
+// Set up your seed if there is none yet, then open your first journal.
+async function begin() {
+  const seed = await api.seedState();
+  if (seed === "none") {
+    setOpening(false);
+    setup.startSetup(() => begin().catch(report));
+    return;
+  }
+  if (seed === "plain") offerProtect();
+  const all = await api.journals();
+  if (all.length === 0) {
+    setOpening(false);
+    drawEmpty(seed);
+    return;
+  }
+  const start = all.find((journal) => journal.last) ?? all[0];
+  await openJournal(start.id);
+}
+
+let wired = false;
+
+// The first time a journal opens: the picker, sort, and change alerts.
+async function wireUp() {
+  if (wired) return;
+  wired = true;
+  setUpSort();
+  name.replaceChildren(picker);
+  await api.onJournalChanged(redrawSoon);
+  stopLinks();
+}
+
+// Start a journal; open it when done, or go back if you cancel.
+function startJournal() {
+  setup.hideWords();
+  create.startCreate(
+    (id) => openJournal(id),
+    () => {
+      if (state.you === null) begin().catch(report);
+      else drawAll();
+    },
+  );
+}
+
+// Join a journal; open it when in, or go back if you cancel.
+function joinJournal() {
+  setup.hideWords();
+  joining.startJoin(
+    (id) => openJournal(id),
+    () => {
+      if (state.you === null) begin().catch(report);
+      else drawAll();
+    },
+  );
+}
+
+// Fork the open journal; open the fork when done, or go back.
+async function forkJournal(parent) {
+  setup.hideWords();
+  await forking.startFork(parent, (id) => openJournal(id), () => drawAll());
+}
+
+// Open a journal: forget the one before, then load and draw this one.
+async function openJournal(id) {
+  setOpening(true);
+  try {
+    await wireUp();
+    const open = await api.openJournal(id);
+    resetJournal();
+    finder.clearSearch();
+    away.hidden = true;
+    showCurrent(picker, open);
+    document.getElementById("bar-right").hidden = false;
+    sort.value = toChoice(await api.sort());
+    await loadAll();
+    drawAll();
+    window.scrollTo(0, 0);
+  } finally {
+    setOpening(false);
+  }
+  await showAway();
+}
+
+function setUpSort() {
+  for (const [value, label] of CHOICES) {
+    const option = el("option", "", label);
+    option.value = value;
+    sort.append(option);
+  }
+  sort.addEventListener("change", () => {
+    changeSort().catch(report);
+  });
+}
+
+async function changeSort() {
+  await api.setSort(toSort(sort.value));
+  for (const topic of state.topics) {
+    state.lists.delete(topic.id);
+    await loadList(topic.id);
+  }
+  await drawCurrent();
+}
+
+let waiting = null;
+let busy = false;
+
+function redrawSoon() {
+  clearTimeout(waiting);
+  waiting = setTimeout(() => {
+    redraw().catch(report);
+  }, SETTLE_MS);
+}
+
+// Where you were in the topics, to come back to.
+let topicsScroll = 0;
+
+function onTopics() {
+  return state.personId === null && !state.noticesOpen && !state.searchOpen;
+}
+
+// Show the search page; your last search is still there.
+function openSearch() {
+  if (onTopics()) topicsScroll = window.scrollY;
+  state.personId = null;
+  state.noticesOpen = false;
+  state.setupOpen = false;
+  state.searchOpen = true;
+  finder.drawSearch();
+  window.scrollTo(0, 0);
+}
+
+async function openPerson(id) {
+  if (onTopics()) topicsScroll = window.scrollY;
+  state.setupOpen = false;
+  state.searchOpen = false;
+  state.noticesOpen = false;
+  state.personId = id;
+  await people.loadPerson(id);
+  people.drawPerson();
+  window.scrollTo(0, 0);
+}
+
+// Show your notices. Looking at them marks them seen; the new ones keep
+// their dot until you leave.
+async function openNotices() {
+  if (onTopics()) topicsScroll = window.scrollY;
+  state.setupOpen = false;
+  state.searchOpen = false;
+  state.personId = null;
+  state.noticesOpen = true;
+  away.hidden = true;
+  await bells.loadNotices();
+  bells.drawNotices();
+  window.scrollTo(0, 0);
+  await api.markNoticesSeen();
+  setCount(bell, 0);
+}
+
+// Back to the topics from a person's page or your notices.
+function closePage() {
+  setup.hideWords();
+  if (onTopics()) return;
+  state.personId = null;
+  state.noticesOpen = false;
+  state.searchOpen = false;
+  drawAll();
+  window.scrollTo(0, topicsScroll);
+}
+
+// Draw whichever page is showing, and the number on the bell.
+async function drawCurrent() {
+  const found = await api.notices();
+  setCount(bell, state.noticesOpen ? 0 : found.unseen);
+  if (state.setupOpen || state.searchOpen) {
+    // Leave a setup or search page alone; it redraws itself.
+  } else if (state.noticesOpen) {
+    await bells.loadNotices();
+    bells.drawNotices();
+    await api.markNoticesSeen();
+  } else if (typingHere()) {
+    // Don't wipe what you're typing; the next change will catch up.
+  } else if (state.personId !== null) {
+    await people.loadPerson(state.personId);
+    people.drawPerson();
+  } else {
+    drawAll();
+  }
+}
+
+// A text box on a person's page has the cursor. The topics keep what you
+// type in drafts, so they may redraw; other pages may not.
+function typingHere() {
+  const active = document.activeElement;
+  const typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+  return Boolean(typing) && page.contains(active) && !onTopics();
+}
+
+// No journals yet: your keys are ready, and safe; say so.
+function drawEmpty(seed) {
+  const view = el("div", "setup-page");
+  view.append(el("h1", "", "No journals yet"));
+  const keys = seed === "sealed"
+    ? "Your keys are ready and locked with your passphrase."
+    : "Your keys are ready. Lock them with a passphrase, above.";
+  view.append(el("p", "", keys));
+  if (seed === "sealed") {
+    const row = el("div", "form-buttons");
+    row.append(
+      button("send", "Start a journal", () => startJournal()),
+      button("send", "Join a journal", () => joinJournal()),
+    );
+    view.append(row);
+  }
+  if (seed === "sealed") view.append(setup.backupBox(() => drawEmpty(seed)));
+  page.replaceChildren(view);
+}
+
+// The CLI's seed has no lock; offer one (SPEC §4.1).
+function offerProtect() {
+  seedWarning.replaceChildren("Your seed is stored without a passphrase. ");
+  const lock = () => {
+    seedWarning.hidden = true;
+    setup.startProtect(() => closeAfterSetup());
+  };
+  seedWarning.append(button("link", "Lock it", lock));
+  seedWarning.hidden = false;
+}
+
+// After protecting the seed, back to the topics.
+function closeAfterSetup() {
+  // With no journal open yet, the empty screen is what shows.
+  if (state.you === null) drawEmpty("sealed");
+  else drawAll();
+}
+
+// On opening the app: what came while you were away (SPEC §12.1).
+async function showAway() {
+  const found = await api.notices();
+  setCount(bell, found.unseen);
+  const summary = bells.awaySummary(found.notices);
+  if (!summary) return;
+  away.replaceChildren(`While you were away: ${summary}. `);
+  away.append(button("link", "See them", () => hooks.openNotices()));
+  away.hidden = false;
+}
+
+// One redraw at a time; a change during one brings another after it.
+async function redraw() {
+  if (busy) {
+    redrawSoon();
+    return;
+  }
+  busy = true;
+  try {
+    await loadAll();
+    await drawCurrent();
+  } finally {
+    busy = false;
+  }
+}
+
+// Links in posts never open inside the app (SPEC §8). Hover shows where
+// they go. Opening them in your browser comes later.
+function stopLinks() {
+  page.addEventListener("click", (event) => {
+    if (event.target.closest("a")) event.preventDefault();
+  });
+}
+
+start().catch((error) => {
+  setOpening(false);
+  report(error);
+});

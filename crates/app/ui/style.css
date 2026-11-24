@@ -1,0 +1,552 @@
+/* Dark by default. Clean lines, no boxes in boxes. One page scrollbar:
+   topic and post titles stick to the top while you read under them. */
+:root {
+  color-scheme: dark;
+  --ground: #16181b;
+  --text: #d9dce0;
+  --quiet: #8a9099;
+  --line: #2a2e33;
+  /* An open post sits on a slightly lighter ground, so the eye finds it. */
+  --open-ground: #1f252d;
+  --open-line: #323a45;
+  --accent: #7aa2c8;
+  --bar-h: 3rem;
+  --status-h: 1.75rem;
+  --topic-h: 2.75rem;
+}
+
+* { box-sizing: border-box; }
+
+/* Hidden means hidden, even where a rule sets display. */
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  /* Room for the status line, so it never covers the last post. */
+  padding-bottom: var(--status-h);
+  background: var(--ground);
+  color: var(--text);
+  font: 15px/1.5 system-ui, sans-serif;
+}
+
+#status {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: var(--status-h);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 1.25rem;
+  border-top: 1px solid var(--line);
+  background: var(--ground);
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+/* A small dot: green when in touch, amber when not, grey otherwise. */
+#status::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--quiet);
+}
+#status[data-state="syncing"]::before,
+#status[data-state="up_to_date"]::before { background: #7cbf8a; }
+#status[data-state="offline"]::before { background: #d6a35c; }
+
+/* While the first journal loads, the empty page says so. */
+.opening {
+  margin: 30vh 0 0;
+  text-align: center;
+  color: var(--quiet);
+}
+
+#bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: var(--bar-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1.25rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--ground);
+}
+
+#journal-name { font-weight: 600; }
+
+.sort { display: flex; gap: 0.5rem; align-items: center; }
+
+select {
+  background: var(--ground);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.2rem 0.4rem;
+  font: inherit;
+}
+
+#problem {
+  margin: 0;
+  padding: 0.5rem 1.25rem;
+  color: #e0a080;
+  border-bottom: 1px solid var(--line);
+}
+
+#page { padding-bottom: 4rem; }
+
+.quiet, .meta, .note { color: var(--quiet); }
+.note { margin: 0 0 0.2rem; }
+
+/* Drawer heads are buttons that look like plain rows. */
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.topic-head, .post-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  background: var(--ground);
+  border-bottom: 1px solid var(--line);
+}
+
+.topic-head {
+  position: sticky;
+  top: var(--bar-h);
+  z-index: 2;
+  height: var(--topic-h);
+  align-items: center;
+  padding: 0 1.25rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.post-head {
+  padding: 0.55rem 1.25rem 0.55rem 2.25rem;
+}
+
+.post.open,
+.post.open > .post-head {
+  background: var(--open-ground);
+}
+
+.post.open > .post-head,
+.post.open blockquote {
+  border-color: var(--open-line);
+}
+
+.post.open > .post-head {
+  position: sticky;
+  top: calc(var(--bar-h) + var(--topic-h));
+  z-index: 1;
+}
+
+.post-head .title { flex: 1; }
+.post-head .meta { font-size: 0.85rem; white-space: nowrap; }
+.title.muted { color: var(--quiet); font-style: italic; }
+
+.tag {
+  font-size: 0.75rem;
+  font-weight: normal;
+  color: var(--quiet);
+}
+
+/* The small unread dot. It keeps its space so titles line up. */
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  align-self: center;
+}
+.dot.unread { background: var(--accent); }
+
+.about, .empty { margin: 0.5rem 1.25rem 0.5rem 2.25rem; }
+
+.post-body {
+  padding: 0.5rem 1.25rem 1rem 3.1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.words > :first-child { margin-top: 0; }
+.words > :last-child { margin-bottom: 0; }
+.words a { color: var(--accent); }
+.words pre {
+  overflow-x: auto;
+  padding: 0.5rem 0;
+}
+.words code { font-size: 0.9em; }
+.words table { border-collapse: collapse; }
+.words th, .words td {
+  padding: 0.2rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.comments {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+}
+
+.comment {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--open-line);
+}
+
+.comment .meta { font-size: 0.85rem; margin-bottom: 0.2rem; }
+
+blockquote, .quote {
+  margin: 0.3rem 0;
+  padding-left: 0.8rem;
+  border-left: 2px solid var(--line);
+  color: var(--quiet);
+}
+
+.revealed { margin-top: 0.4rem; opacity: 0.85; }
+
+.more, .link {
+  color: var(--accent);
+  padding: 0.5rem 0;
+}
+
+.topic-body > .more { margin-left: 2.25rem; }
+
+button:focus-visible, select:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Writing. Fields are lines, not boxes. */
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.75rem 0;
+}
+
+.topic-body > .composer,
+.topic-body > .new-post {
+  margin-left: 2.25rem;
+  margin-right: 1.25rem;
+}
+
+.title-box, .text-box {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--open-line);
+  padding: 0.35rem 0;
+  resize: vertical;
+}
+
+.title-box { font-weight: 600; }
+
+.title-box:focus, .text-box:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
+.form-buttons { display: flex; gap: 1rem; align-items: baseline; }
+
+.send {
+  color: var(--ground);
+  background: var(--accent);
+  border-radius: 4px;
+  padding: 0.25rem 0.9rem;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  align-items: baseline;
+  font-size: 0.85rem;
+}
+
+.post-body > .actions { margin-top: 0.6rem; }
+.comment .meta { display: flex; gap: 1rem; align-items: baseline; }
+.comment .meta .actions { margin-left: auto; }
+
+.link.quiet { color: var(--quiet); }
+.link.starred { color: #e3c06a; }
+.danger { color: #e08a80; }
+
+.question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.8rem;
+  align-items: baseline;
+  color: var(--text);
+}
+
+.quote-chip {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  font-size: 0.85rem;
+  padding-left: 0.8rem;
+  border-left: 2px solid var(--accent);
+}
+
+.actions .link { padding: 0.2rem 0; }
+
+.stars.mine { color: #e3c06a; }
+
+/* The right-click menu. */
+.context-menu {
+  position: fixed;
+  z-index: 10;
+  min-width: 10rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem 0;
+  background: var(--open-ground);
+  border: 1px solid var(--open-line);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.menu-item {
+  text-align: left;
+  padding: 0.35rem 0.9rem;
+}
+
+.menu-item:hover, .menu-item:focus-visible {
+  background: var(--line);
+  outline: none;
+}
+
+.menu-item.quiet { color: var(--quiet); }
+
+.menu-question {
+  padding: 0.35rem 0.9rem;
+  color: var(--quiet);
+  font-size: 0.85rem;
+}
+
+/* Sigils (SPEC §4.7): empty cells are always the light tile, so a sigil
+   looks the same in every theme. One class per color, so no inline style. */
+.sigil {
+  display: inline-grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-template-rows: repeat(5, 1fr);
+  flex: none;
+  width: 15px;
+  height: 15px;
+  vertical-align: middle;
+  background: #f5f5f5;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.sigil.big { width: 80px; height: 80px; border-radius: 6px; }
+.person { white-space: nowrap; }
+.person .sigil { margin-right: 0.35rem; }
+#journal-name { display: inline-flex; align-items: center; gap: 0.5rem; }
+.cell.c0 { background: #e6194b; }
+.cell.c1 { background: #3cb44b; }
+.cell.c2 { background: #4363d8; }
+.cell.c3 { background: #f58231; }
+.cell.c4 { background: #911eb4; }
+.cell.c5 { background: #42d4f4; }
+.cell.c6 { background: #f032e6; }
+.cell.c7 { background: #469990; }
+.cell.c8 { background: #9a6324; }
+.cell.c9 { background: #800000; }
+.cell.c10 { background: #808000; }
+.cell.c11 { background: #000075; }
+.cell.c12 { background: #000000; }
+.cell.c13 { background: #a9a9a9; }
+.cell.c14 { background: #bfef45; }
+.cell.c15 { background: #b8860b; }
+
+/* Names: your petnames are bright, so you can tell them from "~names". */
+.person { cursor: pointer; }
+.person.named .name { color: var(--text); }
+.person:hover .name { text-decoration: underline; }
+
+/* A person's page. */
+.person-page { padding: 1rem 1.25rem 3rem; max-width: 46rem; }
+.person-head { display: flex; gap: 1.25rem; align-items: center; margin: 1rem 0; }
+.person-head h1 { margin: 0; font-size: 1.4rem; }
+.fingerprint { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
+.fingerprint code { color: var(--text); overflow-wrap: anywhere; }
+.petname-form { margin: 1.5rem 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.petname-form .title-box { max-width: 20rem; }
+.hint { font-size: 0.85rem; margin: 0; }
+.person-posts h2 { font-size: 1rem; margin: 2rem 0 0.5rem; }
+.person-post {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.person-post .title { flex: 1; }
+.person-post .meta { font-size: 0.85rem; }
+.back { padding: 0; }
+
+/* A name someone gives themself is a claim, not a fact: in italics. */
+.person.claimed .name { font-style: italic; }
+.bio { white-space: pre-wrap; margin: 0 0 1rem; }
+
+/* The bell and the notifications page. */
+#bar-right { display: flex; align-items: center; gap: 1.25rem; }
+.bell { position: relative; display: flex; align-items: center; padding: 0.25rem; color: var(--quiet); }
+.bell svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.bell.has-new { color: var(--text); }
+.bell-count {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.6rem;
+  min-width: 1.1rem;
+  padding: 0 0.25rem;
+  border-radius: 0.6rem;
+  font-size: 0.7rem;
+  line-height: 1.1rem;
+  text-align: center;
+  color: var(--ground);
+  background: var(--accent);
+}
+.bell-count:empty { display: none; }
+#away {
+  margin: 0;
+  padding: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+.notice-page { padding: 1rem 1.25rem 3rem; max-width: 46rem; }
+.notice-page h1 { font-size: 1.3rem; margin: 1rem 0 0.5rem; }
+.level { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
+.notice {
+  display: flex;
+  gap: 0.7rem;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.notice .notice-words { flex: 1; }
+.notice.new .notice-words { color: var(--text); }
+.notice .meta { font-size: 0.85rem; white-space: nowrap; }
+
+/* First-run setup. */
+.setup-page { padding: 2rem 1.25rem 3rem; max-width: 36rem; display: flex; flex-direction: column; gap: 0.8rem; }
+.setup-page h1 { font-size: 1.4rem; margin: 0; }
+.setup-page p { margin: 0; }
+.seed-words {
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 2px solid var(--accent);
+  font-family: ui-monospace, monospace;
+  line-height: 1.7;
+  color: var(--text);
+  user-select: all;
+}
+.field { display: flex; flex-direction: column; gap: 0.2rem; }
+#seed-warning {
+  margin: 0;
+  padding: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  color: #e3c06a;
+}
+.backup { margin: 1.5rem 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.backup h2 { font-size: 1rem; margin: 0; }
+.backup .title-box { max-width: 16rem; }
+
+/* The journal picker. */
+#bar { position: sticky; }
+.journal-picker { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; padding: 0.25rem 0; }
+.journal-picker .caret { color: var(--quiet); font-size: 0.8rem; }
+.journal-list {
+  position: absolute;
+  top: calc(var(--bar-h) - 0.25rem);
+  left: 1rem;
+  z-index: 10;
+  min-width: 16rem;
+  max-height: 60vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem 0;
+  background: var(--open-ground);
+  border: 1px solid var(--open-line);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.journal-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.9rem; text-align: left; }
+.journal-row:hover, .journal-row:focus-visible { background: var(--line); outline: none; }
+.journal-row.here .journal-name { font-weight: 600; }
+.journal-row .journal-name { flex: 1; }
+.journal-new {
+  min-width: 1.1rem;
+  padding: 0 0.3rem;
+  border-radius: 0.6rem;
+  font-size: 0.7rem;
+  line-height: 1.1rem;
+  text-align: center;
+  color: var(--ground);
+  background: var(--accent);
+}
+
+/* The start-a-journal wizard. */
+.create-page h2 { font-size: 1rem; margin: 1rem 0 0; }
+.choices { display: flex; flex-direction: column; gap: 0.35rem; }
+.choice { display: flex; gap: 0.6rem; align-items: baseline; cursor: pointer; }
+.choice.off { opacity: 0.5; cursor: default; }
+.choice-words { display: flex; flex-direction: column; }
+.journal-row.start { color: var(--accent); }
+.journal-row.start.first { border-top: 1px solid var(--open-line); }
+.setup-page > .send { align-self: flex-start; }
+
+input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
+.setup-page h2 { font-size: 1rem; margin: 0.6rem 0 0; }
+.petname-form h2 { font-size: 1rem; margin: 0; }
+
+/* Search. */
+.search-page { padding: 1rem 1.25rem 3rem; max-width: 46rem; }
+.search-row { display: flex; gap: 1rem; align-items: center; margin: 1rem 0; }
+.search-box { flex: 1; font-weight: normal; }
+.search-results { display: flex; flex-direction: column; }
+.search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.result-title { color: var(--text); }
+.snippet { color: var(--quiet); font-size: 0.9rem; }
+.snippet mark { background: none; color: var(--text); font-weight: 600; }
+.search-result .meta { font-size: 0.8rem; }
+
+/* Comments sit indented under their post, with a faint line down the
+   left, so they read as the post's and not as the next post. */
+.post-body > .comments,
+.post-body > .composer,
+.post-body > .more,
+.post-body > .note {
+  margin-left: 1.5rem;
+  padding-left: 1rem;
+  border-left: 2px solid var(--open-line);
+}
+.post-body > .comments .comment:first-child { border-top: none; }

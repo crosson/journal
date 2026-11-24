@@ -1,0 +1,39 @@
+#![forbid(unsafe_code)]
+//! The daemon: your identities, your journals, and the sync node. The app
+//! and the CLI both use it, so they share one set of rules.
+
+pub mod alerts;
+pub mod content;
+pub mod error;
+pub mod export;
+pub mod fork;
+pub mod fork_join;
+pub mod found;
+pub mod hex;
+pub mod home;
+pub mod journals;
+pub mod json;
+pub mod known_peers;
+pub mod links;
+pub mod markdown;
+pub mod me;
+pub mod moderate;
+pub mod net_join;
+mod node;
+pub mod node_key;
+pub mod notices;
+pub mod offline;
+pub mod peer;
+pub mod petnames;
+pub mod read;
+pub mod seed_store;
+pub mod server;
+pub mod settings;
+pub mod sign;
+pub mod sync_status;
+pub mod topics;
+pub mod write;
+
+pub use error::DaemonError;
+pub use home::Home;
+pub use node::{Network, Node, NodeError, PeerAddr, node_id};

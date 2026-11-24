@@ -1,0 +1,17 @@
+# Sigil, proquint name, and fingerprints for Id::hash_of(<name>) (SPEC §4.7).
+# Grid rows are joined with /, X = filled. Regenerate only on purpose: see print_display_vectors in crates/core/tests/display.rs
+a.name = dituk-fuzit
+a.color = olive
+a.grid = X.X.X/X...X/X.X.X/X.X.X/..X..
+a.short = 1776-2fdd-d969-a453
+a.full = 1776-2fdd-d969-a453-925d-6571-7ac3-eea2-1320-b66b-5434-2fde-1512-8d6c-af21-215f
+b.name = dagoj-susut
+b.color = purple
+b.grid = .XXX./XX.XX/.X.X./..X../.X.X.
+b.short = 10e5-cf3d-3c8a-4f9f
+b.full = 10e5-cf3d-3c8a-4f9f-3468-c8cc-58ee-a848-92a2-2fda-dbc1-acb2-2410-1900-44c1-d553
+rc forum.name = limuk-vodis
+rc forum.color = brown
+rc forum.grid = XXXXX/.X.X./.XXX./...../X.X.X
+rc forum.short = 7636-e85c-74c5-80d9
+rc forum.full = 7636-e85c-74c5-80d9-2fca-3824-9474-5fdc-d1b4-0ae1-d175-eaa5-0027-8c71-d270-95ef

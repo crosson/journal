@@ -1,0 +1,15 @@
+[package]
+name = "journal-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bip39 = { version = "3.0.0", default-features = false, features = ["alloc"] }
+blake3 = "1.8.7"
+ed25519-dalek = "3.0.0"

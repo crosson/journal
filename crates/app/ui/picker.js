@@ -1,0 +1,76 @@
+// The journal picker: the journal's name in the top bar opens a list of
+// all your journals, each with its sigil and what's new there.
+
+import * as api from "./api.js";
+import { button, el } from "./dom.js";
+import { act, hooks } from "./hooks.js";
+import { sigil } from "./sigil.js";
+
+let list = null;
+
+function close() {
+  list?.remove();
+  list = null;
+}
+
+// The name button for the top bar. `open(id)` switches journals.
+export function makePicker(open) {
+  const name = button("journal-picker", "", () => act(toggle(name, open)));
+  name.setAttribute("aria-haspopup", "true");
+  return name;
+}
+
+// Show this journal on the button.
+export function showCurrent(name, journal) {
+  name.replaceChildren(sigil(journal.sigil), el("span", "", journal.name), el("span", "caret", "▾"));
+  name.dataset.current = journal.id;
+}
+
+async function toggle(name, open) {
+  if (list) return close();
+  const journals = await api.journals();
+  list = el("div", "journal-list");
+  list.setAttribute("role", "menu");
+  for (const journal of journals) {
+    const here = journal.id === name.dataset.current;
+    const row = button(here ? "journal-row here" : "journal-row", "", () => {
+      close();
+      if (!here) act(open(journal.id));
+    });
+    row.setAttribute("role", "menuitem");
+    row.append(sigil(journal.sigil), el("span", "journal-name", journal.name));
+    if (journal.unseen > 0) row.append(el("span", "journal-new", String(journal.unseen)));
+    list.append(row);
+  }
+  const start = button("journal-row start first", "", () => {
+    close();
+    hooks.startJournal();
+  });
+  start.append(el("span", "journal-name", "Start a journal…"));
+  list.append(start);
+  const join = button("journal-row start", "", () => {
+    close();
+    hooks.joinJournal();
+  });
+  join.append(el("span", "journal-name", "Join a journal…"));
+  list.append(join);
+  const current = journals.find((journal) => journal.id === name.dataset.current);
+  if (current) {
+    const fork = button("journal-row start", "", () => {
+      close();
+      hooks.forkJournal(current);
+    });
+    fork.append(el("span", "journal-name", `Fork ${current.name}…`));
+    list.append(fork);
+  }
+  const bar = name.closest("header");
+  bar.append(list);
+  list.querySelector("button")?.focus();
+}
+
+document.addEventListener("mousedown", (event) => {
+  if (list && !list.contains(event.target) && !event.target.closest(".journal-picker")) close();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") close();
+});

@@ -1,0 +1,23 @@
+[package]
+name = "journal-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = "2.7.6"
+
+[dependencies]
+journal-core = { version = "0.1.0", path = "../core" }
+journal-daemon = { version = "0.1.0", path = "../daemon" }
+journal-store = { version = "0.1.0", path = "../store" }
+journal-sync = { version = "0.1.0", path = "../sync" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tauri = "2.12.7"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time"] }

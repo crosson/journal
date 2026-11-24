@@ -12,7 +12,7 @@ Make the Cargo workspace and folders from CLAUDE.md. Add CI.
 
 Done when:
 - `cargo build` works on an empty workspace.
-- CI runs fmt, clippy, test, and `cargo deny` (license allowlist: MIT, Apache-2.0, BSD, ISC, CC0, public domain).
+- CI runs fmt, clippy, test, and `cargo deny` (license allowlist: MIT, Apache-2.0, BSD, ISC, CC0, public domain, Unicode-3.0).
 - Every crate has `#![forbid(unsafe_code)]`.
 
 ## Step 1: Core basics (SPEC §13)
@@ -72,6 +72,15 @@ Done when:
 - Two users can share a journal by copying a file (USB-style) with no network.
 - A tester can follow a short script to try every feature from Steps 1–4.
 
+## Step 5b: Speed
+
+Check only what is new, instead of re-reading the whole journal for each entry. Stop storing each entry's full past.
+
+Done when:
+- The fast checker gives the same answers as `build_journal` on every test, in any order.
+- A 100,000-entry journal opens in seconds and takes a new entry in milliseconds.
+- Memory stays small enough for a laptop at that size.
+
 ## Step 6: Sync (SPEC §14)
 
 In `sync` and `daemon`: iroh, peer discovery, Negentropy, gossip, private journal challenge.
@@ -102,6 +111,13 @@ Done when:
 - Strict CSP; no remote content.
 - Sigils, petnames, lookalike warnings, and notifications work.
 - Creation wizard and fork wizard work.
+- A status bar along the bottom shows what the app is doing with the
+  open journal: opening it, syncing it, or offline. While a journal opens
+  and the page is still empty, the page says so too, so a large journal
+  never looks blank or frozen. Measure where the time goes on big
+  journals, so we know what to speed up later.
+- A Windows build runs, and syncs with the Linux app on another machine
+  on the same network.
 
 ## Step 9: Web client (SPEC §3, §4.4)
 

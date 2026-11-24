@@ -1,0 +1,103 @@
+// The only file that talks to the daemon. Each call matches a command in
+// crates/app/src/commands.rs. IDs are hex text.
+
+const tauri = window.__TAURI__;
+
+function call(name, args) {
+  return tauri.core.invoke(name, args);
+}
+
+export const journals = () => call("journals");
+export const openJournal = (id) => call("open_journal", { id });
+export const topics = () => call("topics");
+export const posts = (topic, start) => call("posts", { topic, start });
+export const post = (id) => call("post", { id });
+export const comments = (post, start) => call("comments", { post, start });
+export const comment = (id) => call("comment", { id });
+export const reveal = (id) => call("reveal", { id });
+export const sort = () => call("sort");
+export const setSort = (sort) => call("set_sort", { sort });
+export const setDrawer = (id, open) => call("set_drawer", { id, open });
+export const markRead = (post, lastActivity) =>
+  call("mark_read", { post, lastActivity });
+
+// Calls `handle(journalId)` each time a journal changes.
+export function onJournalChanged(handle) {
+  return tauri.event.listen("journal-changed", (event) => handle(event.payload));
+}
+
+// Search the open journal. `order` is "best" or "newest".
+// Resolves to { results, more }.
+export const search = (text, order, start) => call("search", { text, order, start });
+
+// Who you are here, and what you may do.
+export const you = () => call("you");
+export const starred = (post) => call("starred", { post });
+
+// Writing. Each returns the new entry's ID.
+export const newPost = (topic, title, text) =>
+  call("new_post", { topic, title, text });
+export const addComment = (post, text, quotes) =>
+  call("add_comment", { post, text, quotes });
+// `title` is null for comments.
+export const edit = (target, title, text) => call("edit", { target, title, text });
+export const remove = (target) => call("delete", { target });
+export const star = (post, on) => call("star", { post, on });
+
+// Mod actions. `reason` is spam, off_topic, rules, or other; null undoes.
+export const hide = (target, reason) => call("hide", { target, reason });
+export const unhide = (target) => call("unhide", { target });
+export const pin = (post, reason) => call("pin", { post, reason });
+export const lock = (post, reason) => call("lock", { post, reason });
+
+// People: their page and posts here, and your petnames for them.
+export const petnames = () => call("petnames");
+// Resolves to null when saved, or a free name to offer if it was taken.
+export const setPetname = (id, name) => call("set_petname", { id, name });
+export const removePetname = (id) => call("remove_petname", { id });
+export const person = (id) => call("person", { id });
+export const postsBy = (id, start) => call("posts_by", { id, start });
+// What people say about themselves: id -> { display_name, bio }.
+export const profiles = () => call("profiles");
+
+// Notifications (SPEC §12.1).
+// Resolves to { notices, unseen, level }; each notice has `seen`.
+export const notices = () => call("notices");
+export const markNoticesSeen = () => call("mark_notices_seen");
+export const setWatch = (post, on) => call("set_watch", { post, on });
+// "all", "replies_and_mentions", or "none".
+export const setNotifyLevel = (level) => call("set_notify_level", { level });
+
+// Your seed (SPEC §4.1): "none", "plain", or "sealed".
+export const seedState = () => call("seed_state");
+export const newSeedWords = () => call("new_seed_words");
+export const saveSeed = (words, passphrase) => call("save_seed", { words, passphrase });
+export const protectSeed = (passphrase) => call("protect_seed", { passphrase });
+// Your 24 words again, to back them up. Needs your passphrase.
+export const seedWords = (passphrase) => call("seed_words", { passphrase });
+
+// The name others see next to your sigil in the open journal, and a bio.
+export const setMyName = (name, bio, passphrase) =>
+  call("set_my_name", { name, bio, passphrase });
+
+// Forgot your passphrase: your 24 words and a new passphrase.
+export const resetPassphrase = (words, passphrase) =>
+  call("reset_passphrase", { words, passphrase });
+
+// Join a journal (SPEC §6.6). `via` and `folder` may be empty or null.
+// Resolves to { journal, member }.
+export const joinJournal = (link, passphrase, via, folder) =>
+  call("join_journal", { link, passphrase, via, folder });
+
+// Fork the open journal (SPEC §7.4). Resolves to { journal, link }.
+export const members = () => call("members");
+export const forkJournal = (parent, name, isPrivate, coAdmins, keepMods) =>
+  call("fork_journal", { parent, name, private: isPrivate, coAdmins, keepMods });
+
+// Start a journal (SPEC §6.8). Resolves to { journal, invite }.
+export const createJournal = (plan, passphrase) =>
+  call("create_journal", { plan, passphrase });
+
+// What sync is doing with the open journal, for the status bar.
+// Resolves to { state, ... }; see crates/daemon/src/sync_status.rs.
+export const syncState = () => call("sync_state");

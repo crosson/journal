@@ -1,0 +1,6 @@
+# Private journal login signatures (SPEC §14.7, label "jrnl challenge v1").
+# Data: journal ID, their nonce [01..], own nonce [02..], their node [03..], own node [04..].
+# Regenerate only on purpose: see print_challenge_vectors in crates/core/tests/challenge.rs
+secret = 0707070707070707070707070707070707070707070707070707070707070707
+journal = 01b30cb9f4ec4c4bd2d051a6903cf56a70514ba124a020bd5a5aea2e4d43339be4
+sig = a75834ea501d823bf8f959c0bca1d194eb19ceb7e967743562403e09dfbc844fa80504b85f7abdb2c28cbb606190983a05fd4b7458cf30cf56347b8607d1a50c

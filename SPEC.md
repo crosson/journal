@@ -39,7 +39,7 @@ A forum system with **no central host**. Each forum ("journal") is a replicated,
 | Index / views | SQLite (WAL mode) | Derived: threads, stars, mod state, FTS5 search. Can be deleted and rebuilt from the journal at any time. Never the source of truth. |
 | Alt. index (optional) | redb + tantivy | All-Rust option if we want to avoid C/SQL entirely; journal-as-truth makes swapping cheap |
 | Encoding | Canonical CBOR | Deterministic bytes for signing |
-| Hashing | BLAKE3 (or SHA-256) | Entry ID = hash of canonical bytes |
+| Hashing | BLAKE3 | Entry ID = hash of canonical bytes |
 | Signatures | Ed25519 | Versioned to allow future post-quantum (e.g., ML-DSA) |
 | Networking | iroh (1.0, stable June 2026) | Dial peers by public key; QUIC; NAT hole punching; relay fallback; local-network discovery |
 | Set reconciliation | Negentropy (range-based) | Efficient "what do you have that I don't" |
@@ -59,9 +59,14 @@ Both clients wrap the same core library.
 
 ### Local app
 - Tauri desktop first, mobile later.
-- Reads/writes the journal file directly.
+- Talks only to the local daemon. The daemon owns the journal files, the index, and the network; the app never touches them itself.
 - Syncs newest-first, backfills older entries (gaps shown as "loading older…").
 - Outbox for offline posts ("3 posts waiting to sync").
+
+### Command-line tool (testing only)
+- For testers and scripts. Keeps its data in `~/.journal` (or `--home DIR`).
+- Keeps the seed **unencrypted** in `~/.journal/seed` (readable only by you), unlike §4.1. Not for real use.
+- Never copy a whole `~/.journal` to another machine: the device keys would be on two machines, and their entries would clash (§9.2). Share journals with `export` and `import`.
 
 ### Web gateway
 - A peer that also serves HTML for people who just want a webpage.
@@ -78,7 +83,12 @@ Both clients wrap the same core library.
   - Stored encrypted at rest; unlocked only to issue/renew/revoke.
   - Derived from a **24-word seed phrase** (BIP39-style) for paper backup.
   - **The seed derives the whole root chain** (root 1, root 2, …): each root's pre-rotation commitment is the hash of the next. One paper backup covers both everyday recovery and compromise rotation.
+  - **Exact derivation (v1):**
+    - Seed phrase = BIP39 English, exactly 24 words, encoding a 32-byte seed (the BIP39 passphrase step is not used).
+    - Root key number `r` of identity number `i` (both count from 0; root 0 is the inception key) = Ed25519 secret key `BLAKE3-derive_key("jrnl root key v1", seed ‖ i as u32 big-endian ‖ r as u32 big-endian)`.
+    - `next_root_hash` = Id of `BLAKE3("jrnl next root v1" ‖ 0x00 ‖ next root public key)`, stored like any Id (tag + digest).
 - **Device subkeys** do all day-to-day signing (desktop app included).
+  - Device keys are **random, not derived from the seed**. A lost device key is revoked and replaced, so it needs no backup, and a leaked seed doesn't reveal device keys.
 
 ### 4.2 Identity ID
 - Identity ID = **hash of the user's inception entry**, not the root public key.
@@ -87,17 +97,42 @@ Both clients wrap the same core library.
 ### 4.3 Identity log
 A small per-user append-only log containing: inception, device certs, revocations, rotations, profile updates. Journals reference identity IDs; peers pull identity logs alongside posts to verify cert chains.
 
+- **One line, not one chain per signer.** Only the owner writes this log, with a root key. So each entry's `seq` is one more than the entry before it, and `prev` points to that entry, whichever root key signed it. Every entry has exactly one place in the line.
+- **Slot conflicts** (two entries with the same `seq`):
+  - A valid `id.rotate` beats any entry signed by the old root at the same `seq`. The losing entry and everything after it on its branch are void. This defeats a thief who has the old root key but not the seed. An `id.retire` signed by the pre-committed next key wins the same way.
+  - Two valid rotations at the same `seq` → the identity is frozen and flagged as disputed (§4.6). Only someone holding the seed can make them.
+  - Two other entries signed by the same root at the same `seq` → proof that root key was copied; the identity is flagged. Neither entry, nor anything after them, takes effect. The owner recovers by rotating at that same `seq`, which beats both.
+
 ### 4.4 Device certificates
-Fields: subkey, label (`desktop`, `web`, …), allowed journals, allowed actions, expiry, cert ID.
+Fields: subkey, kind, label, allowed journals, allowed actions, expiry, cert ID.
 
-Actions include `post`, `comment`, `star`, `edit`, `delete`, `invite`, `moderate`, and **`sync`** (hold and serve data only — used for seeds, §14.8).
+Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `moderate`, and **`sync`** (hold and serve data only — used for seeds, §14.8). An unknown action name makes the cert invalid; new actions come with a new type version (`tv`).
 
-| Device | Default expiry |
-|---|---|
-| Desktop | 1 year, auto-renew |
-| Web | 30 days |
+**Kind** is a fact from a fixed list. It says what sort of key this is, and the rules check it:
 
-- **Moderation powers are never delegable to a web key.**
+| Kind | For | Limits | Default expiry |
+|---|---|---|---|
+| `app` | desktop or phone app holding its own key | none | 1 year, auto-renew |
+| `web` | key held in a browser (pairing flow below) | may not have `moderate` | 30 days |
+| `seed` | always-on box that holds and serves data | may only have `sync` | owner's choice |
+
+**Label** is free text the user picks ("my laptop", "work phone"), ≤64 chars, for display only. No rule depends on it. Default is generic ("device 1") for privacy (§4.9).
+
+- **Moderation powers are never delegable to a web key** (enforced by `kind`).
+- **Journals are run from the app.** Founding a journal (`journal.genesis`) and every admin or mod entry (knobs, topics, roles, `mod.*`, `member.revoke`) need the `moderate` action, which web keys can't have. Web admin tools may come later; not in v1.
+- **Which action each journal entry needs** (the signer's cert must allow it in this journal, §9.2 step 2):
+
+  | Action | Entries |
+  |---|---|
+  | `post` | `post.create`, `member.admit` (a key that can't post has no reason to join) |
+  | `comment` | `comment.create` |
+  | `star` | `star.set` |
+  | `edit` | `content.edit` |
+  | `delete` | `content.delete` |
+  | `invite` | `invite.create`, `invite.revoke` of your own invite |
+  | `moderate` | `journal.genesis`, `journal.knobs`, `topic.*`, `role.*` (except stepping down), `mod.*`, `member.revoke`, `invite.revoke` of someone else's invite |
+  | any one action | `member.leave`, stepping down — anyone must always be able to give power away |
+  | `sync` | no entry: it only lets a seed box log in to fetch and serve a private journal (§14.7) |
 - Clients show device labels ("posted from web").
 
 **Web pairing flow:**
@@ -106,12 +141,17 @@ Actions include `post`, `comment`, `star`, `edit`, `delete`, `invite`, `moderate
 3. Cert is published; posts from the browser verify through the chain.
 4. Revocation = one signed entry from the root.
 
-**Web-only users** (no local app): gateway generates and holds the root (custodial). Mark such identities as gateway-held and offer a "take your key" export.
+**Web-only users** (no local app):
+1. At sign-up, **the browser** makes the seed and shows the 24 words for the user to write down. The gateway gets only root key 0 (custodial), which it uses to certify the browser key. Mark such identities as gateway-held.
+2. **Moving to the app ("take your key"):** the user types the 24 words into the app, which rotates to root 1 (§4.6). The gateway's copy of root 0 is now dead, and it never had the seed, so it can't follow.
+3. **Honest limit:** the gateway serves the page's code, so a dishonest gateway could steal the words at sign-up. Only starting in the app avoids trusting a gateway; the web client says so.
 
 **Passkeys: skipped** for now (signature format awkwardness + current scrutiny).
 
 ### 4.5 Revocation
 - Revocation entries specify a **causal cut**: the last legitimate entry hashes from that key. Anything else signed by that key is void.
+- **One revoke covers every journal.** `id.device_revoke` lives in the owner's identity log, which every journal that identity is in reads; no journal admin is involved. Its cut lists the device's last good entry in **every** journal it wrote in. In a journal the cut lists nothing for, all of that device's entries are void, so a thief's posts there can't survive.
+- **"I lost this device"** in the client writes a revoke into **each** of the user's identity logs that certified the device (one per journal under the default of a new identity per journal), in one step.
 
 ### 4.6 Loss vs. compromise
 **No social recovery** (rejected as ripe for abuse). The design goal: a *lost* key is an inconvenience; a key *used by an attacker* is the threat.
@@ -129,6 +169,7 @@ Actions include `post`, `comment`, `star`, `edit`, `delete`, `invite`, `moderate
   - **Mods cannot retire identities** (that would give one journal's mod global power). The mod-level equivalent is `member.revoke`, which removes an identity from *their* journal only.
   - Owner retires globally (`id.retire`); mod removes locally (`member.revoke`).
 - **Conflicting rotations** (two valid-looking rotations): identity is frozen and flagged as disputed; communities handle it via `member.revoke` and re-admission.
+  - While an identity is disputed, or flagged for a copied root (§4.3), devices certified **before** the problem slot keep working; certs after it don't count.
 
 ### 4.7 Profile, sigils, names
 - Display names are not unique and not trusted. Per-journal display names allowed.
@@ -136,9 +177,27 @@ Actions include `post`, `comment`, `star`, `edit`, `delete`, `invite`, `moderate
   - **Sigil:** mirrored 5×5 grid + color(s), derived from the identity ID hash.
   - **Proquint name:** pronounceable two-word name from hash bits, e.g. `~lusab-dorif`.
   - **Short fingerprint** (hex).
-- Sigils/names are for **recognition, not verification** (grid ≈ 15 bits; sigil + name ≈ 47 bits — grindable).
+- Sigils/names are for **recognition, not verification** (grid 15 bits + color 4 bits = 19-bit sigil; with the 32-bit name, 51 bits — grindable).
   - Clients keep a local record of known identities and **warn on lookalikes**.
   - Full fingerprint shown when trust matters (accepting invites, mod certs).
+- The same rules apply to journal IDs (§5.4).
+
+**Exact rules (v1).** All come from `d`, the 32-byte digest of the ID (the ID without its 1-byte hash tag). Bytes are `d[0]`…`d[31]`.
+
+- **Proquint name** — from `d[0..4]`: two 16-bit big-endian words, each written as one proquint word, joined by `-`. A word `w` is five letters: consonant `(w >> 12) & 15`, vowel `(w >> 10) & 3`, consonant `(w >> 6) & 15`, vowel `(w >> 4) & 3`, consonant `w & 15`. Consonants: `b d f g h j k l m n p r s t v z` (0–15). Vowels: `a i o u` (0–3). Example: `lusab-dorif`. Clients show identities as `~lusab-dorif`.
+- **Grid** — from `d[4..6]` as a 16-bit big-endian number `g`. Only the left 3 columns are stored; columns 3 and 4 mirror columns 1 and 0. Cell (row `r`, column `c`), for `r` in 0–4 and `c` in 0–2, is filled when bit `14 − (3r + c)` of `g` is 1 (bit 0 = lowest). The top bit of `g` is unused.
+- **Color** — `d[6] >> 4` picks the fill color from this list (0–15):
+
+  | # | Color | # | Color | # | Color | # | Color |
+  |---|---|---|---|---|---|---|---|
+  | 0 | `#e6194b` red | 4 | `#911eb4` purple | 8 | `#9a6324` brown | 12 | `#000000` black |
+  | 1 | `#3cb44b` green | 5 | `#42d4f4` cyan | 9 | `#800000` maroon | 13 | `#a9a9a9` grey |
+  | 2 | `#4363d8` blue | 6 | `#f032e6` magenta | 10 | `#808000` olive | 14 | `#bfef45` lime |
+  | 3 | `#f58231` orange | 7 | `#469990` teal | 11 | `#000075` navy | 15 | `#b8860b` gold |
+
+  Filled cells use the color; empty cells use a fixed light tile `#f5f5f5`, the same in light and dark themes, so a sigil always looks the same.
+- **Short fingerprint** — `d[0..8]` as 16 lowercase hex digits in groups of 4: `1ba9-c263-09fd-6586`.
+- **Full fingerprint** — all of `d` as 64 lowercase hex digits in groups of 4.
 
 ### 4.8 Misc
 - Multiple identities per person are allowed; the invite tree, not identity, bounds abuse.
@@ -147,12 +206,13 @@ Actions include `post`, `comment`, `star`, `edit`, `delete`, `invite`, `moderate
 ### 4.9 Anonymity
 - **Pseudonymous by default.** An identity is just a keypair. No email, phone, or real name is ever required. Founders can be anonymous too.
 - **Many unlinkable identities from one seed:** separate identities come from separate derivation branches of the same seed. They can't be linked unless the seed leaks; still one paper backup.
-- **One-click "new identity for this journal,"** including in the creation wizard (*"Found this journal with a new anonymous identity"*).
+- **New identity per journal by default.** Joining or founding a journal makes a fresh identity from the next seed branch, so your journals can't be linked. **Carrying an existing identity** (one name and reputation across journals) is a one-click option.
 - **Device cert scope defaults to `*`** (not a list of journals), so the public identity log doesn't reveal which journals you use.
 - **Generic device labels** by default ("device 1", not a machine name).
 - **Optional timestamp rounding** (to the hour) to hide time zone and routine. Safe because timestamps are display-only.
 - Invites inherently link inviter and invitee (that's how the invite tree works); anonymous users should know this.
 - **IP address masking is the user's job** (VPN, Tor, etc., at their own level). The app does not try to hide IPs.
+- **One node key per client.** The node key is the machine's network address (§14.1), never part of an entry, so identities stay separate in everything stored and shown. But someone who shares two of your journals, or a relay, can see that the same machine syncs both. (Later: an opt-in node key of its own for one journal.)
 - Client disclaimer: *"This hides who you are from other members. It does not make you untraceable."*
 
 ---
@@ -179,23 +239,23 @@ RC Hobbyist Forum
    └─ General FPV
 ```
 
-- **Comments are flat.** Context is preserved with **quote-reply**: a comment references another comment **by hash only**; the client fetches the quoted text when rendering. If the original is deleted, the quote shows "[deleted]". (Text manually pasted into a comment is that author's content.)
+- **Comments are flat.** Context is preserved with **quote-reply**: a comment references another comment, or the post it is on, **by hash only**; the client fetches the quoted text when rendering. If the original is deleted, the quote shows "[deleted]". (Text manually pasted into a comment is that author's content.)
 - **Per-topic posting rights** (e.g., "only mods can create posts here").
 - **Edits:** authors may edit their own posts/comments. An edit is a new signed entry pointing to the original; the original is kept. Clients show **"edited"** with full history one click away.
 
 ### 5.1 Stars
-- **Posts only**, one star per identity per post; star/unstar toggles (latest wins).
+- **Posts only**, one star per identity per post; star/unstar toggles (latest wins, using the same tiebreak as settings, §9.4). Starring your own post is allowed. The count is the number of identities whose latest star on the post is on.
 - **No downvotes. No stars on comments.**
-- Stars from **probation** identities are valid but do not count until graduation.
+- Stars from **probation** identities are valid but do not count until graduation. Stars from people who were later removed keep counting.
 
 ### 5.2 Sorting (no algorithms)
 User-chosen, always labeled in the UI:
 - **Latest activity** (default; bumped by comments)
 - Newest post
-- Most stars — within a chosen window: this week / this month / all time
+- Most stars — posts made this week / this month / all time, ranked by all their stars
 - Most comments
 
-Pinned posts always appear above the sorted list.
+Pinned posts always appear above the sorted list. Sorting uses the display clamp on times (§11), so a future time gets no boost.
 
 ### 5.3 Archive and continue
 When a journal grows large (see `archive_warn_bytes`), an admin can **archive and continue** (details in §7.2): a successor journal carries the community plus a chosen window of recent history; the original is frozen and redirects. New members download only the successor.
@@ -208,7 +268,7 @@ When a journal grows large (see `archive_warn_bytes`), an admin can **archive an
 
 **The only built-in "directory" is lineage**, derived automatically from genesis and archive entries:
 - *"This journal was archived — continues in X"* (successor)
-- *"Forked from Y"* and the Forks panel (§7.4)
+- *"Forked from Y"* (§7.4). Lineage only looks back: a journal never lists its forks.
 
 **Three name layers** (Zooko's triangle):
 
@@ -237,19 +297,36 @@ Display rules:
 ### 6.1 Roles
 | Role | Can |
 |---|---|
-| Founder / Admin | Appoint/remove mods, edit topics, change knobs and rules posts. **With admin quorum (§6.9):** add/remove admins, archive the journal |
-| Moderator | Pin, lock, move, hide, approve probation posts, revoke members |
+| Founder / Admin | Everything a mod can, plus: appoint/remove mods, edit topics, change knobs and rules posts, **prune**. **With admin quorum (§6.9):** add/remove admins, archive the journal |
+| Moderator | Pin, lock, move, hide, approve, revoke members (sweep may only hide). **Cannot prune** |
 | Member | Post, comment, star, edit own content, invite (if allowed) |
 | Probation | Post and comment under probation rules; stars don't count |
 
 ### 6.2 Moderation actions
-All are signed entries and **require a reason field**:
-- **Pin / unpin** (with position within topic)
-- **Lock** (no new comments) — e.g., the Rules post is pinned + locked
+All are signed entries and **require a reason code**, except approve and the undo direction (unhide, unlock, unpin), which need none:
+- **Pin / unpin** (with a position, a small number; pins show in position order, lower hash first on a tie). A pin belongs to the post, so a moved post stays pinned in its new topic.
+- **Lock** (no new comments; edits, stars, and hides still work) — e.g., the Rules post is pinned + locked
 - **Move** post to another topic
 - **Hide** post/comment — shown collapsed as *"Hidden by ~name: reason"* with a reveal toggle (default)
-- **Approve** probation post
-- **Revoke** member
+- **Prune** post/comment — body dropped for good (§9.5). **Admins only.**
+- **Approve** a join request, a probation post or comment, or a **member** (graduates them at once — for people the mods already know)
+- **Revoke** member — optionally with a **sweep** and a **branch** (below)
+
+**Reasons:** every mod action carries a `reason_code` from a fixed list: `spam`, `off_topic`, `rules`, `other`. Clients show friendly text for each code. A mod may add an optional free-text `note` (≤500 chars). The code is a fact, kept forever in the public mod log. The note is words, stored in the mod action's body, and can be pruned like any other words (so a rogue mod can't leave abusive text that can never be removed). Clients show the note where the hidden or pruned content was.
+
+**Any mod can undo any mod's** hide, pin, lock, or move. There are no protocol rules between mods: a hide may be temporary by plan, and admins deal with mods who squabble.
+
+**Targets:** hide targets a post or comment (covering all its edits); a hidden post still takes comments. Prune targets a post or comment (all versions), or a mod action (to remove its note). Pin, lock, and move target posts. Nothing can be done to a deleted post.
+
+**Mods hide, admins prune.** Mods can only hide: hidden content stays one click away for everyone, an admin can undo it, and users always see what was hidden and why. Removing words for good is an admin's call — a mod hides, and an admin decides whether it is pruned (the community status page lists hidden items for admins to review). One admin may prune alone; no quorum, so spam cleanup stays quick. A stolen admin key could prune a lot, but authors keep their pruned text and can bring it back in a fork (§9.5).
+
+**The protocol does not judge legality.** There is no "illegal" code. Prune is a neutral tool; what a community prunes, and why, is the community's business and is always public.
+
+**Revoke with sweep:** `member.revoke` has `sweep: none | hide | prune`. One entry hides or prunes every post and comment the revoked member (and, with `branch`, everyone in the branch) wrote in the revocation's causal past. This is how a community cleans up a spam bot in one step. A mod's sweep may only `hide`; `sweep: prune` needs an admin.
+
+**Roles first:** `member.revoke` can't target anyone holding a role. To remove a mod or admin, first take the role away (`role.revoke`: an admin for mods, a quorum for admins), then revoke the membership. Otherwise one stolen key could knock out every other admin without a quorum.
+
+**Branch revoke:** `member.revoke` with `branch: true` also revokes everyone admitted through the target's invites, all the way down the invite tree, with the same sweep. A branch revoke **skips role holders and everyone below them** in the tree: their trust was given separately. Trust in the inviter is gone, so trust in their invitees is gone too. Anyone wrongly removed can get a new invite and rejoin. A revoked identity can come back **only through a new invite** — never by self-admitting (open mode) or a join request (approval mode).
 
 ### 6.3 Checks on over-moderation (built into the protocol)
 - Public, signed mod log with required reasons.
@@ -257,8 +334,13 @@ All are signed entries and **require a reason field**:
 - Cheap forking (see §7).
 
 ### 6.4 Admission & spam
-- **Invite trees with accountability:** every member records who invited them; mods can prune whole branches and remove invite privileges.
+- **Invite trees with accountability:** every member records who invited them; mods can revoke whole branches (§6.2) and remove invite privileges.
 - **Probation for new keys:** posts and comments held for approval (or flagged) until graduation. Graduation is computed deterministically from the causal past: **N approved posts — never days** (timestamps never affect validity).
+  - **Your bar is set when you join:** N is the `probation_posts` value in your `member.admit`'s causal past. Changing the knob later only affects people who join after.
+  - **Graduation sticks.** The approval that brings you to N is your graduation; nothing undoes it except a revoke.
+  - **What counts:** with `probation_approval` on, posts a mod approved. With it off, every post. Comments never count. Each post is judged by the `probation_approval` value in its own causal past, so turning approval on or off only affects later posts.
+  - **Coming back starts over:** after a leave or revoke, only posts and approvals after your new admit count, against your new bar.
+  - **Mods can graduate someone at once** with `mod.approve` on their identity — one click instead of N approvals, for people the community already knows. A journal of friends can also set `probation_posts: 0` and skip probation entirely.
 - Spam/rate limits that aren't deterministic live in **relay policy**, not validity (see §9.1).
 
 ### 6.5 Genesis knobs (protocol-enforced; keep short)
@@ -270,14 +352,17 @@ Everything else is community norms, written in the pinned Rules post.
 - Probation members cannot invite (protects invite-tree accountability).
 - Only mods approve probation posts.
 - **Knob changes apply going forward only:** each entry is judged against the knobs in its own causal past. Shrinking `post_max_bytes` doesn't invalidate old posts; tightening admission doesn't remove members.
+- **Each setting stands alone.** If two admins change different knobs at the same time, both changes apply. If they change the same knob at the same time, lower hash wins (§9.4).
+- **Visibility is set once, in genesis.** It never changes in place. Going public → private takes a fork or an archive successor, so the switch is deliberate and visible to everyone. Private → public is never allowed: members joined expecting privacy.
+- **`protocol` only goes up, one level at a time** (§13.4).
 - Journal name/description are editable by admins (names were never identity).
 
 ### 6.6 Invites & joining
 **Journal link** (QR codes encode the same string):
 ```
-jrnl:<journal-id>?peer=<node-id>&peer=<node-id>[&invite=<secret>]
+jrnl:<journal-id>?peer=<node-id>&peer=<node-id>[&invite=<secret>&entry=<invite-entry-id>][&from=<parent-id>][&snapshot=<last-part-id>]
 ```
-Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" landing page that deep-links to the app or offers web participation.
+The journal ID (all 33 bytes), node IDs, the invite secret, and the entry IDs are written as lowercase hex. A fork's or successor's link names its parent (`from`); a successor's also names its snapshot's last part (`snapshot`, §7.3), so a joiner can fetch the snapshot: from that part back to the genesis, each part's `prev`. A wrong one just fails the join. Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" landing page that deep-links to the app or offers web participation.
 
 **Reading vs. posting:** reading a **public** journal requires no membership. Posting depends on admission mode:
 
@@ -288,12 +373,16 @@ Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches
 | Invite | Needs an invite secret | Closed-ish communities, or public ones using multi-use invites |
 
 **Self-signed admission (works offline / over USB):**
-1. `invite.create { token_hash, uses }` — inviter signs a one-time or multi-use invite containing only the hash of a secret; shares link/QR with the secret.
-2. `member.admit { invite, secret }` — the **invitee signs their own admission**, revealing the secret. The inviter need not be online.
-3. Valid if: invite created by a member with remaining quota; secret matches; uses not exhausted (admits ordered causally, then by hash; first `uses` are valid); invite not revoked (revocation cut).
+1. `invite.create { invite_pub, uses }` — the inviter makes a random 32-byte secret, turns it into an **invite key** (Ed25519 secret key = `BLAKE3-derive_key("jrnl invite key v1", secret)`), and signs an invite holding only the invite key's public half. They share the link/QR with the secret.
+2. `member.admit { invite, invite_sig }` — the **invitee signs their own admission**, and `invite_sig` is the invite key's signature over the `jrnl invite v1` label with journal ID ‖ the joining identity ID. The inviter need not be online.
+3. Valid if: invite created in this journal (not inherited by a fork, §7.1) by a member with seats left in their quota; `invite_sig` checks out against `invite_pub`; uses not exhausted **in the admit's own causal past** (two admits made at the same moment may both get in, like the quota leak below — only people holding the secret can cause it, and nobody's membership ever flips after the fact); invite not revoked (revocation cut). Revoking a member also revokes all of their invites (same cut).
+
+**Joining over the network** (public or private alike): the link names the invite entry, so the joiner can sign their `member.admit` at once, with that entry as its parent, before holding any of the journal. They log in to a listed peer carrying the admit (§14.7), which the peer checks like any synced entry; then they fetch the genesis (its hash is the journal ID, so it checks itself) and the founder's identity log, start their copy, and sync the rest. Until they hold the journal they can't check that the peer is a member, which is harmless: they have nothing to leak yet, and everything they receive is validated.
+
+**Why a signature, not the secret itself:** if the admit showed the secret, anyone who saw it could copy it into their own admit at the same moment and, with a lower hash, take the seat. The signature names the joining identity, so it can't be reused, and the secret is never published.
 
 - Invite tree preserved: admission → invite → inviter.
-- Quota counted from `invite.create` entries. Mods/admins unlimited.
+- **Quota counts seats:** the total `uses` across a member's invites must stay within `invite_quota` (so one invite with `uses: 1000` can't dodge it). `uses` is 1–65,535. Mods/admins unlimited. Two of one member's devices inviting at the same moment can go slightly over; that leak is accepted (bounded by device count; mods can revoke).
 - **Multi-use invites** (e.g., `uses: 50`) let a mod post one public link; everyone admitted through it traces back to that mod; revoke + prune if it leaks to spammers.
 - **Join-request spam:** relay policy may rate-limit join requests and require a **small proof-of-work on join requests only** (never on normal posts).
 
@@ -308,10 +397,10 @@ This is **access control, not cryptographic confidentiality** — data is unencr
 
 **Later: end-to-end encryption** (group keys, re-keying on removal; MLS / RFC 9420). Designed for now: an encrypted body is just a new body format gated by the `protocol` level, so private journals can upgrade without migration.
 
-**Warning:** switching public → private cannot recall what was already shared; the client must say so.
+**Warning:** switching public → private (only by fork or successor, §6.5) cannot recall what was already shared; the client must say so.
 
 ### 6.8 Creation flow (client UX — produces ordinary entries)
-1. **Name & description** — reminder that names aren't unique; the sigil and ID identify the journal.
+1. **Name & description** — reminder that names aren't unique; the sigil and ID identify the journal. The founder gets a new identity for this journal unless they choose to carry an existing one (§4.9).
 2. **Template:** *Classic forum* (an Admin topic with mod-only posting and a pinned + locked Rules post with editable starter text, plus a General topic) or *Blank*.
 3. **Visibility:** public or private.
 4. **Admission:** Invite-only (recommended), Approval, or Open (spam warning; unavailable for private).
@@ -327,9 +416,19 @@ A single stolen admin key must only be able to do **reversible** damage.
 **Quorum actions** — require signatures from a **majority of current admins** in one entry (`approvals`):
 - Adding or removing an admin
 - Archiving the journal
-- Changing quorum settings
+
+(Majority is fixed; there are no quorum settings to change in v1.)
 
 Everything else stays single-admin because it's reversible: topics, knobs, appointing/removing mods, rules posts.
+
+Each approval signs the `jrnl approval v1` label (§13.1), so it covers exactly one action in one journal and can't be replayed elsewhere.
+
+**How approvals work:**
+- An approval is `{admin, signer, sig}`: `signer` is one of that admin's **device keys**, and it must hold a cert from the admin allowing `moderate` (so an app key, never a web key), not revoked — checked like any entry's signer (§4.4). Root keys stay offline.
+- The entry's **author counts as one approval**: signing the entry is agreeing. `approvals` holds the others.
+- **Majority** means more than half of the admins in the entry's causal past. Only approvals from admins who are still admins there count, and each admin counts once.
+- **No replays.** Every quorum action carries a random 16-byte `nonce` fact. A quorum action is invalid if one with the same facts is already in its causal past, so old approvals can never be reused after things change. Doing the same thing again needs a new nonce and fresh approvals.
+- Time is never checked (timestamps can be faked, §11). Clients may still warn when approvals look old.
 
 Effect: a thief with one admin key can't remove the real admins, can't add sock-puppet admins to win a vote (adding needs majority too), and can't freeze the community. Other admins undo the damage and remove the thief.
 
@@ -340,7 +439,13 @@ Effect: a thief with one admin key can't remove the real admins, can't add sock-
 | **3** | **2** | **Recommended** — survives one lost key *and* one stolen key |
 | 5 | 3 | Large communities |
 
-**Last resort:** if a takeover succeeds, the community forks from a point before the attack (forks carry history up to the split). Caveat: content a hijacked mod *pruned* is gone from peers that already dropped it.
+**Stepping down:** any admin or mod may remove their own role alone — a `role.revoke` whose `target` is the signer's own identity needs no approvals and no reason code. A thief can only step down the key they stole, so this gains them nothing.
+
+**Missing admins:** there is no "remove inactive admins" rule. Inactivity can only be judged by time, and timestamps are claims anyone can fake (§11), so such a rule would let one stolen key skip quorum. Instead:
+- The client's **community status** page (kept apart from the main view) shows when each admin was last active, and warns before the active admins lose their majority: *"2 of 5 admins have been quiet for months. Replace them while you still have a majority."* Time is fine here — it is a warning, never validity.
+- If the majority is already gone, the active admins **fork** with a fresh admin list (§7.1). Members, invite tree, topics, and history carry over.
+
+**Last resort:** if a takeover succeeds, the community forks from a point before the attack (forks carry history up to the split). Content a hijacked admin *pruned* can come back in the fork: authors keep their own pruned bodies (§9.5) and can supply them again.
 
 ---
 
@@ -353,38 +458,47 @@ Both start with a `journal.genesis` that points backward via `parent`. A **fork*
 journal.genesis { name, description, admins, knobs,
                   parent: { journal, split: [head IDs], kind: "fork" } }
 ```
-- **New ID, shared history.** Everything in the parent's causal past up to `split` is inherited **by reference**. Peers store each entry once (keyed by hash), so forks cost almost no extra disk.
-- **Inherited history is settled** — validated under the parent's rules; not re-checked against the fork's knobs.
+- **New ID, shared history.** Everything in the causal past of `split` is the fork's **inherited history**. Those entries keep their IDs, signatures, and `log` (the parent's ID, or an older journal's in a fork of a fork). A peer may store them once for all journals or keep a copy in each; v1 keeps a copy.
+- **Inherited history is settled.** Each inherited entry gets the verdict the parent would give it if the split and its causal past were all it had. The parent's later entries never count, and the fork's knobs never re-check it. The fork's own entries can't change these verdicts either: genesis is in every fork entry's causal past, so the inherited history is in every fork revocation's causal past (§9.4). Identity logs are the one exception: they belong to people, not journals, so a device revoke or retire cuts in every journal (§4.5).
+- **Split heads** are 1–16 entries of the parent journal. They work like `parents`: genesis waits until the peer holds them and their causal past. A split head that is void in the parent is fine; the fork inherits it as void.
+- **At most 64 forks in a row.** Checking a fork means checking its parent's history, and its parent's, down the line. A peer follows at most 64 forks of forks; a deeper one is invalid. A successor starts the count over, since it starts from its snapshot, not its parent's history (§7.2, §7.3). This stops a fake line of thousands of tiny forks from wearing out a peer.
+- **Starting state.** The fork starts from the parent's state as of the split, with three changes from its genesis: the admins are the genesis `admins` only, there are **no mods**, and the knobs are the genesis knobs. Genesis admins who were not members become members, as in any genesis. Everyone else keeps their place: members stay members, members on probation stay on probation (posts they already made still count), and removed people stay removed.
+- **Fresh chains.** Each device starts again at `seq` 0 in the fork (§9.2 step 4). The same `seq` in the parent and the fork is not a fork proof.
+- **Links stay inside the fork.** A fork entry's `parents` name only entries whose `log` is the fork (or its genesis). The fork reaches its inherited history only through genesis, so the parent's later entries can't slip in.
+- **Old invites don't work.** An admit must use an invite made in the fork itself. Otherwise a public invite link from the parent would let strangers into the fork, even a private one. Carried members can make new invites.
 - **Anyone can fork.** A fork only matters if people move to it.
 - **Clean break; no merging.** After the split the journals are independent: the parent's later posts, edits, mod actions **and deletes** never flow into the fork (and vice versa). The original community cannot change a fork's history.
 - **Authors keep control of their own words**, per journal: authors are carried into the fork as members, so they may `content.edit` / `content.delete` their own entries *in the fork* directly. Nobody can edit or delete anyone else's content, and edit history stays visible — so no one can falsify what someone else said.
-- **Private parents:** a fork of a private journal **must be private** (genesis invalid otherwise).
+- **Private parents:** a fork or successor of a private journal **must be private** (genesis invalid otherwise). A public journal's fork or successor may be private. This is the only way visibility ever changes (§6.5).
 
 | | Carried into a fork? | Notes |
 |---|---|---|
 | Posts, comments, stars, edits | Yes | By reference; original signatures/authorship |
 | Topics | Yes | New admins can reorganize |
 | **Members + invite tree** | **Yes** | No re-invites needed |
+| Probation | Yes, as it was | Posts already made still count |
 | Hides, pins, locks | Yes, as history | New admins can undo |
 | Admins | **No** | Listed fresh in the fork's genesis |
-| Mods | **Optional** | Wizard checkbox → `role.grant` entries |
+| Mods | **No** | A sour fork shouldn't keep the mods it left. New admins may grant again (`role.grant`; wizard checkbox) |
 | Knobs | Copied by default | Forker may change |
 
 ### 7.2 Archive and continue (replaces "chapters")
-One admin action produces:
-1. **Successor journal:** genesis with `parent: { journal, split, kind: "successor" }`, plus a snapshot (§7.3) carrying members + invite tree, **roles**, topics, pinned posts, and a **chosen history window** (e.g., last 12 months).
-   - Window rule: include every post with activity in the window (created or commented on) **with its full comment thread** — no conversation is cut in half. The snapshot lists carried posts explicitly; nothing depends on timestamps for validity.
-2. **Frozen original:** `journal.archive { successor?, final_heads }` makes it read-only. Entries not in the archive's causal past are voided (revocation cut); the client keeps the text and offers to repost in the successor.
-3. **Automatic redirect:** because the archive entry names the successor, clients show *"This journal was archived on <date> and continues in <name>"* with one-click move (members are already carried — no invite). Admins may also pin a farewell post.
+One admin quorum action (§6.9) produces:
+1. **Successor journal:** genesis with `parent: { journal, split, kind: "successor" }`. Its `admins` are the original's admins at the split. Then a snapshot (§7.3) carrying mods, members + invite tree, topics, pinned posts, and a **chosen history window**.
+   - **The window is chosen at each archive**, not by a knob: the client suggests every post active in the last 12 months (`--carry-months N` changes it), plus pinned posts, and admins may add or drop posts by hand. Every carried post comes **with all its shown comments**, so no conversation is cut in half. The snapshot lists the carried posts, and the admins approve exactly that list (step 2). Claimed times only shape the suggestion; validity never depends on them.
+   - **Only what was shown at the split comes along:** posts, comments, their edits, and the moves that put posts in their topics. Hidden, held, pruned, or deleted ones stay in the old volume. Stars, locks, and hides start fresh; pins come along.
+   - **Members on probation stay on probation**, with the same number of posts needed, but their count starts at zero: the posts that would count stay behind.
+2. **Frozen original:** `journal.archive { successor?, snapshot?, final_heads }` makes it read-only. `snapshot` comes with `successor`: the ID of the snapshot's last part (§7.3), so the quorum approves that exact start. The freeze line is `final_heads`, exactly what the admin quorum signed; the archive must have seen them. Every other entry not in their causal past is voided (revocation cut); the client keeps the text and offers to repost in the successor. An entry that has the archive in its past is rejected: its author knew the journal was archived. Good communities say when an archive is coming, so few posts are caught out.
+3. **Automatic redirect:** because the archive entry names the successor and its snapshot, clients show *"This journal was archived on <date> and continues in <name>"* with one-click move (members are already carried — no invite). Admins may also pin a farewell post.
 
 - **Archive without a successor** is allowed (a community winding down); it stays readable as long as anyone seeds it.
-- **Authors may still delete their own content in archived journals.** Freezing stops new posts, not author control.
+- **An archived journal is fully frozen.** Nothing new counts after the archive, not even an author's delete: it is the community's finished record, and authors had the journal's whole life to delete. Deletes made before the archive still hold.
 - The successor is **displayed as the same community, as a new volume** ("RC Hobbyist Forum, Vol. 2"), linked to its archived predecessors.
 - Naming: "journal" is the protocol/code term; the app UI may say "community" or "forum" where clearer.
 
 | | Fork | Archive and continue |
 |---|---|---|
-| Who | Anyone | Admin |
+| Who | Anyone | Admin quorum |
 | Purpose | New governance, clean break | Shed bulk, same community |
 | History carried | Everything up to split | Chosen window |
 | Original | Keeps running | Frozen, redirects to successor |
@@ -392,16 +506,26 @@ One admin action produces:
 | Displayed as | Separate community | Same community, new era |
 
 ### 7.3 Snapshots
-Right after a fork or successor genesis, the creator publishes signed `journal.snapshot` entries (split across several entries to respect the 64 KB limit) listing, as of the split: members, roles, invite-tree links, topics, pinned posts, and (for successors) carried posts.
-- Newcomers sync **snapshot + new entries only**; older history is fetched lazily or never.
-- Anyone holding full history can verify the snapshot; honest clients spot-check automatically. A false snapshot is signed, provable fraud.
+Only successors have snapshots. A fork carries its full history instead (§7.1): anyone can fork, so anyone could write a false snapshot.
+
+Right after a successor's genesis, its creator publishes signed `journal.snapshot` entries: their next entries, one after another (`seq` 1, 2, …, each `prev` the part before). Each part holds at most 64 KB, and a snapshot has at most **64 parts**. Together they list, as of the split:
+- **mods;**
+- **members**, each with who invited them (the invite tree, so branch revokes still work) and, if on probation, the posts they still need;
+- **pinned posts;**
+- **carried entries:** every old entry brought along, by ID, oldest first. Topics come along this way too.
+
+Rules:
+- **The snapshot is the successor's starting state.** Every other entry in the successor must have the last part in its past.
+- **Carried entries** are the old journal's entries the snapshot lists: carried posts, their comments, their topics, edits of any of these, and moves of carried posts (other kinds are ignored). Each keeps its original ID, signature, and `log`. Their own pasts stay behind, so the list's order says which came before which (say, which edit is newer), and they all count as before the successor's genesis. They are checked only for their signature and device (§9.2 steps 1–2, against the old journal) and that the snapshot brings them; they are never judged again, and identity cuts made later don't reach them. In the successor they work like its own posts: people comment and star, and authors edit or delete their own.
+- **Newcomers sync the snapshot, the carried entries, and new entries only.** Older history is fetched lazily or never. Members of the old journal join with a link that needs no invite, like a fork's (§7.4); others need an invite to the successor.
+- **Trust.** A newcomer can't check a snapshot without the old history, so they trust its creator, just as they would trust the founder of any new journal. Members who hold the old history can check it, and their clients do so automatically. The quorum-signed archive names the successor and its snapshot, so members see that the admins approved this exact start; clients show the redirect only when they match. A false snapshot is signed, provable fraud.
 
 ### 7.4 Making forks smooth (client UX)
-- **Discovery:** peers relay the (tiny) genesis entries of **known forks** alongside the parent journal's sync, so every member eventually learns forks exist.
-- **Forks panel** on the parent: each fork's name, sigil, admins, **how many fellow members are active there**, last activity. Forks of forks shown as a lineage tree.
-- **One-click join:** you're already a member via inherited membership; the client just starts syncing. Staying in both is fine.
-- **Lost-admin banner:** after **6 months** with no admin activity (display-only measure), clients show *"This journal has no active admins. N forks exist."* with the list and a **Start a fork** button.
-- **Fork wizard:** name (defaults to parent's), admins (prompt for a second), keep topics (default on), keep mods (default off), knobs (copied), visibility (locked to private if parent is private).
+- **No advertising (§5.4).** Clients never announce, list, or count a journal's forks; peers never relay them. A fork is found when its people share its link, in the parent or anywhere else. Hiding or pruning such a post is a public mod action (§9.5), so bad admins can't bury it quietly. A fork may stay unknown to its parent, but every parent member is a member of the fork (§7.1) and can join if they learn its ID; the fork's admins remove anyone they don't want.
+- **Lineage looks back only:** a fork shows *"Forked from <parent> on <date>"*. The parent shows nothing.
+- **Joining by link:** a fork's link (`jrnl:<fork id>`) needs no invite: you're already a member through the parent. The client fetches the fork's genesis from a peer, builds the fork from its own copy of the parent, and syncs. Staying in both is fine.
+- **Lost-admin banner:** after **6 months** with no admin activity (display-only measure), clients show *"This journal has no active admins."* with a **Start a fork** button.
+- **Fork wizard:** name (defaults to parent's), admins (prompt for a second), keep mods (default off), knobs (copied), visibility (locked to private if parent is private). Topics always come along (§7.1); to start without them, make a new journal instead.
 - **Admin-count banner** (shown to admins) whenever a journal has fewer than 3 admins: *"This journal has N admins. Losing or leaking one key could lock you out or hand over control."*
 - Anyone can fork an archived journal (e.g., to revive a community).
 
@@ -410,37 +534,48 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 ## 8. Content rules
 
 - **Markdown only.** No raw HTML, no media. Images are external links (e.g., imgur). Broken old image links are acceptable.
-- **Ingest checks (validity, every peer):** valid UTF-8; size cap; no control characters; no zero-width / bidi characters in titles and usernames; links restricted to `http`/`https` (blocks `javascript:`, `data:`). Stray `<tags>` are treated as literal text, not rejected.
-- **Render (both clients):** markdown parser with raw HTML disabled (e.g., comrak); escape all output; gateway sends strict CSP.
+- **Body rules (validity, every peer):** valid UTF-8; length matches the envelope's `body_len`; text follows the text rules below. Stray `<tags>` are treated as literal text, not rejected. Validity never parses markdown: parsers differ between versions, and peers must always agree. A body that breaks a rule makes its whole entry invalid (§9.7).
+- **Text rules (protocol level 1).** Every list here is fixed; it never follows a newer Unicode version, so peers on different software always agree.
+  - **Lengths count code points**, not visible characters (whose rules change between Unicode versions). A family emoji like 👨‍👩‍👧 counts as 5. Clients show a live count and say why: *"Too long: 66 of 64. Some emoji count as more than one."*
+  - **One-line text** (journal names, topic titles, post titles, display names): no control characters (U+0000–001F, U+007F–009F), no banned invisible characters (below), and not blank — at least one character that is not a space and not banned. There is no other minimum length; clients may nudge (*"Short names are hard to find. Add a few words?"*).
+  - **Multi-line text** (descriptions, post and comment bodies, notes): no control characters except line feed (U+000A) and tab (U+0009). Carriage returns are refused; clients convert line endings before signing.
+  - **Banned in one-line text:** direction controls U+061C, U+200E, U+200F, U+202A–202E, U+2066–2069; invisible characters U+00AD, U+034F, U+180E, U+200B, U+2060–2064, U+FEFF; Hangul fillers U+115F, U+1160, U+3164, U+FFA0; tag characters U+E0000–E007F.
+  - **Allowed on purpose:** zero-width joiner and non-joiner (U+200D, U+200C), which real scripts (e.g. Persian) and emoji need, and variation selectors (e.g. U+FE0F for color emoji). This follows Unicode's security guidance (UTS #39). Lookalike warnings (§5.4) handle spoofing at display time.
+  - **Spaces** (for "not blank") are U+0009–000D, U+0020, U+0085, U+00A0, U+1680, U+2000–200A, U+2028, U+2029, U+202F, U+205F, U+3000.
+- **Body rules are frozen per `protocol` level.** A body is judged by the rules of the `protocol` level in its entry's causal past. Making a rule stricter needs a new level, so a client update can never turn an old honest post into a "bad" one.
+- **Render (both clients):** markdown parser with raw HTML disabled (e.g., comrak); escape all output; gateway sends strict CSP. **Links:** only `http`/`https` links become clickable; any other scheme (`javascript:`, `data:`, …) is shown as plain text. This is a rendering rule, not a validity rule.
 - **Link privacy:** clients do **not** auto-load external images (they act as tracking pixels); show links or click-to-load previews.
 
 ---
 
 ## 9. Validity rules
 
-**Principle:** an entry's validity is a pure function of **the entry + its causal past**. Never of arrival order, local clock, or peer-local state. Two peers with the same entries always reach the same verdict.
+**Principle:** an entry's validity is a pure function of **the entry + its causal past** (plus later revocation cuts, §9.4, and covering entries, §9.7). Never of arrival order, local clock, or peer-local state. Two peers with the same entries always reach the same verdict. A peer that lacks something it needs (a parent, an identity log, a body) gives **no verdict yet** — it waits; it never guesses.
 
 ### 9.1 Validity vs. relay policy
-- **Validity** — protocol law, identical everywhere. Invalid entries are dropped and never relayed.
+- **Validity** — protocol law, identical everywhere. Invalid entries are dropped and never relayed. An entry rejected for its envelope has no effect on any other entry's verdict. (A bad body is different: it is kept as proof, §9.7.)
 - **Relay policy** — local choice of what to store/forward (rate limits, spam heuristics, storage caps). May vary between peers without causing divergence.
 
 ### 9.2 Validation pipeline
-1. **Structural** (entry alone): canonical encoding, known version, required fields per type, hash = ID, signature valid, content rules (§8).
+1. **Structural** (envelope alone): canonical encoding, known version, required fields and facts per type, hash = ID, signature valid. Size limits are checked on `body_len`, before any body is fetched.
 2. **Identity** (identity log): device key certified by current root; cert scope covers journal + action; cert not revoked as of causal past.
 3. **Authorization** (journal causal past): role permits action; target exists; target state allows it (e.g., post not locked).
-4. **Per-device chain**: within each journal, each device's entries carry a sequence number and reference that device's previous entry. Two entries with the same sequence number = **cryptographic proof of misbehavior**; clients flag the identity. This prevents backdating.
+4. **Per-device chain**: within each journal, each device's entries carry a sequence number and reference that device's previous entry: the first is `seq` 0 with no `prev`; each later one has `seq` one more than its `prev`, which must be the same device's entry in this journal (its `log` is this journal; entries inherited by a fork never count, §7.1). Two entries whose envelopes pass (whatever their bodies) with the same sequence number = **cryptographic proof of misbehavior** (the key is in someone else's hands): **both are void**, anything that device builds on either waits, and the proof is kept against the **device** (like a bad-body proof, §9.7). The owner recovers by revoking the device. This prevents backdating. An entry rejected for its envelope, or still waiting, never counts toward a fork: peers that dropped it must reach the same verdict as peers that saw it. Each entry of a fork is checked as if that fork were not there, so voiding one side can't undo the fork. Bodies never matter here, so peers with and without a body agree.
+5. **Body** (§9.7): the body matches `body_hash` and passes the body rules (§8), unless the entry is covered by a delete, prune, or hide.
 
 ### 9.3 Authorization table
 | Entry | Who | Conditions |
 |---|---|---|
 | Genesis | Founder | First entry; defines knobs |
 | Rules update (knobs, rules posts) | Admin | |
-| Add/remove admin, archive journal, change quorum settings | **Admin quorum** | Majority of current admins' signatures in one entry (§6.9) |
+| Add/remove admin, archive journal | **Admin quorum** | Majority of current admins' signatures in one entry (§6.9) |
 | Snapshot | Fork/successor creator | Immediately after its genesis |
 | Topic create / edit / archive | Admin | |
 | Add/remove moderator | Admin | |
-| Pin, lock, move, hide, approve | Moderator+ | Reason required |
-| Revoke member | Moderator+ | Reason required |
+| Pin, lock, move, hide | Moderator+ | Reason code required |
+| Approve | Moderator+ | No reason code |
+| Prune | Admin | Reason code required |
+| Revoke member (with optional sweep / branch) | Moderator+ | Reason code required |
 | Admit member | Member with invite quota, or mod (approval mode) | Per admission knob |
 | Post | Member, Probation | Topic allows it |
 | Comment | Member, Probation | Post exists and not locked |
@@ -448,34 +583,70 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 | Star / unstar | Member | Probation stars valid but uncounted |
 
 ### 9.4 Concurrency
-- **Rule 1 — Revocations cut.** Revocation-type entries (revoke member, remove mod, lock, revoke device key) record the latest entries the author had seen. Any entry requiring the revoked right that is **not in the revocation's causal past** is invalid, regardless of claimed parents.
+- **Rule 1 — Revocations cut.** Revocation-type entries record the latest entries the author had seen (their causal past). Any entry requiring the revoked right that is **not in the revocation's causal past** is void, regardless of claimed parents:
+
+  | Revocation | Voids, if not in its causal past |
+  |---|---|
+  | `member.revoke` (with its branch) | the removed people's entries |
+  | `member.leave` | the leaver's entries beyond each device's `seq` in its cut |
+  | `role.revoke` (incl. stepping down and admin removal) | that person's entries that needed the role |
+  | `mod.lock` | new comments on that post |
+  | `invite.revoke` | admits that used that invite |
+  | `id.device_revoke` | that device's entries not in its cut's causal past (§4.5) |
+  | `id.retire` | all that identity's entries not in its cut's causal past |
+  | `journal.archive` | every entry not in the causal past of its `final_heads` (§7.2) |
+
+  - **Clashing revocations** take effect in causal order; concurrent ones go lower hash first. A revocation voided by one ahead of it never takes effect (e.g., mutual admin removal: exactly one side wins).
+  - **Void entries stay as links.** A void entry keeps its place in the history, so honest entries that list it as a parent are not stuck, but it has no effect: it counts for nothing, grants nothing, and needs no body (§9.7). It never vanishes without a trace: clients show a marker in its place saying why it is void (e.g., *"withdrawn: this device was reported lost on <date>"*), with its words one click away if this peer has them, like a hide. An entry that *targets* it (a comment on a void post, a star, an edit) is judged as if it never existed. The one exception is an admin's `mod.prune` (§9.5), so words a thief posted can still be removed. Only an entry that would otherwise pass becomes void or waits for its body; one that fails its own checks is rejected.
 - **Rule 2 — Deterministic tiebreak.** Otherwise: if one entry has the other in its causal past, the later wins; if truly concurrent, **lower hash wins**. (Edits keep both versions in history.)
-- Mutual admin removal resolves by tiebreak technically; socially → fork.
+- **Settings are settled one at a time.** For knobs and topic fields, each setting gets its own tiebreak: concurrent changes to different settings all apply. Exception: for `protocol`, the highest level wins (§13.4).
+- Mutual admin removal resolves by tiebreak technically (Rule 1, clashing revocations); socially → fork.
+- **Facts beat choices; earlier choices beat later ones.** This settles every conflict between the rules above:
+  - **Facts** always hold: a fork (§9.2 step 4) and a body that is missing or bad (§9.7). Nobody decides them.
+  - **Choices** are revocation cuts (Rule 1). They are settled one at a time, in causal order; concurrent ones go lower hash first. A cut takes effect only if its revocation is in the final result, and only where it would not undo a fact or a cut settled before it. Where it would, the later cut loses there; the revocation itself still stands.
+  - **Nothing counts unless its own entry is in the final result.** A cut whose revocation is waiting, rejected, or void has no effect.
+  - Example: a revocation sits on an entry whose body is missing. The revocation waits, so its cuts wait too. When the body comes, the cuts apply. Peers may be behind each other, never in disagreement.
+  - Example: a hide covers a post whose body is missing (§9.7). A revocation that saw the post but not the hide would cut the hide, which would uncover the post, which the revocation needs. The cut loses on the hide; the revocation stands.
 
 ### 9.5 Hide, prune, delete
 
 | | Who | Body kept? | Reversible? | Shown as |
 |---|---|---|---|---|
 | **Hide** | Mod | Yes | Yes | "Hidden by ~name: reason" with reveal toggle |
-| **Prune** | Mod | No | No | "Removed by moderators: reason" |
+| **Prune** | Admin | No (author keeps a copy) | No | "Removed by ~name: reason" |
 | **Delete** | Author | No | No | "[deleted by author]" |
 
 - **Hide** is the default, gentle tool: content stays one click away. Communities that never want to remove anything can use only hide.
-- **Prune** is for content that must go (e.g., illegal). Envelope kept, body dropped.
-- **Personal hide / mute** (client-side only, no entry): any user can hide a post or mute an identity for themselves; optionally subscribe to someone else's published mute list.
+- **Threads go with their post (display).** When a post is hidden, pruned, or void, clients collapse its whole thread, so replies pointing at spam drop out of sight too. The replies' own words stay unless their authors delete them or an admin prunes them. (A "prune with replies" admin option could come later if communities ask; it is left out for now because it removes other people's words in bulk.)
+- **Prune** drops the body for good (e.g., spam, or content the community won't carry). Envelope kept, body dropped. Prune is an admin power checked by transparency and forks, not by the protocol judging content.
+- **Authors keep proof.** When your content is pruned, your own client keeps your copy, marked "removed by an admin", and does not serve it to peers. The kept envelope (signed by you, holding `body_hash`) plus the signed prune entry let anyone check: *this exact text was in the journal, and this admin removed it, on this date, with this reason.* Neither side can fake it. The client can export this proof.
+- **Pruned content can return in a fork** whose history doesn't include the prune: the author supplies the body, and it's accepted because it matches `body_hash`.
+- **Local disk setting — "Don't keep bodies of hidden posts":** a user may drop bodies of hidden content from their own machine. This is a local storage choice, gives no one power over anyone else, and is **off by default** (desktop, seeds, gateways), so the network keeps the evidence needed to check for mod abuse.
+- **Personal hide / mute** (client-side only, no entry): any user can hide a post or mute an identity for themselves.
 - **No shadowbans.** Every mod action is a public signed entry; the affected person can always see they were hidden and why.
+- **Ban lists are per journal.** Each community manages its own members and approvals; one journal's bans never reach another.
 
 ### 9.6 Author deletion
-- `content.delete { target }` — valid only if signed by the original author's identity (any valid device).
+- `content.delete { target }` — valid only if signed by the original author's identity (any valid device), **while they are a member**. Once removed (revoked or left), you can no longer edit or delete your old posts; leaving with `delete_content: true` is the way to take your words with you.
 - Covers **all versions** (original + every edit).
-- Deleting a post removes its title and body; **comments remain** (they belong to others).
-- **Final:** no undelete. After deletion, edits and stars on the target are invalid. Author may repost.
+- Deleting a post removes its title and body; **comments remain** (they belong to others). Letting a post's author erase its replies would be a censorship tool: post, let people argue, delete to wipe the criticism.
+- **How a deleted post looks:** it drops out of every topic list. Opened by direct link, it shows "[deleted by author]" in place of the title and the opening words, with the comments collapsed behind "Show N comments".
+- **Final:** no undelete. After deletion, new comments, edits, and stars on the target are invalid. Author may repost.
 - **Per journal:** a delete applies only in the journal where it is issued. It does not propagate into forks (forks are a clean break); authors may delete separately in each journal where they're a member.
-- **Leaving:** `member.leave { delete_content, cut }` — leave the journal, optionally deleting everything authored there. `cut` lists each device's last sequence number (deterministic scope). Rejoining requires a new invite.
+- **Leaving:** `member.leave { delete_content, cut }` — leave the journal, optionally deleting everything authored there (`delete_content: true` works like a `content.delete` of every post and comment they wrote in the leave's causal past). `cut` lists each device's last sequence number (deterministic scope). Leaving also drops any role you hold. Rejoining requires a new invite, and you come back as a plain member.
 
-**Peer obligations** on receiving a delete or prune: drop the body; stop serving it; purge it from the SQLite index and FTS; keep relaying the tombstone. Gateways also purge HTTP caches.
+**Peer obligations** on receiving a delete or prune: drop the body; stop serving it; purge it from the SQLite index and FTS; keep relaying the tombstone. Gateways also purge HTTP caches. **Exception:** on a prune, the author's own client keeps its copy (not served, not indexed for others), per §9.5.
 
 **Honest limit:** deletion removes content from honest peers only. It cannot recall copies a malicious peer kept, screenshots, or personal backups. Delete dialog wording: *"Removes this from everyone running the standard software. Copies others already made can't be recalled."*
+
+### 9.7 Bodies and validity
+Validation needs only facts, which live in the envelope (§13.1). Words live in the body. But a bad body must never get in, so:
+
+- **Pending until checked.** An entry with a body has no verdict until its body arrives and passes §8. A bad body makes the whole entry invalid — it is never stored or shown. Entries that depend on a pending entry wait too (bounded pending buffer, §14.3).
+- **Covered entries.** If a valid `content.delete`, `mod.prune`, or `mod.hide` (directly or by a revoke sweep) targets the entry, the envelope is valid **without** its body: nothing is shown anyway. This is what lets a new member accept old deleted, pruned, or hidden posts whose bodies are gone. Covering is permanent: a later unhide does not undo it. If the body of an unhidden entry later arrives and fails §8, the body is refused and shown as "content unavailable"; the entry stays valid.
+- **Same verdict everywhere.** An entry is valid if (its body passes) **or** (it is covered). A peer that rejected an entry for a bad body and later sees a covering entry fetches the envelope again through normal sync. Peers can be *behind* each other, never in disagreement.
+- **Bad-body proof.** The signed envelope plus a body that matches `body_hash` but breaks §8 is proof of misbehavior that anyone can check alone (like a reused sequence number, §9.2). A peer that finds one keeps it, passes it on (`PROOF`, §14.11), drops the peer that sent it, and shows mods the proof. The proof points at the **device**, not the identity: a stolen device key must not be able to ruin its owner. Penalties stay with people — mods `member.revoke` locally; the owner revokes the device or `id.retire`s.
+- **No consensus needed.** Every check is deterministic from signed data. Peers never vote; they only need the data.
 
 ---
 
@@ -548,85 +719,102 @@ Right after a fork or successor genesis, the creator publishes signed `journal.s
 ```
 Entry {
   v:        u16          // envelope version (starts at 1)
-  log:      Id           // which log: a journal ID or an identity ID
+  log:      Id | null    // which log: a journal ID or an identity ID (null only in a log's first entry, see below)
   type:     text         // e.g. "post.create"
   tv:       u16          // version of that type's body schema
-  author:   Id           // identity ID
+  author:   Id | null    // identity ID (null only in id.inception, see below)
   signer:   PubKey       // device key (journal logs) or root key (identity log)
   alg:      u8           // signature algorithm (1 = Ed25519) — inside signed content to prevent downgrade
-  seq:      u64          // per-signer sequence number within this log
-  prev:     Id | null    // this signer's previous entry in this log
+  seq:      u64          // per-signer sequence number within this log (identity logs: whole log, §4.3)
+  prev:     Id | null    // this signer's previous entry in this log (identity logs: the previous entry, §4.3)
   parents:  [Id]         // causal heads seen, max 16
   ts:       u64          // claimed time, ms since epoch (display only; see §11)
-  body_hash: Id          // hash of the detached Body (below)
+  facts:    map          // type-specific facts: everything validation needs (below)
+  body_hash: Id | null   // hash of the detached Body; null when the type has no words
+  body_len: u32          // byte length of the encoded Body; 0 when there is none
 }
-sig: bytes               // signature over the entry ID
+sig: bytes               // signature over the "entry" label + entry ID (see Signing labels)
 
 Body {                   // stored alongside the envelope, not inside it
   nonce:    bytes(16)    // random; prevents confirming guesses about deleted content
-  content:  map          // type-specific
+  content:  map          // type-specific words
 }
 ```
 
+- **Signing labels.** Every signature covers a fixed label first, then the data: `label bytes ‖ 0x00 ‖ data`. A signature made for one purpose can never be reused for another — e.g., a peer can't pass off an entry ID as a login challenge and get it signed. Labels:
+
+  | Label | Data | Used for |
+  |---|---|---|
+  | `jrnl entry v1` | entry ID | every entry, journal and identity log (§13.1) |
+  | `jrnl challenge v1` | journal ID ‖ challenger's nonce ‖ own nonce ‖ challenger's node ID ‖ own node ID | private journal login (§14.7) |
+  | `jrnl approval v1` | journal ID ‖ entry type ‖ hash of the action's `facts` with `approvals` left out | admin quorum approvals (§6.9) |
+  | `jrnl invite v1` | journal ID ‖ joining identity ID | invite signatures in `member.admit` (§6.6) |
+
+  New purposes get new labels; a label is never reused or changed.
+- **Facts vs. words.** A field is a **fact** if any validity check needs it; facts go in the envelope's `facts` map and are kept forever. Everything else is **words** — what a person wrote — and goes in the body, which can be dropped (delete, prune, local storage choice). Mentions and quotes are words: if the body is gone, the client renders them as deleted, like the rest of the text.
+
 - **Entry ID** = hash of canonical encoding of the envelope (everything except `sig`); stored as **1-byte hash-algorithm tag + 32-byte digest**.
 - **Detached body:** the envelope commits to `body_hash`, not the body. Bodies can be dropped (delete/prune) while the envelope, signatures, DAG links and per-device chains stay verifiable. The nonce makes deleted short content unguessable from its hash.
-- Body tables below list the fields of `content`.
+- **First entries can't name themselves.** A journal ID is the hash of its `journal.genesis`, and an identity ID is the hash of its `id.inception`, so those entries can't contain their own ID. In `journal.genesis`, `log` is null. In `id.inception`, `log` and `author` are both null. The ID is the entry's hash. Null `log` or `author` in any other entry type is invalid.
+- The tables below list each type's **facts** (envelope `facts` map) and **words** (body `content`). Unknown fields in either are ignored but preserved (§13.5).
 - **Everything is addressed by the hash of the entry that created it:** journal ID = genesis entry ID; topic ID = `topic.create` ID; post ID = `post.create` ID. No separately generated UUIDs; IDs are unforgeable.
 - **Canonical CBOR** (RFC 8949 deterministic encoding): shortest integer forms, sorted map keys, definite lengths only, **no floats anywhere**, **small integer map keys** on the wire (field names in this spec map to integer keys in a registry; saves ~50 bytes/entry, which matters for stars).
 
 ### 13.2 Identity log entry types (signed by root key unless noted)
-| Type | Body |
-|---|---|
-| `id.inception` | `root_pub`, `next_root_hash` (pre-rotation) |
-| `id.rotate` | `new_root_pub`, `next_root_hash` — must reveal the pre-committed key |
-| `id.retire` | `cut: [Id]` — signed by root or pre-committed next key; identity permanently retired |
-| `id.device_cert` | `device_pub`, `label`, `journals: [Id] \| "*"`, `actions: [text]`, `expires` |
-| `id.device_revoke` | `cert`, `cut: [Id]` |
-| `id.profile` | `display_name` (≤64), `bio` (≤500) |
+| Type | Facts | Words |
+|---|---|---|
+| `id.inception` | `root_pub`, `next_root_hash` (pre-rotation) | — |
+| `id.rotate` | `new_root_pub`, `next_root_hash` — **signed by the new root key** (`new_root_pub` = signer); the hash of `new_root_pub` (§4.1) must equal the current `next_root_hash` | — |
+| `id.retire` | `cut: [Id]` — signed by root or pre-committed next key; identity permanently retired | — |
+| `id.device_cert` | `device_pub`, `kind: app \| web \| seed`, `label`, `journals: [Id] \| "*"`, `actions: [text]`, `expires` | — |
+| `id.device_revoke` | `cert`, `cut: [Id]` | — |
+| `id.profile` | — | `display_name` (≤64), `bio` (≤500) |
 
 ### 13.3 Journal entry types (signed by device keys)
 
 **Structure & governance**
-| Type | Body |
-|---|---|
-| `journal.genesis` | `name`, `description`, `admins: [Id]`, `knobs`, optional `parent: {journal, split: [Id], kind: fork \| successor}` |
-| `journal.knobs` | partial `knobs` update |
-| `role.grant` | `target`, `role: admin \| mod`; for `admin`: `approvals: [{admin, sig}]` meeting quorum |
-| `role.revoke` | `target`, `role`, `cut`, `reason`; for `admin`: `approvals: [{admin, sig}]` meeting quorum |
-| `topic.create` | `title`, `description`, `order`, `post_rights: members \| mods` |
-| `topic.update` | `topic`, any of `title`/`description`/`order`/`post_rights`/`archived` |
-| `journal.snapshot` | `part`, `of`, any of `members` / `roles` / `invites` / `topics` / `pinned` / `carried_posts` (§7.3) |
-| `journal.archive` | `successor?`, `final_heads: [Id]`, `approvals: [{admin, sig}]` meeting quorum — freezes the journal (§7.2) |
+| Type | Facts | Words |
+|---|---|---|
+| `journal.genesis` | `admins: [Id]`, `knobs` (all of them), optional `parent: {journal, split: [Id], kind: fork \| successor}` | `name` (≤64), `description` (≤500) |
+| `journal.knobs` | partial `knobs` update (never `visibility`; `protocol` only as current + 1); must change something | `name?` (≤64), `description?` (≤500) |
+| `role.grant` | `target` (a member), `role: admin \| mod`; for `admin`: `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum (§6.9). Getting a role graduates you from probation | — |
+| `role.revoke` | `target`, `role`, `reason_code`; for `admin`: `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum (§6.9). Stepping down (target = own identity) needs no reason and no approvals. No `cut`: its own causal past is the cut (§9.4) | `note?` |
+| `topic.create` | `post_rights: members \| mods` | `title` (≤100), `description` (≤500), `order` (u16) |
+| `topic.update` | `topic`, `post_rights?`, `archived?` (an archived topic takes no new posts; its posts still take comments); must change something | `title?`, `description?`, `order?` |
+| `journal.snapshot` | `part`, `of`, any of `mods` / `members` / `pinned` / `carried` (§7.3) — successors only, by their creator, right after genesis | — |
+| `journal.archive` | `successor?`, `snapshot?` (with `successor`: its snapshot's last part), `final_heads: [Id]`, `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum — freezes the journal (§7.2) | — |
 
 One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), and an **archive successor** (`parent.kind = successor`).
 
+**Genesis rules:** it is the journal's first entry (`seq` 0, `prev` null, no `parents`). It lists every knob; code never fills in defaults, so changing a default can't change what an old journal means. `admins` includes the founder (the entry's `author`), has no repeats, and holds at most 16. Every other entry of the journal lists at least one parent, so genesis is in every entry's causal past. A fork or successor genesis still has no `parents`; it reaches its parent journal only through `parent.split` (§7.1). The founder and the genesis admins are **members from the start**: never on probation, with no inviter — they are the roots of the invite tree.
+
 **Membership**
-| Type | Body |
-|---|---|
-| `invite.create` | `token_hash`, `uses` (default 1) — signed by inviter |
-| `invite.revoke` | `invite`, `cut` — by the inviter or a mod (mods include `reason`) |
-| `member.admit` | `invite?`, `secret?` — **signed by the joining identity**. With invite+secret: admitted per §6.6. Without: a join request, pending until `mod.approve` (approval mode) or immediate (open mode) |
-| `member.revoke` | `target`, `cut`, `reason` |
-| `member.leave` | `delete_content: bool`, `cut` (per-device last seq) — signed by the leaving member |
+| Type | Facts | Words |
+|---|---|---|
+| `invite.create` | `invite_pub`, `uses` (1–65,535) — signed by inviter | — |
+| `invite.revoke` | `invite` — by the inviter or a mod (mods include `reason_code`). No `cut`: its own causal past is the cut (§9.4) | `note?` |
+| `member.admit` | `invite?`, `invite_sig?` (both or neither) — **signed by the joining identity**. With an invite: admitted per §6.6, in any admission mode. Without: a join request, pending until `mod.approve` (approval mode) or immediate (open mode) | — |
+| `member.revoke` | `target` (must hold no role), `reason_code`, `sweep: none \| hide \| prune` (default none; `prune` needs an admin), `branch: bool` (default false) — §6.2. No `cut`: the revocation's own causal past is the cut (§9.4) | `note?` |
+| `member.leave` | `delete_content: bool`, `cut: [{signer, seq}]` (each of the member's devices and its last counted `seq`) — signed by the leaving member | — |
 
 **Content**
-| Type | Body |
-|---|---|
-| `post.create` | `topic`, `title` (≤200), `body` (markdown), `mentions?: [Id]` |
-| `comment.create` | `post`, `body`, optional `quotes: [Id]`, `mentions?: [Id]` |
-| `content.edit` | `target`, `title?`, `body`, `mentions?: [Id]` (only newly added mentions notify) |
-| `star.set` | `post`, `on: bool` |
-| `content.delete` | `target` — original author only; final; covers all versions (§9.6) |
+| Type | Facts | Words |
+|---|---|---|
+| `post.create` | `topic` — not an archived topic | `title` (≤200), `body` (markdown), `mentions?: [Id]` |
+| `comment.create` | `post` — not deleted | `body`, `quotes?: [Id]`, `mentions?: [Id]` |
+| `content.edit` | `target` — always the original post or comment, never an earlier edit; by the original author's identity (any device) | `title?` (posts only), `body`, `mentions?: [Id]` (only newly added mentions notify) |
+| `star.set` | `post`, `on: bool` | — |
+| `content.delete` | `target` — original author only; final; covers all versions (§9.6) | — |
 
-**Moderation** (all require `reason`, 1–500 chars)
-| Type | Body |
-|---|---|
-| `mod.pin` | `post`, `position` (null = unpin) |
-| `mod.lock` | `post`, `locked: bool`, `cut` |
-| `mod.move` | `post`, `to_topic` |
-| `mod.hide` | `target`, `hidden: bool` |
-| `mod.approve` | `target` |
-| `mod.prune` | `target` — peers drop body, keep header |
+**Moderation** (all except `mod.approve` and the undo direction require `reason_code` as a fact; optional `note` ≤500 chars as words — §6.2)
+| Type | Facts | Words |
+|---|---|---|
+| `mod.pin` | `post`, `position: u16 \| null` (null = unpin) | `note?` |
+| `mod.lock` | `post`, `locked: bool`. No `cut`: the lock's own causal past is the cut (§9.4) | `note?` |
+| `mod.move` | `post`, `to_topic` | `note?` |
+| `mod.hide` | `target` (post or comment), `hidden: bool` | `note?` |
+| `mod.approve` | `target`: a join request, a probation post/comment, or a member's identity ID (graduates them now) — no `reason_code` | `note?` |
+| `mod.prune` | `target` (post, comment, or a mod action's note) — **admins only**; peers drop body, keep envelope (§9.5) | `note?` |
 
 
 ### 13.4 Knobs
@@ -645,13 +833,13 @@ knobs {
 
 | Knob | Default | Range / options | Notes |
 |---|---|---|---|
-| `protocol` | creating client's current level | — | Raised deliberately by admins |
-| `visibility` | public | public / private | Private = membership-gated sync (§6.7) |
+| `protocol` | creating client's current level | ≥ 1 | Only goes up, one step at a time: `journal.knobs` may set it only to current + 1. If concurrent bumps differ, the highest wins |
+| `visibility` | public | public / private | Private = membership-gated sync (§6.7). Set in genesis only; changes need a fork or successor, public → private only (§6.5) |
 | `admission` | **invite** | open / invite / approval | Open warns about spam; not allowed when private |
 | `invite_quota` | **5** | 0–255 | Mods/admins unlimited |
-| `probation_posts` | **3** | 0–50 | 0 = no probation. Counted in approved posts, never days |
-| `probation_approval` | **true** | bool | Applies to posts and comments |
-| `post_max_bytes` | **32 KB** | ≤ 64 KB | |
+| `probation_posts` | **3** | 0–50 | 0 = no probation. Counted in approved posts, never days. Each member's bar is the value when they joined (§6.4) |
+| `probation_approval` | **true** | bool | Applies to posts and comments. When off, every post counts toward graduation |
+| `post_max_bytes` | **32 KB** | ≤ 64 KB | Checked against the envelope's `body_len` (posts, comments, edits), so it can be checked before the body is fetched |
 | `archive_warn_bytes` | **256 MB** | any | Warns admins to consider archive-and-continue; never blocks posting. Small phone-friendly communities may set 64 MB |
 
 `journal.knobs` may also update `name` and `description`.
@@ -678,12 +866,51 @@ knobs {
 magic "JRNL" | file_version u16 | [ u32 length | entry CBOR | sig ]...
 ```
 Append-only, length-prefixed (a torn write loses only the last entry). One envelope file per journal. SQLite index rebuilt from it. Body store and sync traffic compressed with zstd (forum text compresses ~3–4×).
+- Numbers are big-endian. `file_version` is 1. `length` counts the entry CBOR plus the signature, and is checked against the entry size limit (§13.8) before anything is read.
+- On open, a last record that is cut short or does not open (a crash mid-write) is trimmed off. A bad record anywhere else is an error, and the file is left as it is.
+- Only one program writes a journal file at a time (file lock).
+
+**Identity logs** are kept once per client, not once per journal: a shared folder holds one file per identity, in the same format as a journal file. One person in many journals has one log, and a revocation reaches every journal at once. Exports and archives carry copies of the identity logs their entries need.
+- **Profile words:** next to each log, the body of that identity's latest `id.profile` (its display name and bio) is kept, and nothing older. A body is taken in only if it matches the latest profile's `body_hash` and its words follow the rules (§13.2, §8); otherwise it is ignored and the person shows without a display name. Exports carry these bodies with the logs.
+
+**On a client**, each journal has its own folder:
+```
+journals/<journal id>/
+  journal.jrnl   placed entries: accepted ones, void ones kept as links, and bad-body proofs
+  pending.jrnl   entries with no verdict yet (waiting for a parent, identity log, or body)
+  refused.jrnl   entries rejected for their envelope, newest 1,000 only; local, never synced
+  bodies/        this journal's bodies
+  kept/          your own pruned bodies (§9.5); never served or indexed
+  index.sqlite   the index (can be deleted and rebuilt)
+```
+- An entry with a bad body (§9.7) stays in the journal file with its body, as proof. It can still take part in a fork (§9.2), so dropping it would make peers disagree.
+- Each journal keeps its own bodies, even when a fork has the same ones: a delete in one journal must not remove the body from its fork (§9.6). A body is kept only if a known entry names its hash.
+- When a delete or prune is accepted, the body is dropped from `bodies/` (§9.6). If it was your own entry and an admin pruned it, the body moves to `kept/` instead. A body is dropped only when every entry naming its hash is deleted or pruned, so copying someone's body hash can't be used to remove their words. Bodies of deleted or pruned entries are not taken in again.
+- Pending holds at most 10,000 entries waiting for a parent or an identity log. Entries waiting only for their body don't count: their envelopes already passed every check, so only members can make them. When the cap is reached, new entries that would wait for a parent or identity log are dropped, and sync brings them again later. Entries already waiting are never pushed out.
+- Verdicts are always worked out again from all the entries. An entry stays in the journal file even if a later entry changes its verdict (e.g., a revocation cut makes it void).
+- The index is made fresh each time a journal opens: an old index file is deleted, never read, so the code never parses a database file it didn't just write (§15.3).
+- **Exports** (for USB sticks and other offline sharing) are a folder in the same formats: `journal.jrnl` (the placed entries, without bad-body proofs), `identities/` (the identity logs those entries need), and `bodies/` (bodies we hold; never `kept/` ones, and never removed ones). Importing treats every file as untrusted: entries and identity logs go through full validation, every body is checked against its hash, and only the identity logs and bodies the journal's entries need are taken in. Reading an export never changes it.
+- The refused log is for mods and debugging. It holds envelopes only; the reason can be found again by judging the entry against the journal.
 
 Bodies are stored separately from envelopes (a body store keyed by `body_hash`). Archives are envelope files plus a separate body store; removing a body for a delete/prune never changes any envelope or hash — archived journals respect deletions too.
 
 ### 13.8 Protocol limits (journals may only lower these via knobs)
 | Thing | Limit |
-|
+|---|---|
+| Whole entry | 64 KB |
+| `parents` | 16 |
+| Post title | 200 chars |
+| Display name | 64 chars |
+| Device label | 64 chars |
+| Admins per journal | 16 |
+| Journal name | 64 chars |
+| Journal description | 500 chars |
+| Topic title | 100 chars |
+| Topic description | 500 chars |
+| Mod note | 500 chars |
+| Mentions per entry | 10 (no repeats) |
+| Quotes per comment | 10 (no repeats) |
+
 **Rough capacity** (~420 B envelope overhead per entry, before compression):
 
 | Entry | Approx. size |
@@ -700,14 +927,6 @@ Bodies are stored separately from envelopes (a body store keyed by `body_hash`).
 
 SQLite and signature verification handle GB-scale journals easily on desktop (Ed25519 ≈ 50k+ verifies/sec/core). The real constraints are phones and first-time download — addressed by snapshots and partial replication.
 
----|---|
-| Whole entry | 64 KB |
-| `parents` | 16 |
-| Post title | 200 chars |
-| Display name | 64 chars |
-| Reason | 500 chars |
-| Mentions per entry | 10 |
-
 ---
 
 ## 14. Sync protocol
@@ -719,17 +938,19 @@ SQLite and signature verification handle GB-scale journals easily on desktop (Ed
 
 ### 14.2 Peer discovery (in order)
 1. Peers listed in the journal link (bootstrap)
-2. **Peer exchange** — connected peers share known peers per journal
+2. **Peer exchange** — connected peers share known peers per journal (`PEERS`, only inside a subscribed session, so after the login for a private journal; at most 64 at a time). A client remembers at most 64 peers per journal and forgets one it fails to reach a few times, so fake node IDs can't keep it busy.
 3. DHT topic keyed by journal ID
 4. Local-network discovery (iroh) — hostels, field days
 5. File import (USB etc.) — same validation pipeline
 
 Seeds do **not** require an open port: iroh hole-punches and falls back to relays (relays see only encrypted traffic + metadata; self-hostable). Opening a UDP port just improves direct connectivity.
 
+A node ID alone doesn't say where that node is. v1 uses iroh's defaults: number0's public relays, and their DNS lookup from node ID to current address. Those servers see which node IDs are online and traffic metadata, never content. Using your own relay and local-network discovery come later.
+
 ### 14.3 Two-tier sync: envelopes, then bodies
-- **Envelopes sync completely, in causal order** — small (~420 B), all that validation needs (10k entries ≈ 4 MB).
-- **Bodies stream newest-first** — verifying a body is just a hash check against its envelope, so order doesn't matter.
-- Entries whose parents or author identity log haven't arrived wait in a **bounded pending buffer**.
+- **Envelopes sync completely, in causal order** — small (~420 B plus facts); they hold every fact validation needs (10k entries ≈ 4 MB).
+- **Bodies stream newest-first** — checking a body is a hash check plus the body rules (§8), so order doesn't matter. An entry's verdict waits for its body unless the entry is covered (§9.7). A post's title is in its body, so bodies are fetched in this order: non-content entries (journal, topics, members), then posts newest-first, then comments and edits newest-first. The post list fills in from the top before any comments load.
+- Entries whose parents, author identity log, or body haven't arrived wait in a **bounded pending buffer**.
 
 New-member experience:
 1. Genesis + snapshot → topics and member list visible immediately.
@@ -740,13 +961,14 @@ New-member experience:
 ### 14.4 Reconciliation
 - **Catch-up: Negentropy** pairwise over envelope IDs (few round trips even for tens of thousands of entries). Negentropy orders by timestamp for range-splitting efficiency only — claimed timestamps still never affect validity.
 - **Live: gossip** — per-journal topic swarm (iroh gossip); new entries arrive in seconds. Missed gossip is harmless; the next reconciliation fills gaps.
-- **Identity logs** of all authors sync alongside each journal (tiny; requested by identity ID).
+- **Identity logs** of all authors sync alongside each journal (tiny; requested by identity ID with `WANT_LOG`). A peer sends at most 1,000 entries of one log, and each must belong to that log. `LOG` also carries the body of the log's latest `id.profile`, if the peer has it (at most one body), so display names travel with the log. A body whose hash matches no profile in the log is misbehavior.
+- **Known logs stay fresh:** a log can grow after a peer first fetched it (a revoke, a rotation, a new display name). After `SUBSCRIBED`, each side sends `LOG_HEADS`: for each member of the journal whose log it holds, that log's last entry and whether it holds the latest profile body. The other side asks (`WANT_LOG`) for each log it also holds but whose head it lacks, or whose profile body it lacks when the sender has it. Heads for logs the receiver doesn't hold are ignored; those logs are fetched when needed.
 
 ### 14.5 Replication modes (local setting)
 | Mode | Envelopes | Bodies | Use |
 |---|---|---|---|
 | **Full** (desktop default) | All | All | Normal use; helps serve others |
-| **Recent** | All since snapshot | Last N days + own + watched; older on demand | Low-storage devices, future mobile |
+| **Recent** | All since snapshot | Last N days + own + watched + all non-content entries (journal name, topics, profiles); older on demand. Every body is downloaded and checked once (§9.7), then may be dropped | Low-storage devices, future mobile |
 | **Seed** | All | All | Always-on boxes (Raspberry Pi); accepts connections |
 
 Every mode keeps all envelopes, so validity is never compromised.
@@ -757,8 +979,12 @@ Every mode keeps all envelopes, so validity is never compromised.
 - A delete arriving after the body is held → purge body, index, and FTS.
 
 ### 14.7 Private journals
-- **Mutual challenge** at subscribe: each side signs a nonce with its device key and presents its cert chain; the other verifies current membership. (Mutual, so you don't leak *your* posts to a non-member either.)
-- Revoked members are refused at the next session; open sessions are re-checked when a revocation syncs in.
+- **Mutual challenge** at subscribe: each side signs the other's nonce (plus a nonce of its own and the journal ID) under the `jrnl challenge v1` label (§13.1) with its device key, and presents its cert chain; the other verifies current membership. (Mutual, so you don't leak *your* posts to a non-member either.) The label means a login signature can never be used as an entry signature.
+- **Bound to the connection.** The signed data includes both sides' iroh node IDs, which the QUIC connection already proves. Without them a non-member could relay: connect to Alice and to Bob at once, pass Alice's nonce to Bob, and hand Bob's signature back to Alice. With them, Bob's signature names the Bob–Mallory connection, so Alice refuses it on hers.
+- **The cert chain is the whole identity log** (at most 1,000 entries). A device key means something only by walking the log: inception, any rotations, the device cert, and no later revoke or retire. The checker merges the log it is given with its own copy, so leaving out a revoke the checker already knows doesn't help. A log is small: a cert per device, the odd revoke or rotation, profile updates.
+- **Who may log in:** a current member, with a device the log certifies for this journal, not revoked, and not expired by the checker's own clock. Any action counts, `sync` included, so seeds log in (§14.8). The clock is fine here: a login is access, not validity (§11).
+- **Joining a private journal.** A new member's `member.admit` isn't on any peer yet, so to them the new member isn't a member. `AUTH` may carry the sender's own `member.admit`; the checker validates it like any synced entry first (its invite is already in the journal). An admit that fails is misbehavior. One that counts now but is undone later (say a concurrent invite revoke) is caught by the re-check below.
+- Revoked members are refused at the next session. Open sessions re-check membership after each batch of entries they take in, and end the session when the peer is no longer a member. Whatever was sent before that can't be recalled (§6.7).
 - Unauthenticated peers get `HELLO` and nothing else.
 
 ### 14.8 Seeds
@@ -768,7 +994,7 @@ Every mode keeps all envelopes, so validity is never compromised.
 
 ### 14.9 Abuse & resilience
 - **Size check before download** (length-prefixed; >64 KB refused unread).
-- **Peer scoring:** bad signature / forged hash = misbehavior → disconnect + deprioritize. Merely *unknown* entries (newer protocol) are not penalized — stored and forwarded up to a quota (relay policy).
+- **Peer scoring:** bad signature / forged hash / oversize / undecodable = misbehavior → disconnect + deprioritize; no honest peer sends these. An entry that is well-formed and signed but breaks a journal rule is **not** misbehavior by itself: an honest peer may relay it because it holds an identity log or revocation we don't have yet (refusals aren't always final). Such rejections are counted per peer, and only many of them slow down or drop the peer. Merely *unknown* entries (newer protocol) are not penalized — stored and forwarded up to a quota (relay policy).
 - Per-peer / per-IP rate limits; join-request proof-of-work.
 - **Withholding defense:** sync from **≥3 peers** when possible; compare heads; fetch anything one peer advertises that others lack.
 - **Snapshot spot-checks:** full-history clients verify snapshots; others sample claims (membership, roles) against available history.
@@ -776,18 +1002,42 @@ Every mode keeps all envelopes, so validity is never compromised.
 ### 14.10 Efficiency
 zstd on streams (with output caps, §15.3); batched envelopes; parallel body fetches from multiple peers.
 
-### 14.11 Message sketch (to be refined in implementation)
+### 14.11 Messages
+
+Each message is a 4-byte length, then one canonical CBOR map:
+`{0: kind, 1…6: fields}`. A message is at most 1 MiB, and every list has a
+cap. Both sides check the caps, when sending and when reading. Kind numbers
+are never reused.
+
 ```
-HELLO        { versions }
-SUBSCRIBE    { journal }            → OK | CHALLENGE { nonce }
-AUTH         { sig, cert_chain }    (private journals, both directions)
-RECONCILE    { negentropy msg }     (over envelope IDs)
-WANT         { ids, part: envelope | body }
-ENTRIES      { envelopes[] } / BODIES { bodies[] } / GONE { ids }
-ANNOUNCE     { new entry IDs }      (live, via gossip)
-PEERS        { journal, node_ids }  (peer exchange)
-UNSUBSCRIBE / BYE
+ 0 HELLO        { versions }                   (≤16)
+ 1 BYE
+ 2 SUBSCRIBE    { journal }                    → SUBSCRIBED | NO_JOURNAL | CHALLENGE
+ 3 SUBSCRIBED
+ 4 NO_JOURNAL   (also the answer to a non-member: private journals say nothing more)
+ 5 UNSUBSCRIBE
+ 6 RECONCILE    { negentropy msg }             (over envelope IDs; ≤512 KiB)
+ 7 WANT         { part: envelope | body, ids } (≤1024 IDs)
+ 8 ENTRIES      { envelopes }                  (≤1024)
+ 9 BODIES       { bodies }                     (≤1024)
+10 GONE         { ids }                        (asked for, but deleted or pruned)
+11 WANT_LOG     { identities }                 (≤256) → LOG
+12 LOG          { identity, entries, profile? } (one identity's log, and its latest profile body; §14.4)
+13 ANNOUNCE     { ids }                        (new entries; the only thing sent by gossip)
+14 PEERS        { node IDs }                   (≤64; only in subscribed streams)
+15 PROOF        { envelope, body }             (bad-body proof, §9.7)
+16 CHALLENGE    { nonce }                      (private journals, §14.7)
+17 AUTH         { nonce, device, sig, identity, log, admit? }
+18 DONE         (nothing left to ask or offer; a one-shot sync ends when both have said it)
+19 LOG_HEADS    { heads: [{ identity, head, profile }] } (≤1024; each log's last entry, and whether we hold its latest profile body; §14.4)
 ```
+
+All but HELLO and BYE belong to one journal's stream, which starts with
+SUBSCRIBE. In a private journal, both sides send CHALLENGE and AUTH before
+SUBSCRIBED. The signature covers both nonces and both node IDs, so it can't
+be replayed on another connection. AUTH's log is the sender's whole identity
+log (≤1000 entries). `admit` is the sender's own new member.admit, for
+someone joining with an invite.
 
 ---
 
@@ -820,9 +1070,9 @@ Primary defense against an attacker "leaving something behind":
 **Storage:** parameterized SQL only; SQLite defensive mode, extension loading disabled, untrusted schema. **Never open a database file received from anyone** — sneakernet imports are journal files through the same pipeline.
 
 ### 15.4 Limiting rogue members
-- Roles cap the damage: hostile members can spam (moderation handles it); hostile mods' actions are public and reversible (except prune); admins remove them.
+- Roles cap the damage: hostile members can spam (moderation handles it); hostile mods' actions are public and reversible (mods can only hide); admins remove them.
 - Scoped certs: sync-only seed keys, no mod powers on web keys, short-lived web certs.
-- Equivocation (conflicting sequence numbers) is provable and auto-flagged.
+- Equivocation (conflicting sequence numbers) and bad bodies are provable and auto-flagged (§9.2, §9.7).
 - Peer scoring and local node-key blocklists.
 
 ### 15.5 Out of scope for code defenses
