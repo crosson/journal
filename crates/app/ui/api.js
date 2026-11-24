@@ -72,6 +72,10 @@ export const protectSeed = (passphrase) => call("protect_seed", { passphrase });
 // Your 24 words again, to back them up. Needs your passphrase.
 export const seedWords = (passphrase) => call("seed_words", { passphrase });
 
+// Forgot your passphrase: your 24 words and a new passphrase.
+export const resetPassphrase = (words, passphrase) =>
+  call("reset_passphrase", { words, passphrase });
+
 // Start a journal (SPEC §6.8). Resolves to { journal, invite }.
 export const createJournal = (plan, passphrase) =>
   call("create_journal", { plan, passphrase });

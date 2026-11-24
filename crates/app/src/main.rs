@@ -72,6 +72,7 @@ fn main() {
             seed::save_seed,
             seed::protect_seed,
             seed::seed_words,
+            seed::reset_passphrase,
             create::create_journal,
         ])
         .setup(|app| {

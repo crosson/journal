@@ -43,6 +43,7 @@
     "allow-save-seed",
     "allow-protect-seed",
     "allow-seed-words",
-    "allow-create-journal"
+    "allow-create-journal",
+    "allow-reset-passphrase"
   ]
 }

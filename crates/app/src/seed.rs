@@ -56,6 +56,21 @@ pub async fn seed_words(state: State<'_, AppState>, passphrase: String) -> Reply
     Ok(seed.to_words())
 }
 
+/// Forgot your passphrase: your 24 words seal the seed again with a new
+/// one. They must be the seed your identities came from.
+#[tauri::command]
+pub async fn reset_passphrase(
+    state: State<'_, AppState>,
+    words: String,
+    passphrase: String,
+) -> Reply<()> {
+    if seed_store::seed_state(&state.home) != SeedState::Sealed {
+        return Err("there is no locked seed here to reset".to_string());
+    }
+    seed_store::reset_passphrase(&state.home, &tidy_words(&words), &passphrase)
+        .map_err(|e| e.to_string())
+}
+
 /// Words as people type or paste them: any spacing, any case.
 fn tidy_words(words: &str) -> String {
     words

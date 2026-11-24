@@ -5,7 +5,7 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
-import { copyText } from "./setuppage.js";
+import { copyText, forgotLink } from "./setuppage.js";
 import { sigil } from "./sigil.js";
 import { state } from "./state.js";
 
@@ -172,10 +172,18 @@ function passphraseSection() {
   });
   const row = el("div", "form-buttons");
   row.append(button("send", "Start journal", go), button("link", "Cancel", cancel));
+  const backToForm = () => {
+    state.setupOpen = true;
+    drawForm();
+  };
   return [
-    ...section("Your passphrase", "Your new journal gets its own identity, made from your seed."),
+    ...section(
+      "Your passphrase",
+      "The one you picked when you set up the app. Your new journal gets its own identity, made from your seed.",
+    ),
     secret,
     row,
+    forgotLink(backToForm),
   ];
 }
 

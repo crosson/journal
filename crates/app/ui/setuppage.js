@@ -38,6 +38,7 @@ function draw() {
     restore,
     passphrase,
     protect,
+    reset,
   };
   const view = el("div", "setup-page");
   view.append(...steps[flow.step]());
@@ -166,6 +167,38 @@ function protect() {
   ];
 }
 
+// "Forgot your passphrase?": opens the reset page, then `back()` returns
+// to where you were.
+export function forgotLink(back) {
+  const open = () => {
+    state.setupOpen = true;
+    flow = { step: "reset", words: "", done: back };
+    draw();
+  };
+  return button("link quiet", "Forgot your passphrase?", open);
+}
+
+function reset() {
+  const box = el("textarea", "text-box");
+  box.rows = 4;
+  box.placeholder = "Your 24 words, in order";
+  box.addEventListener("input", () => {
+    flow.words = box.value;
+  });
+  const save = async (secret) => {
+    await api.resetPassphrase(flow.words, secret);
+    hooks.report("Your passphrase is changed.");
+    finish();
+  };
+  return [
+    el("h1", "", "Forgot your passphrase?"),
+    el("p", "", "Type your 24 words, then pick a new passphrase. The words must be the ones you saved when you set up the app."),
+    box,
+    ...passphraseFields(save, "Save new passphrase"),
+    buttonRow([["Cancel", () => finish(), "link"]]),
+  ];
+}
+
 // Forget the words and carry on.
 function finish() {
   const done = flow.done;
@@ -215,7 +248,7 @@ export function backupBox(redraw) {
     if (event.key === "Enter") act(reveal());
   });
   row.append(secret, button("link", "Show my 24 words", () => act(reveal())));
-  box.append(row);
+  box.append(row, forgotLink(redraw));
   return box;
 }
 
