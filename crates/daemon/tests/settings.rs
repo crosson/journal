@@ -97,3 +97,38 @@ fn too_many_read_marks_fold_into_the_cutoff() {
     }
     assert!(mine.is_unread(&id(0), 4), "new activity still shows");
 }
+
+#[test]
+fn watched_posts_and_seen_notices_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut mine = Settings::fresh(NOW);
+    assert_eq!(
+        mine.notify,
+        journal_daemon::notices::NotifyLevel::RepliesAndMentions
+    );
+    mine.set_watched(&id(1), true);
+    mine.set_watched(&id(2), true);
+    mine.set_watched(&id(2), false);
+    assert!(mine.is_watched(&id(1)) && !mine.is_watched(&id(2)));
+    assert!(mine.is_seen(&id(5), NOW - 1), "from before you came");
+    assert!(!mine.is_seen(&id(5), NOW + 1));
+    mine.mark_seen(&id(5), NOW + 1);
+    assert!(mine.is_seen(&id(5), NOW + 1));
+    settings::save(dir.path(), &mine).unwrap();
+    let back = settings::load(dir.path(), NOW).unwrap();
+    assert_eq!(back.watched(), std::collections::BTreeSet::from([id(1)]));
+    assert!(back.is_seen(&id(5), NOW + 1));
+}
+
+#[test]
+fn too_many_seen_marks_fold_into_a_cutoff() {
+    let mut mine = Settings::fresh(0);
+    let count = u32::try_from(MAX_READ_MARKS).unwrap() + 2;
+    for n in 0..count {
+        mine.mark_seen(&id(n), u64::from(n) + 1);
+    }
+    for n in 0..count {
+        assert!(mine.is_seen(&id(n), u64::from(n) + 1), "notice {n}");
+    }
+    assert!(!mine.is_seen(&id(count + 1), u64::from(count) + 5));
+}

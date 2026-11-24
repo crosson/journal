@@ -2,7 +2,7 @@
 //! folder: how you sort, which drawers are open, and what you have read.
 //! Only this machine uses it; it is never shared.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
@@ -11,7 +11,8 @@ use journal_core::Id;
 use serde::{Deserialize, Serialize};
 
 use crate::error::DaemonError;
-use crate::hex::id_to_hex;
+use crate::hex::{id_from_hex, id_to_hex};
+use crate::notices::NotifyLevel;
 use crate::read::Sort;
 
 const FILE: &str = "settings.json";
@@ -33,6 +34,14 @@ pub struct Settings {
     read: BTreeMap<String, u64>,
     /// Drawers you opened (true) or closed (false), by topic or post ID.
     drawers: BTreeMap<String, bool>,
+    /// How much to be told about (SPEC §12.1).
+    pub notify: NotifyLevel,
+    /// Posts you watch besides your own, by ID.
+    watched: BTreeSet<String>,
+    /// Notices you have seen: the entry's ID and its claimed time.
+    seen: BTreeMap<String, u64>,
+    /// Notices from before this time count as seen.
+    seen_before: u64,
 }
 
 impl Settings {
@@ -63,6 +72,49 @@ impl Settings {
 
     pub fn set_drawer(&mut self, id: &Id, open: bool) {
         self.drawers.insert(id_to_hex(id), open);
+    }
+
+    pub fn is_watched(&self, post: &Id) -> bool {
+        self.watched.contains(&id_to_hex(post))
+    }
+
+    pub fn set_watched(&mut self, post: &Id, on: bool) {
+        let key = id_to_hex(post);
+        if on {
+            self.watched.insert(key);
+        } else {
+            self.watched.remove(&key);
+        }
+    }
+
+    /// The posts you watch.
+    pub fn watched(&self) -> BTreeSet<Id> {
+        self.watched
+            .iter()
+            .filter_map(|hex| id_from_hex(hex))
+            .collect()
+    }
+
+    /// Has this notice been seen? Old ones from before you came count too.
+    pub fn is_seen(&self, notice: &Id, time: u64) -> bool {
+        let cutoff = self.read_before.max(self.seen_before);
+        time <= cutoff || self.seen.contains_key(&id_to_hex(notice))
+    }
+
+    pub fn mark_seen(&mut self, notice: &Id, time: u64) {
+        self.seen.insert(id_to_hex(notice), time);
+        while self.seen.len() > MAX_READ_MARKS {
+            let oldest = self
+                .seen
+                .iter()
+                .min_by_key(|(_, time)| **time)
+                .map(|(key, time)| (key.clone(), *time));
+            let Some((key, time)) = oldest else {
+                return;
+            };
+            self.seen.remove(&key);
+            self.seen_before = self.seen_before.max(time);
+        }
     }
 
     /// Keep the file small: drop the oldest marks and move `read_before`

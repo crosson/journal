@@ -13,6 +13,7 @@ pub mod markdown;
 pub mod me;
 pub mod moderate;
 mod node;
+pub mod notices;
 pub mod petnames;
 pub mod read;
 pub mod settings;
