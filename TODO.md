@@ -37,11 +37,6 @@ Ideas for a later release. Not part of the PLAN.md steps.
 
 ## Desktop app
 
-- Show a loading screen while the app starts. Opening takes about 5
-  seconds, and a blank window may leave people wondering what is happening.
-  First find where the time goes (opening the journal and building its
-  index, or the window itself), then show a quiet "Opening Demo…" with the
-  journal's sigil until the first draw.
 - Lookalike warnings (SPEC §5.4, PLAN step 8 "done when") are put off.
   Petnames do most of the work. Ideas when we come back: bigger sigils
   with more colors (7×7 and more colors is about 30 bits, up from 19, so
