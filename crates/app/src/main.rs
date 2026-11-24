@@ -70,6 +70,7 @@ fn main() {
             seed::new_seed_words,
             seed::save_seed,
             seed::protect_seed,
+            seed::seed_words,
         ])
         .setup(|app| {
             open_window(app)?;

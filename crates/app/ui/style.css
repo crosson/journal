@@ -425,3 +425,6 @@ button:focus-visible, select:focus-visible {
   border-bottom: 1px solid var(--line);
   color: #e3c06a;
 }
+.backup { margin: 1.5rem 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.backup h2 { font-size: 1rem; margin: 0; }
+.backup .title-box { max-width: 16rem; }

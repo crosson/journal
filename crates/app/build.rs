@@ -39,6 +39,7 @@ const COMMANDS: &[&str] = &[
     "new_seed_words",
     "save_seed",
     "protect_seed",
+    "seed_words",
 ];
 
 fn main() {

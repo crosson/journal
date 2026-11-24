@@ -118,6 +118,7 @@ function onTopics() {
 
 async function openPerson(id) {
   if (onTopics()) topicsScroll = window.scrollY;
+  state.setupOpen = false;
   state.noticesOpen = false;
   state.personId = id;
   await people.loadPerson(id);
@@ -129,6 +130,7 @@ async function openPerson(id) {
 // their dot until you leave.
 async function openNotices() {
   if (onTopics()) topicsScroll = window.scrollY;
+  state.setupOpen = false;
   state.personId = null;
   state.noticesOpen = true;
   away.hidden = true;
@@ -152,16 +154,28 @@ function closePage() {
 async function drawCurrent() {
   const found = await api.notices();
   setCount(bell, state.noticesOpen ? 0 : found.unseen);
-  if (state.noticesOpen) {
+  if (state.setupOpen) {
+    // Leave a setup page alone; it redraws itself.
+  } else if (state.noticesOpen) {
     await bells.loadNotices();
     bells.drawNotices();
     await api.markNoticesSeen();
+  } else if (typingHere()) {
+    // Don't wipe what you're typing; the next change will catch up.
   } else if (state.personId !== null) {
     await people.loadPerson(state.personId);
     people.drawPerson();
   } else {
     drawAll();
   }
+}
+
+// A text box on a person's page has the cursor. The topics keep what you
+// type in drafts, so they may redraw; other pages may not.
+function typingHere() {
+  const active = document.activeElement;
+  const typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+  return Boolean(typing) && page.contains(active) && !onTopics();
 }
 
 // The CLI's seed has no lock; offer one (SPEC §4.1).

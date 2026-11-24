@@ -41,6 +41,7 @@
     "allow-seed-state",
     "allow-new-seed-words",
     "allow-save-seed",
-    "allow-protect-seed"
+    "allow-protect-seed",
+    "allow-seed-words"
   ]
 }

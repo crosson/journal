@@ -69,3 +69,5 @@ export const seedState = () => call("seed_state");
 export const newSeedWords = () => call("new_seed_words");
 export const saveSeed = (words, passphrase) => call("save_seed", { words, passphrase });
 export const protectSeed = (passphrase) => call("protect_seed", { passphrase });
+// Your 24 words again, to back them up. Needs your passphrase.
+export const seedWords = (passphrase) => call("seed_words", { passphrase });

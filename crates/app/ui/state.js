@@ -39,6 +39,9 @@ export const state = {
   personId: null,
   // The notifications page is showing.
   noticesOpen: false,
+  // A setup page (seed, passphrase) is showing. Nothing else may draw
+  // over it, or what you are typing would vanish.
+  setupOpen: false,
 };
 
 export function draft(key) {

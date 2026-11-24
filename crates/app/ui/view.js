@@ -58,11 +58,13 @@ async function editPost(post) {
 }
 
 export function drawAll() {
+  if (state.setupOpen) return;
   keepFocus(() => page.replaceChildren(...state.topics.map(topicSection)));
 }
 
 // Redraw one topic in place, so the rest of the page doesn't move.
 export function drawTopic(topicId) {
+  if (state.setupOpen) return;
   const old = page.querySelector(`[data-topic="${CSS.escape(topicId)}"]`);
   const topic = state.topics.find((t) => t.id === topicId);
   if (old && topic) keepFocus(() => old.replaceWith(topicSection(topic)));

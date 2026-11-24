@@ -46,6 +46,16 @@ pub async fn protect_seed(state: State<'_, AppState>, passphrase: String) -> Rep
     seed_store::protect_plain(&state.home, &passphrase).map_err(|e| e.to_string())
 }
 
+/// Your 24 words, to back them up again. Needs your passphrase.
+#[tauri::command]
+pub async fn seed_words(state: State<'_, AppState>, passphrase: String) -> Reply<String> {
+    if seed_store::seed_state(&state.home) != SeedState::Sealed {
+        return Err("lock your seed with a passphrase first".to_string());
+    }
+    let seed = seed_store::unseal(&state.home, &passphrase).map_err(|e| e.to_string())?;
+    Ok(seed.to_words())
+}
+
 /// Words as people type or paste them: any spacing, any case.
 fn tidy_words(words: &str) -> String {
     words

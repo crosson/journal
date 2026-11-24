@@ -5,9 +5,10 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
+import { state } from "./state.js";
 
 let page = null;
-// Where we are: { step, words, asked, typed } while setting up.
+// Where we are: { step, words, done } while setting up.
 let flow = null;
 
 const MIN_PASSPHRASE = 8;
@@ -18,13 +19,15 @@ export function setUp(pageNode) {
 
 // Start the first-run setup. `done` runs once the seed is sealed.
 export function startSetup(done) {
-  flow = { step: "welcome", words: "", asked: [], typed: {}, done };
+  state.setupOpen = true;
+  flow = { step: "welcome", words: "", done };
   draw();
 }
 
 // Protect the CLI's plain seed with a passphrase.
 export function startProtect(done) {
-  flow = { step: "protect", words: "", asked: [], typed: {}, done };
+  state.setupOpen = true;
+  flow = { step: "protect", words: "", done };
   draw();
 }
 
@@ -32,7 +35,6 @@ function draw() {
   const steps = {
     welcome,
     show: showWords,
-    check: checkWords,
     restore,
     passphrase,
     protect,
@@ -65,58 +67,32 @@ async function makeWords() {
 }
 
 function showWords() {
-  const list = el("ol", "seed-words");
-  for (const word of flow.words.split(" ")) list.append(el("li", "", word));
   return [
     el("h1", "", "Your 24 words"),
-    el("p", "", "Write these down, in order, on paper. Anyone who has them can be you, so don't photograph them or keep them on this computer."),
-    list,
+    el("p", "", "Save these somewhere safe: on paper, or in a password manager. They are the only way back in if this computer is lost. You can see them again later on your own page, with your passphrase."),
+    wordList(flow.words),
     buttonRow([
-      ["I wrote them down", () => pickChecks(), "send"],
+      ["I've saved them", () => go("passphrase"), "send"],
+      ["Copy", () => act(copyWords(flow.words)), "link"],
       ["Back", () => go("welcome"), "link"],
     ]),
   ];
 }
 
-// Ask for three words, to be sure they were written down.
-function pickChecks() {
-  const picks = new Set();
-  const random = new Uint32Array(8);
-  crypto.getRandomValues(random);
-  for (const n of random) {
-    if (picks.size < 3) picks.add(n % 24);
-  }
-  flow.asked = [...picks].sort((a, b) => a - b);
-  flow.typed = {};
-  go("check");
+// The words, numbered, so they are easy to write down.
+export function wordList(words) {
+  const list = el("ol", "seed-words");
+  for (const word of words.split(" ")) list.append(el("li", "", word));
+  return list;
 }
 
-function checkWords() {
-  const parts = [
-    el("h1", "", "Check your words"),
-    el("p", "", "Type these words from your paper."),
-  ];
-  for (const at of flow.asked) {
-    const label = el("label", "field");
-    label.append(el("span", "quiet", `Word ${at + 1}`));
-    const box = el("input", "title-box");
-    box.addEventListener("input", () => {
-      flow.typed[at] = box.value.trim().toLowerCase();
-    });
-    label.append(box);
-    parts.push(label);
+export async function copyWords(words) {
+  try {
+    await navigator.clipboard.writeText(words);
+    hooks.report("Copied. Paste them somewhere safe, then clear your clipboard.");
+  } catch {
+    hooks.report("Couldn't copy. Select the words and copy them yourself.");
   }
-  const check = () => {
-    const words = flow.words.split(" ");
-    const right = flow.asked.every((at) => flow.typed[at] === words[at]);
-    if (!right) return hooks.report("One of those doesn't match. Look at your paper again.");
-    go("passphrase");
-  };
-  parts.push(buttonRow([
-    ["Check", check, "send"],
-    ["Show the words again", () => go("show"), "link"],
-  ]));
-  return parts;
 }
 
 function restore() {
@@ -191,6 +167,7 @@ function protect() {
 function finish() {
   const done = flow.done;
   flow = null;
+  state.setupOpen = false;
   done();
 }
 
