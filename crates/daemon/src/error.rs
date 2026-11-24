@@ -30,6 +30,8 @@ pub enum DaemonError {
     /// A journal here with no identity of yours in it.
     NotYours(String),
     NoSuchPost,
+    /// Someone picked who isn't a member here.
+    NotAMember,
     NoInviteInLink,
     NoSuchInvite,
     /// You already have this journal here.
@@ -90,6 +92,7 @@ impl fmt::Display for DaemonError {
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::NotAMember => f.write_str("that person isn't a member here"),
             DaemonError::NoInviteInLink => f.write_str("this link has no invite in it"),
             DaemonError::NoSuchInvite => {
                 f.write_str("the journal has no invite matching this link")

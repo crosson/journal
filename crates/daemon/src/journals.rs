@@ -137,15 +137,7 @@ pub fn save_local_files(folder: &Path, me: &MyIdentity, name: &str) -> Result<()
 pub fn open(home: &Home, which: &str) -> Result<OpenJournal, DaemonError> {
     let id = find(home, which)?;
     let folder = folder_for(home, &id);
-    let branch_text = fs::read_to_string(folder.join("me"))?;
-    let branch: u32 = branch_text
-        .trim()
-        .parse()
-        .map_err(|_| DaemonError::NotYours(which.to_string()))?;
-    let me = me::list(home)?
-        .into_iter()
-        .find(|m| m.branch == branch)
-        .ok_or(DaemonError::NotYours(which.to_string()))?;
+    let me = me_in(home, &id).map_err(|_| DaemonError::NotYours(which.to_string()))?;
     let identities = IdentityStore::open(&home.identities_dir())?.load_all()?;
     let owners = my_ids(home)?;
     let store = JournalStore::open(&folder, &id, &identities, &owners)?;
@@ -154,6 +146,19 @@ pub fn open(home: &Home, which: &str) -> Result<OpenJournal, DaemonError> {
         me,
         identities,
     })
+}
+
+/// The identity of yours that you use in this journal.
+pub fn me_in(home: &Home, journal: &Id) -> Result<MyIdentity, DaemonError> {
+    let branch_text = fs::read_to_string(folder_for(home, journal).join("me"))?;
+    let branch: u32 = branch_text
+        .trim()
+        .parse()
+        .map_err(|_| DaemonError::NotYours(digest_hex(journal)))?;
+    me::list(home)?
+        .into_iter()
+        .find(|m| m.branch == branch)
+        .ok_or(DaemonError::NotYours(digest_hex(journal)))
 }
 
 /// Hand an open journal over to be shared by sync and the app. Your
