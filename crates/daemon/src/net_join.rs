@@ -12,6 +12,7 @@ use journal_core::journal::{Identities, InviteProof, JournalFacts};
 use journal_core::registry::journal_words_key;
 use journal_core::{Id, Seed, SignedEnvelope, invite_key};
 use journal_store::{IdentityStore, JournalStore};
+use journal_sync::activity::Activity;
 use journal_sync::join::{JoinLogin, Start};
 use journal_sync::net::{Ending, Shared};
 use journal_sync::peers::KnownPeers;
@@ -244,6 +245,7 @@ pub(crate) async fn first_sync(
         identities: first.identities,
         me: Some(first.me),
         peers,
+        activity: Activity::default(),
     }));
     let ending = node.sync_once(&local, &from).await?;
     let local = local

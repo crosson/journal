@@ -85,6 +85,43 @@ async fn two_peers_sync_over_quic() {
     server_end.close().await;
 }
 
+/// The server notes its side when the session ends, maybe a moment after
+/// the client's side returns.
+async fn wait_until_idle(shared: &Shared) {
+    for _ in 0..100 {
+        if shared.lock().unwrap().activity.running == 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn both_ends_note_a_finished_sync() {
+    let journal = mixed_forum(3, 10);
+    let dir = tempfile::tempdir().unwrap();
+    let all = &journal.entries[1..];
+    let (server_end, b, _router) =
+        server(peer(&journal, all, &EVERYONE, &dir.path().join("b"))).await;
+    let a: Shared = Arc::new(Mutex::new(peer(
+        &journal,
+        &[],
+        &EVERYONE,
+        &dir.path().join("a"),
+    )));
+    assert_eq!(a.lock().unwrap().activity.last_synced, None);
+    let client = endpoint().await;
+    sync_with(&client, addr(&server_end), &a).await.unwrap();
+    wait_until_idle(&b).await;
+    for side in [&a, &b] {
+        let activity = side.lock().unwrap().activity;
+        assert_eq!(activity.running, 0);
+        assert!(activity.last_synced.is_some());
+    }
+    client.close().await;
+    server_end.close().await;
+}
+
 fn private_forum() -> Journal {
     let mut knobs = knobs();
     knobs.visibility = Visibility::Private;

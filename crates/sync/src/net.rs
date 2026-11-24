@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::protocol::{AcceptError, ProtocolHandler};
@@ -84,7 +84,7 @@ pub async fn sync_with(
     let journal = lock(local)?.store.id();
     let (mut session, first) = Session::open(journal, nodes);
     write(&mut send, &first).await?;
-    let ending = pump(&mut session, local, &mut send, &mut recv).await;
+    let ending = counted(&mut session, local, &mut send, &mut recv).await;
     if ending.is_ok() {
         // Best effort: the peer may already have hung up.
         let _ = write(&mut send, &[Message::Bye]).await;
@@ -191,7 +191,25 @@ async fn answer_stream(
         replies
     };
     write(send, &replies).await?;
-    pump(&mut session, &local, send, recv).await
+    counted(&mut session, &local, send, recv).await
+}
+
+/// Run the session, noting it in the journal's activity for the app. The
+/// opener hangs up right after BYE, so the answerer may see an error even
+/// when both sides caught up.
+async fn counted(
+    session: &mut Session,
+    local: &Shared,
+    send: &mut SendStream,
+    recv: &mut RecvStream,
+) -> Result<Ending, NetError> {
+    lock(local)?.activity.began();
+    let ending = pump(session, local, send, recv).await;
+    if let Ok(mut held) = local.lock() {
+        held.activity
+            .ended(ending.is_ok() || session.caught_up(), Instant::now());
+    }
+    ending
 }
 
 /// Read, handle, reply, until the session ends.

@@ -14,6 +14,7 @@ use journal_core::journal::{Admission, Identities, JournalFacts, Knobs, Visibili
 use journal_core::registry::journal_words_key;
 use journal_core::{Id, Seed, SignedEnvelope};
 use journal_store::{IdentityStore, JournalStore};
+use journal_sync::activity::Activity;
 use journal_sync::net::Shared;
 use journal_sync::peers::KnownPeers;
 use journal_sync::session::{Local, Me};
@@ -173,6 +174,7 @@ pub fn share(home: &Home, open: OpenJournal, peers: KnownPeers) -> Result<Shared
             device: open.me.device,
         }),
         peers,
+        activity: Activity::default(),
     };
     Ok(Arc::new(Mutex::new(local)))
 }

@@ -7,6 +7,7 @@ use std::path::Path;
 
 use journal_core::SignedEnvelope;
 use journal_store::{IdentityStore, JournalStore};
+use journal_sync::activity::Activity;
 use journal_sync::peers::KnownPeers;
 use journal_sync::session::{Local, Me, Nodes, Session, SessionError};
 use journal_sync::wire::{Message, decode_message, encode_frame};
@@ -44,6 +45,7 @@ pub fn peer(journal: &Journal, entries: &[SignedEnvelope], logs: &[Person], dir:
         identities,
         me: None,
         peers: KnownPeers::new(),
+        activity: Activity::default(),
     }
 }
 
@@ -157,5 +159,6 @@ pub fn successor_peer(journal: &Journal, logs: &[Person], dir: &Path) -> Local {
         identities,
         me: None,
         peers: KnownPeers::new(),
+        activity: Activity::default(),
     }
 }

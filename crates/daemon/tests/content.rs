@@ -12,6 +12,7 @@ use journal_daemon::journals::{self, OpenJournal};
 use journal_daemon::write::{write_entry, writer_for};
 use journal_daemon::{DaemonError, Home, content, moderate, read};
 use journal_store::IdentityStore;
+use journal_sync::activity::Activity;
 use journal_sync::peers::KnownPeers;
 use journal_sync::session::{Local, Me};
 
@@ -185,6 +186,7 @@ fn as_local(open: OpenJournal, dir: &std::path::Path, mine: bool) -> Local {
         identities: open.identities,
         me,
         peers: KnownPeers::new(),
+        activity: Activity::default(),
     }
 }
 

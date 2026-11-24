@@ -16,6 +16,7 @@ use journal_core::journal::PostRights;
 use journal_core::{Id, SignedEnvelope};
 use journal_daemon::alerts::Alerts;
 use journal_store::{IdentityStore, JournalStore};
+use journal_sync::activity::Activity;
 use journal_sync::net::Shared;
 use journal_sync::peers::KnownPeers;
 use journal_sync::session::Local;
@@ -47,6 +48,7 @@ fn shared(journal: &Journal, dir: &Path) -> Shared {
         identities: journal.identities.clone(),
         me: None,
         peers: KnownPeers::new(),
+        activity: Activity::default(),
     };
     Arc::new(Mutex::new(local))
 }

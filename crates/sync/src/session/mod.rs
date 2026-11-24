@@ -8,6 +8,7 @@ use journal_core::Id;
 use journal_core::journal::Identities;
 use journal_store::{IdentityStore, JournalStore, StoreError};
 
+use crate::activity::Activity;
 use crate::peers::KnownPeers;
 use crate::reconcile::{Initiator, ReconcileError, Responder, Step};
 use crate::wire::{MAX_IDS, MAX_PEERS, Message, NODE_ID_LEN, VERSIONS};
@@ -40,6 +41,7 @@ pub struct Local {
     pub me: Option<Me>,
     /// Peers we know for this journal.
     pub peers: KnownPeers,
+    pub activity: Activity,
 }
 
 /// Things no honest peer does. Any of them ends the session (SPEC §14.9).
@@ -167,10 +169,12 @@ impl Session {
     /// Opener only: both sides have everything the other offered, so a
     /// one-shot sync can say BYE.
     pub fn is_finished(&self) -> bool {
-        matches!(self.side, Side::Opener { .. })
-            && self.told_done
-            && self.heard_done
-            && self.fetch.is_idle()
+        matches!(self.side, Side::Opener { .. }) && self.caught_up()
+    }
+
+    /// Both sides have everything the other offered, on either side.
+    pub fn caught_up(&self) -> bool {
+        self.told_done && self.heard_done && self.fetch.is_idle()
     }
 
     /// Take one message from the peer and get the messages to send back.
