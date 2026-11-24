@@ -18,15 +18,18 @@ impl JournalState {
         if self.granted_a_role_after(&member.identity, &start, past) {
             return true;
         }
-        let counted = self
-            .posts_by_author
+        self.counted_posts(member, past) >= usize::from(member.bar)
+    }
+
+    /// How many of their posts count toward graduation, as seen from `past`.
+    pub fn counted_posts(&self, member: &Member, past: &Past) -> usize {
+        self.posts_by_author
             .get(&member.identity)
             .into_iter()
             .flatten()
             .filter(|id| self.in_past(past, id))
             .filter(|id| self.is_counted_post(member, id, past))
-            .count();
-        counted >= usize::from(member.bar)
+            .count()
     }
 
     /// A `mod.approve` of the member themselves, after they joined.

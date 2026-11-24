@@ -95,6 +95,9 @@ pub struct MemberView {
     /// None for a plain member.
     pub role: Option<Role>,
     pub probation: bool,
+    /// On probation: posts that count so far, and how many they need.
+    pub counted_posts: usize,
+    pub bar: u16,
 }
 
 /// One public mod or admin action, for the mod log (SPEC §6.3).
