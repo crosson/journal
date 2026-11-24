@@ -167,6 +167,24 @@ pub fn unseal(home: &Home, passphrase: &str) -> Result<Seed, DaemonError> {
     Seed::from_words(&words).map_err(|_| DaemonError::BadSeedFile)
 }
 
+/// Change your passphrase: the old one opens the seed, the new one seals
+/// it again. A wrong old one changes nothing.
+pub fn change_passphrase(home: &Home, old: &str, new: &str) -> Result<Seed, DaemonError> {
+    change_passphrase_with(home, old, new, Cost::NORMAL)
+}
+
+/// Returns the seed, so the caller can renew certs while it is open.
+pub fn change_passphrase_with(
+    home: &Home,
+    old: &str,
+    new: &str,
+    cost: Cost,
+) -> Result<Seed, DaemonError> {
+    let seed = unseal(home, old)?;
+    seal_with(home, &seed, new, cost)?;
+    Ok(seed)
+}
+
 /// Forgot your passphrase: seal your seed again from your 24 words, with a
 /// new passphrase. The words must be the seed your identities came from.
 pub fn reset_passphrase(home: &Home, words: &str, passphrase: &str) -> Result<(), DaemonError> {
