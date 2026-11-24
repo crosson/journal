@@ -186,3 +186,10 @@ fn the_content_security_policy_stays_strict() {
     );
     assert!(config["app"]["windows"].as_array().unwrap().is_empty());
 }
+
+/// Windows builds stop without this icon; Linux never needs it.
+#[test]
+fn the_windows_icon_is_there() {
+    let icon = fs::read(app_dir().join("icons/icon.ico")).unwrap();
+    assert_eq!(&icon[..4], &[0, 0, 1, 0], "not an .ico file");
+}
