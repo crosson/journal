@@ -119,6 +119,28 @@ Done when:
 - A Windows build runs, and syncs with the Linux app on another machine
   on the same network.
 
+## Step 8b: Fill out the app
+
+Do what people need in the app, so they never need the CLI. This also
+shows what the web client will need.
+
+Done when:
+- A passphrase can be shown, both boxes at once, on Windows and Linux.
+- Mods see posts and comments waiting for approval and approve them, and
+  can let a member off probation.
+- Your sigil at the top right opens your page: name and bio, your role,
+  backup words, passphrase, and your devices, with "I lost this device"
+  (SPEC §4.5).
+- Anyone can open a journal's info page: admins and mods, members, your
+  role, sync status, where it was forked from or continues in, and an
+  invite if you may make one.
+- Admins manage the journal in the app: topics, roles (mods, admins with
+  approvals, stepping down), removing members, knobs, archive and
+  successor, and the missing-admin warnings (SPEC §7.4).
+
+Adding a second desktop as the same person comes in step 9, with the
+same pairing a browser uses.
+
 ## Step 9: Web client (SPEC §3, §4.4)
 
 Browser access with 30-day web keys.
