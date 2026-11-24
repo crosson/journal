@@ -30,6 +30,21 @@ pub enum DaemonError {
     /// A journal here with no identity of yours in it.
     NotYours(String),
     NoSuchPost,
+    NoInviteInLink,
+    NoSuchInvite,
+    /// You already have this journal here.
+    AlreadyHere,
+    /// Joining a fork needs the journal it came from, with this ID.
+    NeedParent(String),
+    /// Taking in an export is for journals you are in; join first.
+    JoinFirst,
+    NoGenesisInExport,
+    ManyJournalsInExport,
+    /// A folder that is not empty and not an old export.
+    NotAnExport(String),
+    /// An older invite link, without the invite entry a network join needs.
+    NoEntryInLink,
+    NoPeersInLink,
     /// Open admission with private visibility.
     OpenAndPrivate,
     /// Not a journal link.
@@ -75,6 +90,32 @@ impl fmt::Display for DaemonError {
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::NoInviteInLink => f.write_str("this link has no invite in it"),
+            DaemonError::NoSuchInvite => {
+                f.write_str("the journal has no invite matching this link")
+            }
+            DaemonError::AlreadyHere => f.write_str("you already have this journal"),
+            DaemonError::NeedParent(id) => write!(
+                f,
+                "this is a fork; you need the journal it came from first ({id})"
+            ),
+            DaemonError::JoinFirst => f.write_str("you are not in this journal; join it first"),
+            DaemonError::NoGenesisInExport => {
+                f.write_str("the export is missing the journal's start")
+            }
+            DaemonError::ManyJournalsInExport => {
+                f.write_str("the export holds more than one journal")
+            }
+            DaemonError::NotAnExport(dir) => {
+                write!(
+                    f,
+                    "{dir} already has other files in it; pick an empty folder"
+                )
+            }
+            DaemonError::NoEntryInLink => {
+                f.write_str("this link is too old to join over the network; ask for a new one")
+            }
+            DaemonError::NoPeersInLink => f.write_str("this link names no peers to join from"),
             DaemonError::OpenAndPrivate => {
                 f.write_str("a private journal can't let anyone in; pick invite or approval")
             }
@@ -102,6 +143,12 @@ impl std::error::Error for DaemonError {}
 impl From<io::Error> for DaemonError {
     fn from(error: io::Error) -> Self {
         DaemonError::Io(error.kind())
+    }
+}
+
+impl From<crate::node::NodeError> for DaemonError {
+    fn from(error: crate::node::NodeError) -> Self {
+        DaemonError::Network(error.to_string())
     }
 }
 

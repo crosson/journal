@@ -10,6 +10,7 @@ use std::path::Path;
 use common::{alice_and_bob, id_in, journal, link_in, person, usb};
 use journal_cli::CliError;
 use journal_core::Id;
+use journal_daemon::DaemonError;
 use journal_daemon::Home;
 use journal_daemon::journals;
 use journal_store::{BodyStore, IdentityStore};
@@ -88,7 +89,7 @@ fn links_are_checked() {
     ] {
         assert!(matches!(
             journal(&carol, &["join", bad, usb(&two)]),
-            Err(CliError::BadLink(_))
+            Err(CliError::Daemon(DaemonError::BadLink(_)))
         ));
     }
     let journal_only = format!(
@@ -97,12 +98,12 @@ fn links_are_checked() {
     );
     assert!(matches!(
         journal(&carol, &["join", &journal_only, usb(&two)]),
-        Err(CliError::NoInviteInLink)
+        Err(CliError::Daemon(DaemonError::NoInviteInLink))
     ));
     let wrong_secret = format!("{journal_only}?invite={}", "ab".repeat(32));
     assert!(matches!(
         journal(&carol, &["join", &wrong_secret, usb(&two)]),
-        Err(CliError::NoSuchInvite)
+        Err(CliError::Daemon(DaemonError::NoSuchInvite))
     ));
 }
 
@@ -113,12 +114,12 @@ fn join_and_import_say_when_they_do_not_fit() {
     let link = link_in(&journal(&two.alice, &["RC", "invite"]).unwrap());
     assert!(matches!(
         journal(&two.bob, &["join", &link, usb(&two)]),
-        Err(CliError::AlreadyHere)
+        Err(CliError::Daemon(DaemonError::AlreadyHere))
     ));
     let (carol, _) = person(&dir, "carol");
     assert!(matches!(
         journal(&carol, &["import", usb(&two)]),
-        Err(CliError::JoinFirst)
+        Err(CliError::Daemon(DaemonError::JoinFirst))
     ));
 }
 
@@ -167,7 +168,7 @@ fn an_export_goes_only_into_an_empty_folder_or_an_old_export() {
     fs::write(busy.join("notes.txt"), "mine").unwrap();
     assert!(matches!(
         journal(&two.alice, &["RC", "export", busy.to_str().unwrap()]),
-        Err(CliError::NotAnExport(_))
+        Err(CliError::Daemon(DaemonError::NotAnExport(_)))
     ));
     assert_eq!(fs::read_to_string(busy.join("notes.txt")).unwrap(), "mine");
     journal(&two.alice, &["RC", "export", usb(&two)]).unwrap();

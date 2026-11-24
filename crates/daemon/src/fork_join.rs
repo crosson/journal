@@ -4,21 +4,21 @@
 
 use std::fs;
 
+use crate::Node;
 use journal_core::Id;
 use journal_core::journal::Identities;
-use journal_daemon::Node;
 use journal_store::{IdentityStore, JournalStore};
 use journal_sync::join::{JoinLogin, Start};
 use journal_sync::session::Me;
 
-use crate::error::CliError;
+use crate::Home;
+use crate::error::DaemonError;
+use crate::hex::digest_hex;
+use crate::journals::{self, OpenJournal, folder_for, my_ids};
+use crate::links::Link;
+use crate::me::MyIdentity;
 use crate::net_join::{FirstSync, Joined, fetch_from_any, first_sync, journal_name, peers_to_try};
 use crate::peer::Via;
-use crate::sharing::Link;
-use journal_daemon::Home;
-use journal_daemon::hex::digest_hex;
-use journal_daemon::journals::{self, OpenJournal, folder_for, my_ids};
-use journal_daemon::me::MyIdentity;
 
 /// Join the fork in `link`, made from `parent`, which you must have here.
 pub async fn join_fork_online(
@@ -27,22 +27,18 @@ pub async fn join_fork_online(
     parent: Id,
     via: Option<Via>,
     node: &Node,
-) -> Result<Joined, CliError> {
+) -> Result<Joined, DaemonError> {
     let folder = folder_for(home, &link.journal);
     if folder.exists() {
-        return Err(CliError::AlreadyHere);
+        return Err(DaemonError::AlreadyHere);
     }
     let OpenJournal {
         store: parent_store,
         me: MyIdentity { branch, id, device },
         ..
-    } = journals::open(home, &digest_hex(&parent)).map_err(|error| {
-        match CliError::from(error) {
-            CliError::Daemon(journal_daemon::DaemonError::NoSuchJournal(_)) => {
-                CliError::NeedParent(digest_hex(&parent))
-            }
-            other => other,
-        }
+    } = journals::open(home, &digest_hex(&parent)).map_err(|error| match error {
+        DaemonError::NoSuchJournal(_) => DaemonError::NeedParent(digest_hex(&parent)),
+        other => other,
     })?;
     let identity_store = IdentityStore::open(&home.identities_dir())?;
     let login = JoinLogin {
@@ -98,7 +94,7 @@ fn start_fork(
     start: &Start,
     parent: &JournalStore,
     identity_store: IdentityStore,
-) -> Result<(JournalStore, IdentityStore, Identities), CliError> {
+) -> Result<(JournalStore, IdentityStore, Identities), DaemonError> {
     identity_store.add_many(&start.founder_log)?;
     let identities = identity_store.load_all()?;
     let folder = folder_for(home, &link.journal);
