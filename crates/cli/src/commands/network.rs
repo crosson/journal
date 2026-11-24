@@ -95,7 +95,7 @@ fn save_peers(home: &Home, local: &Shared) -> Result<(), CliError> {
     let local = local
         .lock()
         .map_err(|_| CliError::Network("a sync crashed".into()))?;
-    known_peers::save(home, &local.store.id(), &local.peers)
+    Ok(known_peers::save(home, &local.store.id(), &local.peers)?)
 }
 
 async fn serve(home: &Home, network: Network, out: &mut impl Write) -> Result<(), CliError> {

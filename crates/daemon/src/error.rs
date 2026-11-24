@@ -21,6 +21,9 @@ pub enum DaemonError {
     /// A journal here with no identity of yours in it.
     NotYours(String),
     NoSuchPost,
+    /// A peer typed wrong.
+    BadPeer(String),
+    BadNodeKeyFile,
     /// This copy of the journal doesn't know which identity is yours.
     NoIdentity,
     /// A display name or bio that breaks the rules.
@@ -50,6 +53,11 @@ impl fmt::Display for DaemonError {
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::BadPeer(text) => write!(
+                f,
+                "not a peer: {text} (use NODE_ID, NODE_ID@IP:PORT, or IP:PORT with join)"
+            ),
+            DaemonError::BadNodeKeyFile => f.write_str("the node key file is damaged"),
             DaemonError::BadProfile => f.write_str(
                 "a display name needs a few letters, up to 64, on one line; a bio up to 500",
             ),
