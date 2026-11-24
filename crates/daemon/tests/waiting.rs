@@ -12,6 +12,7 @@ use std::path::Path;
 use common::journal::*;
 use journal_core::Id;
 use journal_core::journal::PostRights;
+use journal_daemon::read;
 use journal_daemon::waiting::{Waiting, waiting};
 use journal_store::JournalStore;
 
@@ -111,7 +112,11 @@ fn members_on_probation_show_how_far_along_they_are() {
         .journal
         .add(ALICE, &approve(forum.held_post), &[forum.held_comment]);
     let dir = tempfile::tempdir().unwrap();
-    let found = waiting(&store_of(&forum.journal, dir.path()));
+    let store = store_of(&forum.journal, dir.path());
+    let page = read::person(&store, &CAROL.id());
+    assert!(page.probation);
+    assert_eq!((page.counted_posts, page.bar), (1, 3));
+    let found = waiting(&store);
     assert_eq!(ids(&found), [forum.held_comment], "approved, so shown");
     let carol: Vec<_> = found.probation.iter().map(|m| m.id).collect();
     assert_eq!(carol, [CAROL.id()], "the admins never are");

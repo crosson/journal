@@ -395,6 +395,10 @@ pub struct PersonInfo {
     pub full_fingerprint: String,
     pub member: bool,
     pub role: Option<&'static str>,
+    pub probation: bool,
+    /// On probation: posts that count so far, and how many they need.
+    pub counted_posts: usize,
+    pub bar: u16,
 }
 
 pub fn person(store: &JournalStore, id: &Id) -> PersonInfo {
@@ -410,7 +414,10 @@ pub fn person(store: &JournalStore, id: &Id) -> PersonInfo {
         short_fingerprint: short_fingerprint(id),
         full_fingerprint: full_fingerprint(id),
         member: found.is_some(),
-        role: found.and_then(|m| m.role).map(|role| role.name()),
+        role: found.as_ref().and_then(|m| m.role).map(|role| role.name()),
+        probation: found.as_ref().is_some_and(|m| m.probation),
+        counted_posts: found.as_ref().map_or(0, |m| m.counted_posts),
+        bar: found.as_ref().map_or(0, |m| m.bar),
     }
 }
 
