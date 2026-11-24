@@ -1,10 +1,11 @@
 //! The size and count caps every message must keep, both ways.
 
 use journal_core::keys::SIGNATURE_LEN;
-use journal_core::limits::MAX_ENTRY_BYTES;
+use journal_core::limits::{MAX_ENTRY_BYTES, MAX_PROFILE_BODY_BYTES};
 
 use super::{
-    MAX_IDS, MAX_ITEMS, MAX_LOGS, MAX_PEERS, MAX_RECONCILE_BYTES, MAX_VERSIONS, Message, WireError,
+    MAX_HEADS, MAX_IDS, MAX_ITEMS, MAX_LOGS, MAX_PEERS, MAX_RECONCILE_BYTES, MAX_VERSIONS, Message,
+    WireError,
 };
 
 const MAX_ENVELOPE_BYTES: usize = MAX_ENTRY_BYTES + SIGNATURE_LEN;
@@ -20,7 +21,16 @@ pub(crate) fn check_caps(message: &Message) -> Result<(), WireError> {
         Message::Entries { envelopes } => items(envelopes, MAX_ENVELOPE_BYTES),
         Message::Bodies { bodies } => items(bodies, MAX_ENTRY_BYTES),
         Message::WantLog { identities } => count(identities.len(), MAX_LOGS),
-        Message::Log { entries, .. } => items(entries, MAX_ENVELOPE_BYTES),
+        Message::Log {
+            entries, profile, ..
+        } => {
+            items(entries, MAX_ENVELOPE_BYTES)?;
+            match profile {
+                Some(body) => items(std::slice::from_ref(body), MAX_PROFILE_BODY_BYTES),
+                None => Ok(()),
+            }
+        }
+        Message::LogHeads { heads } => count(heads.len(), MAX_HEADS),
         Message::Peers { nodes } => count(nodes.len(), MAX_PEERS),
         Message::Proof { envelope, body } => {
             size(envelope, MAX_ENVELOPE_BYTES)?;

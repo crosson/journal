@@ -23,6 +23,8 @@ pub const MAX_IDS: usize = 1024;
 pub const MAX_ITEMS: usize = 1024;
 /// Most identity logs asked for at once.
 pub const MAX_LOGS: usize = 256;
+/// Most log heads in one `LOG_HEADS`.
+pub const MAX_HEADS: usize = 1024;
 /// Most peers shared in one `PEERS`.
 pub const MAX_PEERS: usize = 64;
 /// Most versions one `HELLO` may list.
@@ -78,10 +80,17 @@ pub enum Message {
     WantLog {
         identities: Vec<Id>,
     },
-    /// One identity log, answering `WantLog`: one per identity asked.
+    /// One identity log, answering `WantLog`: one per identity asked. Also
+    /// the body of its latest profile, if we hold it (SPEC §14.4).
     Log {
         identity: Id,
         entries: Vec<Vec<u8>>,
+        profile: Option<Vec<u8>>,
+    },
+    /// The last entry of each member's log we hold, so the other side can
+    /// ask for logs that grew (SPEC §14.4).
+    LogHeads {
+        heads: Vec<LogHead>,
     },
     /// New entries, sent live (SPEC §14.4).
     Announce {
@@ -115,6 +124,16 @@ pub enum Message {
     },
 }
 
+/// One line of `LogHeads`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogHead {
+    pub identity: Id,
+    /// The log's last entry.
+    pub head: Id,
+    /// We hold the body of the log's latest profile.
+    pub profile: bool,
+}
+
 /// Message kinds on the wire. Never reuse a number.
 pub(crate) mod kind {
     pub const HELLO: u64 = 0;
@@ -136,6 +155,7 @@ pub(crate) mod kind {
     pub const CHALLENGE: u64 = 16;
     pub const AUTH: u64 = 17;
     pub const DONE: u64 = 18;
+    pub const LOG_HEADS: u64 = 19;
 }
 
 /// Map keys inside a message. Key 0 is always the kind.

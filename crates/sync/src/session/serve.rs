@@ -9,7 +9,7 @@ use journal_store::StoreError;
 
 use super::Local;
 use super::fetch::{MAX_LOG_ENTRIES, belongs_to};
-use crate::wire::{MAX_FRAME_BYTES, MAX_IDS, MAX_ITEMS, Message, Part};
+use crate::wire::{LogHead, MAX_FRAME_BYTES, MAX_HEADS, MAX_IDS, MAX_ITEMS, Message, Part};
 
 /// Room left in a message for its items, keeping some for the rest.
 const ITEM_BUDGET: usize = MAX_FRAME_BYTES - 16 * 1024;
@@ -77,26 +77,64 @@ pub(super) fn logs(identities: &[Id], local: &Local) -> Result<Vec<Message>, Sto
     for identity in identities {
         let mut entries = Vec::new();
         let mut size = 0;
+        let mut cut_short = false;
         for entry in local.identity_store.entries(identity)? {
             let bytes = entry.to_bytes();
             let full = entries.len() >= MAX_LOG_ENTRIES || size + bytes.len() > ITEM_BUDGET;
-            if !belongs_to(&entry, identity) || full {
+            if !belongs_to(&entry, identity) {
+                continue;
+            }
+            if full {
+                cut_short = true;
                 continue;
             }
             size += bytes.len();
             entries.push(bytes);
         }
+        // Only with the whole log: else the profile it names may be left out.
+        let profile = match cut_short {
+            true => None,
+            false => local.identity_store.profile_body(identity)?,
+        };
         if entries.is_empty() {
             gone.push(*identity);
         } else {
             out.push(Message::Log {
                 identity: *identity,
                 entries,
+                profile,
             });
         }
     }
     out.extend(gone_messages(gone));
     Ok(out)
+}
+
+/// The last entry of each member's log we hold, and whether we hold its
+/// latest profile body, so the peer can ask for logs that grew (§14.4).
+pub(super) fn log_heads(local: &Local) -> Result<Vec<Message>, StoreError> {
+    let members = local.store.viewer().members();
+    let mut heads = Vec::new();
+    for member in members {
+        let Some(state) = local.identities.get(&member.identity) else {
+            continue;
+        };
+        let profile = local
+            .identity_store
+            .profile_body(&member.identity)?
+            .is_some();
+        heads.push(LogHead {
+            identity: member.identity,
+            head: state.head,
+            profile,
+        });
+    }
+    Ok(heads
+        .chunks(MAX_HEADS)
+        .map(|chunk| Message::LogHeads {
+            heads: chunk.to_vec(),
+        })
+        .collect())
 }
 
 fn gone_messages(ids: Vec<Id>) -> Vec<Message> {

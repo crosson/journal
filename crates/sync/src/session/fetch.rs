@@ -4,11 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use journal_core::{Id, SignedEnvelope, open_envelope};
-use journal_store::Verdict;
+use journal_store::{ProfileTaken, Verdict};
 
 use super::order::{bodies_in_order, needed_identities};
 use super::{Local, Misbehavior, SessionError};
-use crate::wire::{MAX_IDS, MAX_LOGS, Message, Part};
+use crate::wire::{LogHead, MAX_IDS, MAX_LOGS, Message, Part};
 
 /// Most entries one identity log may hold (SPEC §14.4).
 pub const MAX_LOG_ENTRIES: usize = 1000;
@@ -25,6 +25,8 @@ pub(super) struct Fetch {
     /// Asked for bodies: entry ID to body hash, and back again.
     asked_bodies: BTreeMap<Id, Id>,
     asked_hashes: BTreeMap<Id, Vec<Id>>,
+    /// Logs we hold that grew on the peer's side (SPEC §14.4).
+    stale_logs: BTreeSet<Id>,
     /// Logs and bodies asked for this session, so we never ask twice.
     logs_tried: BTreeSet<Id>,
     bodies_tried: BTreeSet<Id>,
@@ -56,7 +58,9 @@ impl Fetch {
             self.asked_envelopes.extend(&envelopes);
             return Ok(wants(Part::Envelope, &envelopes));
         }
-        let logs: Vec<Id> = needed_identities(local)
+        let mut logs: BTreeSet<Id> = needed_identities(local).into_iter().collect();
+        logs.extend(std::mem::take(&mut self.stale_logs));
+        let logs: Vec<Id> = logs
             .into_iter()
             .filter(|id| !self.logs_tried.contains(id))
             .collect();
@@ -164,10 +168,34 @@ impl Fetch {
         true
     }
 
+    /// The peer's log heads: note each log we hold whose head we lack, or
+    /// whose latest profile body we lack and they have. Logs we don't hold
+    /// are fetched when needed instead.
+    pub(super) fn take_heads(
+        &mut self,
+        heads: &[LogHead],
+        local: &Local,
+    ) -> Result<(), SessionError> {
+        for head in heads {
+            if !local.identities.contains_key(&head.identity) {
+                continue;
+            }
+            let ours = local.identity_store.entries(&head.identity)?;
+            let behind = !ours.iter().any(|e| e.id == head.head);
+            let lacks_profile =
+                head.profile && local.identity_store.profile_body(&head.identity)?.is_none();
+            if behind || lacks_profile {
+                self.stale_logs.insert(head.identity);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn take_log(
         &mut self,
         identity: Id,
         entries: &[Vec<u8>],
+        profile: Option<&[u8]>,
         local: &mut Local,
     ) -> Result<(), SessionError> {
         if !self.asked_logs.remove(&identity) {
@@ -188,7 +216,24 @@ impl Fetch {
             local.identities = local.identity_store.load_all()?;
             local.store.recheck(&local.identities)?;
         }
+        if let Some(body) = profile {
+            take_profile(identity, body, local)?;
+        }
         Ok(())
+    }
+}
+
+/// A profile body that came with its log. Old or badly worded ones are
+/// simply not kept; one that no profile in the log names is misbehavior.
+fn take_profile(identity: Id, body: &[u8], local: &mut Local) -> Result<(), SessionError> {
+    match local.identity_store.add_profile(&identity, body)? {
+        ProfileTaken::NotInLog => Err(Misbehavior::NotInLog.into()),
+        ProfileTaken::Kept => {
+            // The index shows names, so it must hear of the change.
+            local.store.profile_changed();
+            Ok(())
+        }
+        ProfileTaken::Old | ProfileTaken::BadWords => Ok(()),
     }
 }
 

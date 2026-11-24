@@ -267,8 +267,13 @@ impl Session {
                 self.fetch.take_bodies(&bodies, local)?;
                 self.fetch.next_wants(local)
             }
-            Message::Log { identity, entries } => {
-                self.fetch.take_log(identity, &entries, local)?;
+            Message::Log {
+                identity,
+                entries,
+                profile,
+            } => {
+                self.fetch
+                    .take_log(identity, &entries, profile.as_deref(), local)?;
                 if !self.still_allowed(local) {
                     return Ok(self.shut_out());
                 }
@@ -283,6 +288,10 @@ impl Session {
                 self.fetch.next_wants(local)
             }
             Message::Peers { nodes } => Ok(self.heard_peers(&nodes, local)),
+            Message::LogHeads { heads } => {
+                self.fetch.take_heads(&heads, local)?;
+                self.fetch.next_wants(local)
+            }
             // Proofs come in a later piece.
             Message::Proof { .. } => Ok(Vec::new()),
             Message::Done => self.heard_done(),
@@ -330,7 +339,9 @@ impl Session {
         };
         *responder = Some(Responder::new(&local.store.sync_items())?);
         self.subscribed = true;
-        Ok(vec![Message::Subscribed, self.share_peers(local)])
+        let mut out = vec![Message::Subscribed, self.share_peers(local)];
+        out.extend(serve::log_heads(local)?);
+        Ok(out)
     }
 
     /// Now that we sync with them, remember them, and tell them who else
@@ -369,10 +380,9 @@ impl Session {
         self.subscribed = true;
         let (started, first) = Initiator::start(&local.store.sync_items())?;
         *initiator = Some(started);
-        Ok(vec![
-            Message::Reconcile { data: first },
-            self.share_peers(local),
-        ])
+        let mut out = vec![Message::Reconcile { data: first }, self.share_peers(local)];
+        out.extend(serve::log_heads(local)?);
+        Ok(out)
     }
 
     fn reconcile(&mut self, data: &[u8], local: &mut Local) -> Result<Vec<Message>, SessionError> {

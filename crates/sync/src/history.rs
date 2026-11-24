@@ -88,7 +88,7 @@ pub(crate) async fn entry_answers(
     let mut found = Vec::new();
     while !waiting.is_empty() {
         match read(recv).await?.ok_or(NetError::Refused)? {
-            Message::Peers { .. } => {}
+            Message::Peers { .. } | Message::LogHeads { .. } => {}
             Message::Entries { envelopes } => {
                 for bytes in envelopes {
                     let entry = open_envelope(&bytes)
@@ -142,7 +142,7 @@ async fn body_answers(recv: &mut RecvStream, asked: &[(Id, Id)]) -> Result<Vec<V
     let mut found = Vec::new();
     while !waiting.is_empty() {
         match read(recv).await?.ok_or(NetError::Refused)? {
-            Message::Peers { .. } => {}
+            Message::Peers { .. } | Message::LogHeads { .. } => {}
             Message::Bodies { bodies } => {
                 for bytes in bodies {
                     let hash = Id::hash_of(&bytes);
@@ -214,8 +214,13 @@ async fn log_answers(
     let mut logs = Vec::new();
     while !waiting.is_empty() {
         match read(recv).await?.ok_or(NetError::Refused)? {
-            Message::Peers { .. } => {}
-            Message::Log { identity, entries } if waiting.remove(&identity) => {
+            Message::Peers { .. } | Message::LogHeads { .. } => {}
+            // Profile words come later, when log heads are compared (§14.4).
+            Message::Log {
+                identity,
+                entries,
+                profile: _,
+            } if waiting.remove(&identity) => {
                 if entries.len() > MAX_LOG_ENTRIES {
                     return Err(NetError::BadStart("a log that is too long"));
                 }

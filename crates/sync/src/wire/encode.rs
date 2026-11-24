@@ -4,7 +4,7 @@ use journal_core::cbor::{Value, encode};
 use journal_core::fields::id_value;
 
 use super::caps::check_caps;
-use super::{MAX_FRAME_BYTES, Message, Part, WireError, key, kind};
+use super::{LogHead, MAX_FRAME_BYTES, Message, Part, WireError, key, kind};
 
 /// The 4-byte length, then the message. Fails if the message breaks a cap,
 /// so we never send what a peer must refuse.
@@ -37,10 +37,18 @@ fn to_value(message: &Message) -> Value {
         Message::Bodies { bodies } => (kind::BODIES, vec![(key::A, bytes_list(bodies))]),
         Message::Gone { ids } => (kind::GONE, vec![(key::A, id_list(ids))]),
         Message::WantLog { identities } => (kind::WANT_LOG, vec![(key::A, id_list(identities))]),
-        Message::Log { identity, entries } => (
-            kind::LOG,
-            vec![(key::A, id_value(identity)), (key::B, bytes_list(entries))],
-        ),
+        Message::Log {
+            identity,
+            entries,
+            profile,
+        } => {
+            let mut fields = vec![(key::A, id_value(identity)), (key::B, bytes_list(entries))];
+            if let Some(profile) = profile {
+                fields.push((key::C, bytes(profile)));
+            }
+            (kind::LOG, fields)
+        }
+        Message::LogHeads { heads } => (kind::LOG_HEADS, vec![(key::A, head_list(heads))]),
         Message::Announce { ids } => (kind::ANNOUNCE, vec![(key::A, id_list(ids))]),
         Message::Peers { nodes } => (
             kind::PEERS,
@@ -98,6 +106,18 @@ fn uints(list: &[u64]) -> Value {
 
 fn id_list(ids: &[journal_core::Id]) -> Value {
     Value::Array(ids.iter().map(id_value).collect())
+}
+
+/// Each head as `{ A: identity, B: head, C: profile }`.
+fn head_list(heads: &[LogHead]) -> Value {
+    let one = |head: &LogHead| {
+        Value::Map(vec![
+            (Value::Uint(key::A), id_value(&head.identity)),
+            (Value::Uint(key::B), id_value(&head.head)),
+            (Value::Uint(key::C), Value::Bool(head.profile)),
+        ])
+    };
+    Value::Array(heads.iter().map(one).collect())
 }
 
 fn bytes_list(list: &[Vec<u8>]) -> Value {

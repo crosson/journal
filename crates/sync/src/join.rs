@@ -138,7 +138,8 @@ async fn subscribe(
     loop {
         let message = read(recv).await?.ok_or(NetError::Refused)?;
         match message {
-            Message::Hello { .. } | Message::Peers { .. } => {}
+            // Log heads are for a full sync; a join reads what it needs.
+            Message::Hello { .. } | Message::Peers { .. } | Message::LogHeads { .. } => {}
             Message::Challenge { nonce } if our_nonce.is_none() => {
                 let mine = new_nonce().map_err(NetError::Session)?;
                 let admit = login.admit.as_ref().map(|a| a.to_bytes());
@@ -189,7 +190,7 @@ async fn genesis_and_body(
         }
         let message = read(recv).await?.ok_or(NetError::Refused)?;
         match message {
-            Message::Peers { .. } => {}
+            Message::Peers { .. } | Message::LogHeads { .. } => {}
             Message::Entries { envelopes } => {
                 for bytes in envelopes {
                     let entry =
@@ -216,8 +217,13 @@ async fn founder_log(recv: &mut RecvStream, founder: Id) -> Result<Vec<SignedEnv
     loop {
         let message = read(recv).await?.ok_or(NetError::Refused)?;
         match message {
-            Message::Peers { .. } => {}
-            Message::Log { identity, entries } if identity == founder => {
+            Message::Peers { .. } | Message::LogHeads { .. } => {}
+            // Profile words come later, when log heads are compared (§14.4).
+            Message::Log {
+                identity,
+                entries,
+                profile: _,
+            } if identity == founder => {
                 if entries.len() > MAX_LOG_ENTRIES {
                     return Err(NetError::BadStart("a log that is too long"));
                 }

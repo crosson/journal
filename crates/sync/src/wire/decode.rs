@@ -7,7 +7,9 @@ use journal_core::fields::{
 use journal_core::{EntryError, Signature};
 
 use super::caps::check_caps;
-use super::{MAX_FRAME_BYTES, Message, NODE_ID_LEN, NONCE_LEN, Part, WireError, key, kind};
+use super::{
+    LogHead, MAX_FRAME_BYTES, Message, NODE_ID_LEN, NONCE_LEN, Part, WireError, key, kind,
+};
 
 /// The length from a frame's first 4 bytes. Check it before reading more.
 pub fn frame_len(prefix: [u8; 4]) -> Result<usize, WireError> {
@@ -39,7 +41,9 @@ fn read(map: &Value) -> Result<Message, WireError> {
     let kind = get_u64(map, key::KIND)?;
     let fields: &[u64] = match kind {
         kind::BYE | kind::SUBSCRIBED | kind::NO_JOURNAL | kind::UNSUBSCRIBE | kind::DONE => &[],
-        kind::WANT | kind::LOG | kind::PROOF => &[key::A, key::B],
+        kind::WANT | kind::PROOF => &[key::A, key::B],
+        kind::LOG => &[key::A, key::B, key::C],
+        kind::LOG_HEADS => &[key::A],
         kind::AUTH => &[key::A, key::B, key::C, key::D, key::E, key::F],
         kind::HELLO..=kind::CHALLENGE => &[key::A],
         other => return Err(WireError::UnknownKind(other)),
@@ -80,6 +84,13 @@ fn read(map: &Value) -> Result<Message, WireError> {
         kind::LOG => Message::Log {
             identity: get_id(map, key::A)?,
             entries: bytes_list(map, key::B)?,
+            profile: match map.map_get(key::C) {
+                Some(_) => Some(get_bytes(map, key::C)?.to_vec()),
+                None => None,
+            },
+        },
+        kind::LOG_HEADS => Message::LogHeads {
+            heads: head_list(map, key::A)?,
         },
         kind::ANNOUNCE => Message::Announce {
             ids: get_id_list(map, key::A)?,
@@ -150,6 +161,22 @@ fn bytes_list(map: &Value, key: u64) -> Result<Vec<Vec<u8>>, WireError> {
             return Err(WireError::Field(EntryError::WrongType(key)));
         };
         list.push(bytes.clone());
+    }
+    Ok(list)
+}
+
+fn head_list(map: &Value, key: u64) -> Result<Vec<LogHead>, WireError> {
+    let mut list = Vec::new();
+    for item in array(map, key)? {
+        check_known_keys(item, &[key::A, key::B, key::C])?;
+        let Value::Bool(profile) = field(item, key::C)? else {
+            return Err(WireError::Field(EntryError::WrongType(key::C)));
+        };
+        list.push(LogHead {
+            identity: get_id(item, key::A)?,
+            head: get_id(item, key::B)?,
+            profile: *profile,
+        });
     }
     Ok(list)
 }

@@ -402,6 +402,12 @@ impl JournalStore {
         self.change_count
     }
 
+    /// Someone's display name or bio came or changed. Readers see names,
+    /// so this counts as a change.
+    pub fn profile_changed(&mut self) {
+        self.change_count += 1;
+    }
+
     /// Bring the index up to date, redoing only the rows that changed.
     fn refresh_index(&mut self) -> Result<(), StoreError> {
         let changes = self.checker.take_changes();

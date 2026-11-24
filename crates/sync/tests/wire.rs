@@ -6,6 +6,7 @@ mod common;
 
 use common::{from_hex, lookup, named_values, to_hex};
 use journal_core::cbor::{Value, encode};
+use journal_core::fields::id_value;
 use journal_core::{CborError, EntryError, Id, SecretKey, Signature};
 use journal_sync::wire::*;
 
@@ -61,6 +62,32 @@ fn samples() -> Vec<(&'static str, Message)> {
             Message::Log {
                 identity: id(6),
                 entries: vec![vec![7]],
+                profile: None,
+            },
+        ),
+        (
+            "log_with_profile",
+            Message::Log {
+                identity: id(6),
+                entries: vec![vec![7]],
+                profile: Some(vec![20]),
+            },
+        ),
+        (
+            "log_heads",
+            Message::LogHeads {
+                heads: vec![
+                    LogHead {
+                        identity: id(21),
+                        head: id(22),
+                        profile: true,
+                    },
+                    LogHead {
+                        identity: id(23),
+                        head: id(24),
+                        profile: false,
+                    },
+                ],
             },
         ),
         ("announce", Message::Announce { ids: vec![id(7)] }),
@@ -146,6 +173,15 @@ fn ids(n: usize) -> Value {
     Value::Array((0..n).map(one).collect())
 }
 
+fn heads(n: usize) -> Value {
+    let one = Value::Map(vec![
+        (Value::Uint(1), id_value(&id(1))),
+        (Value::Uint(2), id_value(&id(2))),
+        (Value::Uint(3), Value::Bool(false)),
+    ]);
+    Value::Array(vec![one; n])
+}
+
 fn list_of(bytes: Vec<u8>) -> Value {
     Value::Array(vec![Value::Bytes(bytes)])
 }
@@ -192,6 +228,36 @@ fn bad_messages_are_refused() {
             "short nonce",
             raw(vec![(0, Value::Uint(16)), (1, Value::Bytes(vec![1; 31]))]),
             WireError::Field(EntryError::WrongType(1)),
+        ),
+        (
+            "too many log heads",
+            raw(vec![(0, Value::Uint(19)), (1, heads(MAX_HEADS + 1))]),
+            WireError::TooMany,
+        ),
+        (
+            "a log head with no profile flag",
+            raw(vec![
+                (0, Value::Uint(19)),
+                (
+                    1,
+                    Value::Array(vec![Value::Map(vec![
+                        (Value::Uint(1), id_value(&id(1))),
+                        (Value::Uint(2), id_value(&id(2))),
+                        (Value::Uint(3), Value::Uint(1)),
+                    ])]),
+                ),
+            ]),
+            WireError::Field(EntryError::WrongType(3)),
+        ),
+        (
+            "a profile body that is too big",
+            raw(vec![
+                (0, Value::Uint(12)),
+                (1, id_value(&id(1))),
+                (2, list_of(vec![1])),
+                (3, Value::Bytes(vec![1; 5000])),
+            ]),
+            WireError::TooBig,
         ),
         (
             "not a map",
