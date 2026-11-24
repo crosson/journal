@@ -525,7 +525,7 @@ Rules:
 - **Lineage looks back only:** a fork shows *"Forked from <parent> on <date>"*. The parent shows nothing.
 - **Joining by link:** a fork's link (`jrnl:<fork id>`) needs no invite: you're already a member through the parent. The client fetches the fork's genesis from a peer, builds the fork from its own copy of the parent, and syncs. Staying in both is fine.
 - **Lost-admin banner:** after **6 months** with no admin activity (display-only measure), clients show *"This journal has no active admins."* with a **Start a fork** button.
-- **Fork wizard:** name (defaults to parent's), admins (prompt for a second), keep topics (default on), keep mods (default off), knobs (copied), visibility (locked to private if parent is private).
+- **Fork wizard:** name (defaults to parent's), admins (prompt for a second), keep mods (default off), knobs (copied), visibility (locked to private if parent is private). Topics always come along (§7.1); to start without them, make a new journal instead.
 - **Admin-count banner** (shown to admins) whenever a journal has fewer than 3 admins: *"This journal has N admins. Losing or leaking one key could lock you out or hand over control."*
 - Anyone can fork an archived journal (e.g., to revive a community).
 
