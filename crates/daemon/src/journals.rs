@@ -13,7 +13,7 @@ use journal_core::cbor::Value;
 use journal_core::journal::{Admission, Identities, JournalFacts, Knobs, Visibility};
 use journal_core::registry::journal_words_key;
 use journal_core::{Id, Seed, SignedEnvelope};
-use journal_store::{IdentityStore, JournalStore};
+use journal_store::{IdentityStore, JournalStore, Laps};
 use journal_sync::activity::Activity;
 use journal_sync::net::Shared;
 use journal_sync::peers::KnownPeers;
@@ -136,12 +136,18 @@ pub fn save_local_files(folder: &Path, me: &MyIdentity, name: &str) -> Result<()
 
 /// Open a journal by its name or the start of its ID.
 pub fn open(home: &Home, which: &str) -> Result<OpenJournal, DaemonError> {
+    open_timed(home, which, &mut Laps::start())
+}
+
+/// Open, noting how long each part took in `laps`.
+pub fn open_timed(home: &Home, which: &str, laps: &mut Laps) -> Result<OpenJournal, DaemonError> {
     let id = find(home, which)?;
     let folder = folder_for(home, &id);
     let me = me_in(home, &id).map_err(|_| DaemonError::NotYours(which.to_string()))?;
     let identities = IdentityStore::open(&home.identities_dir())?.load_all()?;
     let owners = my_ids(home)?;
-    let store = JournalStore::open(&folder, &id, &identities, &owners)?;
+    laps.lap("read identities");
+    let store = JournalStore::open_timed(&folder, &id, &identities, &owners, laps)?;
     Ok(OpenJournal {
         store,
         me,

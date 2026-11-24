@@ -8,6 +8,7 @@ pub mod identity_store;
 pub mod index;
 pub mod journal_file;
 pub mod journal_store;
+pub mod laps;
 pub mod verdict;
 
 pub use body_store::BodyStore;
@@ -20,4 +21,5 @@ pub use index::{
 };
 pub use journal_file::{JournalFile, Opened};
 pub use journal_store::JournalStore;
+pub use laps::Laps;
 pub use verdict::{Batch, BodyVerdict, Caps, Verdict};

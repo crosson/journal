@@ -5,6 +5,7 @@
 use std::time::Instant;
 
 use journal_core::Id;
+use journal_store::Laps;
 use journal_sync::live::LiveConfig;
 use journal_sync::net::Shared;
 
@@ -23,6 +24,8 @@ pub struct Served {
     pub local: Shared,
     /// How many peers we knew for it when we started.
     pub peers: usize,
+    /// How long each part of opening it took.
+    pub laps: Laps,
 }
 
 pub struct Server {
@@ -59,7 +62,8 @@ impl Server {
 
     /// Serve one more journal, such as one just founded or joined.
     pub async fn add(&mut self, home: &Home, id: &Id, name: &str) -> Result<(), DaemonError> {
-        let open = journals::open(home, &digest_hex(id))?;
+        let mut laps = Laps::start();
+        let open = journals::open_timed(home, &digest_hex(id), &mut laps)?;
         let known = known_peers::load(home, id)?;
         let local = journals::share(home, open, known)?;
         let peers = known_list(&local);
@@ -67,11 +71,13 @@ impl Server {
             .serve(local.clone(), &peers, LiveConfig::default())
             .await
             .map_err(|e| DaemonError::Network(e.to_string()))?;
+        laps.lap("start sync");
         self.served.push(Served {
             id: *id,
             name: name.to_string(),
             local,
             peers: peers.len(),
+            laps,
         });
         Ok(())
     }

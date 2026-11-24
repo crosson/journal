@@ -131,6 +131,9 @@ fn start_sync(app: tauri::AppHandle) {
                 for problem in &server.problems {
                     eprintln!("not serving {problem}");
                 }
+                for served in server.served() {
+                    eprintln!("opened {}: {}", served.name, served.laps);
+                }
                 state.set_server(Some(server));
             }
             Err(error) => {

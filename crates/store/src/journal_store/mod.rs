@@ -16,6 +16,7 @@ use crate::body_store::BodyStore;
 use crate::error::StoreError;
 use crate::index::Index;
 use crate::journal_file::JournalFile;
+use crate::laps::Laps;
 use crate::verdict::{Batch, BodyVerdict, Caps, Verdict};
 
 use bodies::load_bodies;
@@ -139,11 +140,23 @@ impl JournalStore {
         identities: &Identities,
         owners: &BTreeSet<Id>,
     ) -> Result<JournalStore, StoreError> {
+        JournalStore::open_timed(dir, id, identities, owners, &mut Laps::start())
+    }
+
+    /// Open, noting how long each part took in `laps`.
+    pub fn open_timed(
+        dir: &Path,
+        id: &Id,
+        identities: &Identities,
+        owners: &BTreeSet<Id>,
+        laps: &mut Laps,
+    ) -> Result<JournalStore, StoreError> {
         let journal = JournalFile::open(&dir.join(JOURNAL_FILE))?;
         let pending = JournalFile::open(&dir.join(PENDING_FILE))?;
         let refused = JournalFile::open(&dir.join(REFUSED_FILE))?;
         let body_store = BodyStore::open(&dir.join(BODIES_DIR))?;
         let kept_store = BodyStore::open(&dir.join(KEPT_DIR))?;
+        laps.lap("read entries");
         let all: Vec<SignedEnvelope> = journal
             .entries
             .iter()
@@ -151,8 +164,10 @@ impl JournalStore {
             .cloned()
             .collect();
         let bodies = load_bodies(&body_store, &all)?;
+        laps.lap("read bodies");
         let checker =
             JournalChecker::new(id, &all, &bodies, identities).map_err(StoreError::Journal)?;
+        laps.lap("check entries");
         let mut store = JournalStore {
             id: *id,
             caps: Caps::default(),
@@ -173,11 +188,15 @@ impl JournalStore {
             members: Vec::new(),
             change_count: 0,
         };
+        laps.lap("open index");
         if store.drop_removed_bodies(None)? {
             store.check_all(identities)?;
         }
+        laps.lap("drop removed");
         store.settle()?;
+        laps.lap("settle");
         store.refresh_index()?;
+        laps.lap("fill index");
         store.change_count = 0;
         Ok(store)
     }

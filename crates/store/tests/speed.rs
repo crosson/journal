@@ -19,7 +19,7 @@ use std::time::Instant;
 use common::forum::steady_forum;
 use common::journal::*;
 use journal_core::SignedEnvelope;
-use journal_store::JournalStore;
+use journal_store::{JournalStore, Laps};
 
 fn bodies_of(journal: &Journal, entries: &[SignedEnvelope]) -> Vec<Vec<u8>> {
     entries
@@ -95,9 +95,17 @@ fn big_journal_through_the_store() {
     drop(store);
 
     let start = Instant::now();
-    let mut store =
-        JournalStore::open(&folder, &journal.id(), &journal.identities, &nobody).unwrap();
+    let mut laps = Laps::start();
+    let mut store = JournalStore::open_timed(
+        &folder,
+        &journal.id(),
+        &journal.identities,
+        &nobody,
+        &mut laps,
+    )
+    .unwrap();
     println!("open: {:.0} ms, peak {} MB", ms(start), peak_mb());
+    println!("open parts: {laps}");
 
     let topic = journal.entries[1].id;
     let mut last = journal.entries.last().unwrap().id;
