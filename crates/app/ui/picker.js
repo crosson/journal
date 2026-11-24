@@ -42,12 +42,18 @@ async function toggle(name, open) {
     if (journal.unseen > 0) row.append(el("span", "journal-new", String(journal.unseen)));
     list.append(row);
   }
-  const start = button("journal-row start", "", () => {
+  const start = button("journal-row start first", "", () => {
     close();
     hooks.startJournal();
   });
   start.append(el("span", "journal-name", "Start a journal…"));
   list.append(start);
+  const join = button("journal-row start", "", () => {
+    close();
+    hooks.joinJournal();
+  });
+  join.append(el("span", "journal-name", "Join a journal…"));
+  list.append(join);
   const bar = name.closest("header");
   bar.append(list);
   list.querySelector("button")?.focus();

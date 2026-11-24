@@ -42,6 +42,7 @@ const COMMANDS: &[&str] = &[
     "seed_words",
     "create_journal",
     "reset_passphrase",
+    "join_journal",
 ];
 
 fn main() {

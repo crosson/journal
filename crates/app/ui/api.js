@@ -76,6 +76,11 @@ export const seedWords = (passphrase) => call("seed_words", { passphrase });
 export const resetPassphrase = (words, passphrase) =>
   call("reset_passphrase", { words, passphrase });
 
+// Join a journal (SPEC §6.6). `via` and `folder` may be empty or null.
+// Resolves to { journal, member }.
+export const joinJournal = (link, passphrase, via, folder) =>
+  call("join_journal", { link, passphrase, via, folder });
+
 // Start a journal (SPEC §6.8). Resolves to { journal, invite }.
 export const createJournal = (plan, passphrase) =>
   call("create_journal", { plan, passphrase });

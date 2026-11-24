@@ -14,6 +14,7 @@ import { makeBell, setCount } from "./bell.js";
 import { button } from "./dom.js";
 import * as setup from "./setuppage.js";
 import * as create from "./createpage.js";
+import * as joining from "./joinpage.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
@@ -53,7 +54,9 @@ async function start() {
   bells.setUp(page);
   setup.setUp(page);
   create.setUp(page);
+  joining.setUp(page);
   hooks.startJournal = startJournal;
+  hooks.joinJournal = joinJournal;
   document.getElementById("bar-right").prepend(bell);
   await begin();
 }
@@ -91,6 +94,18 @@ async function wireUp() {
 function startJournal() {
   setup.hideWords();
   create.startCreate(
+    (id) => openJournal(id),
+    () => {
+      if (state.you === null) begin().catch(report);
+      else drawAll();
+    },
+  );
+}
+
+// Join a journal; open it when in, or go back if you cancel.
+function joinJournal() {
+  setup.hideWords();
+  joining.startJoin(
     (id) => openJournal(id),
     () => {
       if (state.you === null) begin().catch(report);
@@ -223,8 +238,12 @@ function drawEmpty(seed) {
     : "Your keys are ready. Lock them with a passphrase, above.";
   view.append(el("p", "", keys));
   if (seed === "sealed") {
-    view.append(button("send", "Start a journal", () => startJournal()));
-    view.append(el("p", "quiet", "Soon you'll also join one from here."));
+    const row = el("div", "form-buttons");
+    row.append(
+      button("send", "Start a journal", () => startJournal()),
+      button("send", "Join a journal", () => joinJournal()),
+    );
+    view.append(row);
   }
   if (seed === "sealed") view.append(setup.backupBox(() => drawEmpty(seed)));
   page.replaceChildren(view);

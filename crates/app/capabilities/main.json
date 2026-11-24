@@ -44,6 +44,7 @@
     "allow-protect-seed",
     "allow-seed-words",
     "allow-create-journal",
-    "allow-reset-passphrase"
+    "allow-reset-passphrase",
+    "allow-join-journal"
   ]
 }

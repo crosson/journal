@@ -8,6 +8,7 @@
 mod commands;
 mod create;
 mod guard;
+mod join;
 mod notify;
 mod people;
 mod seed;
@@ -74,6 +75,7 @@ fn main() {
             seed::seed_words,
             seed::reset_passphrase,
             create::create_journal,
+            join::join_journal,
         ])
         .setup(|app| {
             open_window(app)?;
