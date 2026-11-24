@@ -23,8 +23,9 @@ pub enum SearchOrder {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchRow {
     pub id: Id,
-    /// A few words around the match, with matches between `MATCH_START`
-    /// and `MATCH_END`.
+    /// A few words of the post or comment around the match (never the
+    /// title, which shows anyway), with matches between `MATCH_START` and
+    /// `MATCH_END`.
     pub snippet: String,
 }
 
@@ -50,7 +51,7 @@ impl Index {
             }
         };
         let sql = format!(
-            "SELECT search_ids.id, snippet(search, -1, char(2), char(3), '…', 16) \
+            "SELECT search_ids.id, snippet(search, 1, char(2), char(3), '…', 16) \
              FROM search JOIN search_ids ON search_ids.row = search.rowid \
              LEFT JOIN posts ON posts.id = search_ids.id \
              LEFT JOIN comments ON comments.id = search_ids.id \

@@ -161,8 +161,12 @@ fn snippets_mark_the_matches() {
         .unwrap();
     let snippet = &rows[0].snippet;
     assert!(
-        snippet.contains(&format!("{MATCH_START}Motors{MATCH_END}")),
+        snippet.contains(&format!("{MATCH_START}motors{MATCH_END}")),
         "{snippet:?}"
+    );
+    assert!(
+        snippet.starts_with("After two"),
+        "words, not the title: {snippet:?}"
     );
 }
 
