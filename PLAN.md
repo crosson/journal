@@ -111,10 +111,11 @@ Done when:
 - Strict CSP; no remote content.
 - Sigils, petnames, lookalike warnings, and notifications work.
 - Creation wizard and fork wizard work.
-- While a journal opens, the app shows that it is loading, so a large
-  journal never looks like a blank or frozen window. Measure where the
-  time goes on big journals, so we know what to speed up later.
-- A status bar along the bottom shows how the open journal is syncing.
+- A status bar along the bottom shows what the app is doing with the
+  open journal: opening it, syncing it, or offline. While a journal opens
+  and the page is still empty, the page says so too, so a large journal
+  never looks blank or frozen. Measure where the time goes on big
+  journals, so we know what to speed up later.
 - A Windows build runs, and syncs with the Linux app on another machine
   on the same network.
 
