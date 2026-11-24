@@ -21,6 +21,10 @@ Ideas for a later release. Not part of the PLAN.md steps.
 
 ## Try it by hand (once the desktop app is built)
 
+- Sync the app between two machines (the user has one Linux desktop for
+  now). Plan: after step 8, make a Windows build, then test sync between
+  Linux and Windows, both live and after time offline.
+
 - Fork a journal on one machine and join the fork from the second, as an
   old member (`JOURNAL link`) and as a newcomer (`JOURNAL invite`). Add a
   fork section to TRY.md for this.
