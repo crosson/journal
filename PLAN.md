@@ -129,8 +129,11 @@ Done when:
 - Mods see posts and comments waiting for approval and approve them, and
   can let a member off probation.
 - Your sigil at the top right opens your page: name and bio, your role,
-  backup words, passphrase, and your devices, with "I lost this device"
-  (SPEC §4.5).
+  backup words, changing your passphrase, and your devices in this
+  journal.
+- App device certs get renewed before they expire (SPEC §4.4): quietly
+  whenever you type your passphrase, by a Renew button, and with a
+  warning 30 days before.
 - Anyone can open a journal's info page: admins and mods, members, your
   role, sync status with counts of peers (known, reached lately), where
   it was forked from or continues in, and an invite if you may make one.
@@ -142,7 +145,9 @@ Done when:
   successor, and the missing-admin warnings (SPEC §7.4).
 
 Adding a second desktop as the same person comes in step 9, with the
-same pairing a browser uses.
+same pairing a browser uses. So does "I lost this device" (SPEC §4.5):
+pairing records which cert in each journal belongs to which machine, so
+one click can revoke a lost machine everywhere.
 
 ## Step 9: Web client (SPEC §3, §4.4)
 
