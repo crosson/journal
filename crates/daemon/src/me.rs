@@ -24,7 +24,7 @@ use crate::home::{Home, create_private_file};
 use crate::sign::{Draft, now_ms, random_32, sign_draft};
 
 /// One year, in milliseconds: the default app cert expiry (SPEC §4.4).
-const YEAR_MS: u64 = 365 * 24 * 60 * 60 * 1000;
+pub(crate) const YEAR_MS: u64 = 365 * 24 * 60 * 60 * 1000;
 
 /// How far along your seed we look for your current root key.
 const MAX_ROTATIONS: u32 = 1024;
@@ -165,13 +165,13 @@ pub fn sign_profile(
 
 /// Your root key now: the first one from your seed whose public half the
 /// log names. Each rotation moves one step along (SPEC §4.1).
-fn current_root(seed: &Seed, branch: u32, root: &PublicKey) -> Option<SecretKey> {
+pub(crate) fn current_root(seed: &Seed, branch: u32, root: &PublicKey) -> Option<SecretKey> {
     (0..MAX_ROTATIONS)
         .map(|n| root_key(seed, branch, n))
         .find(|key| key.public_key() == *root)
 }
 
-fn identity_draft(
+pub(crate) fn identity_draft(
     facts: &IdentityFacts,
     identity: Option<Id>,
     prev: Option<Id>,

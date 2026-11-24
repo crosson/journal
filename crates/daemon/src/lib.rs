@@ -4,6 +4,7 @@
 
 pub mod alerts;
 pub mod content;
+pub mod devices;
 pub mod error;
 pub mod export;
 pub mod fork;
