@@ -257,3 +257,41 @@ fn topics_and_single_posts_read_back() {
     assert_eq!((row.stars, row.status), (4, Status::Shown));
     assert!(index.post_row(&id(99)).unwrap().is_none());
 }
+
+#[test]
+fn activity_counts_shown_posts_and_comments_by_age() {
+    let mut held = post(14, NOW, NOW, 0, 0);
+    held.status = Status::Held;
+    let mut hidden = comment(23, 10, NOW);
+    hidden.status = Status::Hidden;
+    let (_dir, index) = index_with(
+        vec![
+            post(10, NOW - 40 * DAY, NOW, 0, 0),
+            post(11, NOW - 10 * DAY, NOW, 0, 0),
+            post(12, NOW - 2 * DAY, NOW, 0, 0),
+            // A claimed future time counts as now.
+            post(13, NOW + 50 * DAY, NOW, 0, 0),
+            held,
+        ],
+        vec![
+            comment(20, 10, NOW - 3 * DAY),
+            comment(21, 10, NOW - DAY),
+            hidden,
+        ],
+    );
+    let found = index.activity(NOW).unwrap();
+    assert_eq!(
+        (found.posts, found.comments),
+        (4, 2),
+        "held and hidden don't count"
+    );
+    assert_eq!((found.posts_this_week, found.posts_this_month), (2, 3));
+    assert_eq!(found.last_activity, Some(NOW));
+}
+
+#[test]
+fn an_empty_journal_has_no_activity() {
+    let (_dir, index) = index_with(Vec::new(), Vec::new());
+    let found = index.activity(NOW).unwrap();
+    assert_eq!(found, journal_store::Activity::default());
+}
