@@ -2,15 +2,18 @@
 //!
 //! ```text
 //! DIR/journal.jrnl   placed entries, without bad-body proofs
-//! DIR/identities/    the identity logs those entries need
+//! DIR/identities/    the identity logs those entries need, and each
+//!                    one's latest profile body
 //! DIR/bodies/        bodies we hold (never kept/ or removed ones)
 //! ```
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 use journal_core::journal::{JournalFacts, read_journal_facts};
+use journal_core::limits::MAX_PROFILE_BODY_BYTES;
 use journal_core::{Id, SignedEnvelope};
 use journal_store::{BodyStore, IdentityStore, JournalFile, StoreError};
 
@@ -33,6 +36,8 @@ pub struct Export {
     pub entries: Vec<SignedEnvelope>,
     pub bodies: Vec<Vec<u8>>,
     pub identity_entries: Vec<SignedEnvelope>,
+    /// Profile bodies, by identity: unchecked until the store takes them.
+    pub profiles: Vec<(Id, Vec<u8>)>,
 }
 
 /// Write the journal to `dir`. An old export there is replaced; any other
@@ -66,6 +71,9 @@ pub fn export(home: &Home, open: &OpenJournal, dir: &Path) -> Result<usize, CliE
         for entry in mine.entries(&identity)? {
             theirs.add(&entry)?;
         }
+        if let Some(body) = mine.profile_body(&identity)? {
+            theirs.add_profile(&identity, &body)?;
+        }
     }
     Ok(entries.len())
 }
@@ -88,13 +96,16 @@ pub fn read_export(dir: &Path, journal: Option<Id>) -> Result<Export, CliError> 
         return Err(CliError::NoGenesisInExport);
     }
     let refs: Vec<&SignedEnvelope> = entries.iter().collect();
-    let identity_entries = read_identity_logs(dir, &needed_identities(journal, &refs))?;
+    let needed = needed_identities(journal, &refs);
+    let identity_entries = read_identity_logs(dir, &needed)?;
+    let profiles = read_profiles(dir, &needed)?;
     let bodies = read_bodies(dir, &entries)?;
     Ok(Export {
         journal,
         entries,
         bodies,
         identity_entries,
+        profiles,
     })
 }
 
@@ -140,6 +151,29 @@ fn read_identity_logs(dir: &Path, needed: &BTreeSet<Id>) -> Result<Vec<SignedEnv
             .take(MAX_LOG_ENTRIES)
             .collect();
         found.extend(log);
+    }
+    Ok(found)
+}
+
+/// Profile bodies next to the logs, as raw bytes. Too big ones are
+/// skipped; the identity store checks the rest when it takes them.
+fn read_profiles(dir: &Path, needed: &BTreeSet<Id>) -> Result<Vec<(Id, Vec<u8>)>, CliError> {
+    let mut found = Vec::new();
+    for identity in needed {
+        let path = dir
+            .join(IDENTITIES_DIR)
+            .join(format!("{}.profile", id_to_hex(identity)));
+        let file = match fs::File::open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let limit = u64::try_from(MAX_PROFILE_BODY_BYTES).unwrap_or(u64::MAX);
+        let mut bytes = Vec::new();
+        file.take(limit + 1).read_to_end(&mut bytes)?;
+        if bytes.len() <= MAX_PROFILE_BODY_BYTES {
+            found.push((*identity, bytes));
+        }
     }
     Ok(found)
 }

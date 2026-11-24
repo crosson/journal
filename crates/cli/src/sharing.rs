@@ -210,6 +210,10 @@ fn take_identities(home: &Home, export: &Export) -> Result<(), CliError> {
     for entry in &export.identity_entries {
         store.add(entry)?;
     }
+    // A wrong or old profile body is simply not kept.
+    for (identity, body) in &export.profiles {
+        store.add_profile(identity, body)?;
+    }
     Ok(())
 }
 
