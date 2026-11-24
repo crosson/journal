@@ -17,6 +17,7 @@ import * as create from "./createpage.js";
 import * as joining from "./joinpage.js";
 import * as forking from "./forkpage.js";
 import * as finder from "./searchpage.js";
+import * as waits from "./waitingpage.js";
 import { searchButton } from "./bell.js";
 import { setOpening, startStatus } from "./statusbar.js";
 
@@ -28,6 +29,7 @@ const problem = document.getElementById("problem");
 const away = document.getElementById("away");
 const seedWarning = document.getElementById("seed-warning");
 const bell = makeBell();
+const waitingNode = waits.waitingButton();
 
 // Wait this long after a change, so a burst of sync is one redraw.
 const SETTLE_MS = 300;
@@ -62,12 +64,15 @@ async function start() {
   joining.setUp(page);
   forking.setUp(page);
   finder.setUp(page);
+  waits.setUp(page);
+  hooks.openWaiting = () => openWaiting().catch(report);
+  hooks.closeWaiting = closePage;
   hooks.openSearch = openSearch;
   hooks.closeSearch = closePage;
   hooks.forkJournal = (parent) => forkJournal(parent).catch(report);
   hooks.startJournal = startJournal;
   hooks.joinJournal = joinJournal;
-  document.getElementById("bar-right").prepend(searchButton(), bell);
+  document.getElementById("bar-right").prepend(waitingNode, searchButton(), bell);
   await begin();
 }
 
@@ -147,6 +152,7 @@ async function openJournal(id) {
     await loadAll();
     drawAll();
     window.scrollTo(0, 0);
+    await waits.loadWaiting(waitingNode);
   } finally {
     setOpening(false);
   }
@@ -187,7 +193,9 @@ function redrawSoon() {
 let topicsScroll = 0;
 
 function onTopics() {
-  return state.personId === null && !state.noticesOpen && !state.searchOpen;
+  return (
+    state.personId === null && !state.noticesOpen && !state.searchOpen && !state.waitingOpen
+  );
 }
 
 // Show the search page; your last search is still there.
@@ -196,6 +204,7 @@ function openSearch() {
   state.personId = null;
   state.noticesOpen = false;
   state.setupOpen = false;
+  state.waitingOpen = false;
   state.searchOpen = true;
   finder.drawSearch();
   window.scrollTo(0, 0);
@@ -206,6 +215,7 @@ async function openPerson(id) {
   state.setupOpen = false;
   state.searchOpen = false;
   state.noticesOpen = false;
+  state.waitingOpen = false;
   state.personId = id;
   await people.loadPerson(id);
   people.drawPerson();
@@ -219,6 +229,7 @@ async function openNotices() {
   state.setupOpen = false;
   state.searchOpen = false;
   state.personId = null;
+  state.waitingOpen = false;
   state.noticesOpen = true;
   away.hidden = true;
   await bells.loadNotices();
@@ -228,6 +239,20 @@ async function openNotices() {
   setCount(bell, 0);
 }
 
+// Show what waits for a mod.
+async function openWaiting() {
+  if (onTopics()) topicsScroll = window.scrollY;
+  state.setupOpen = false;
+  state.searchOpen = false;
+  state.personId = null;
+  state.noticesOpen = false;
+  state.waitingOpen = true;
+  away.hidden = true;
+  await waits.loadWaiting(waitingNode);
+  waits.drawWaiting();
+  window.scrollTo(0, 0);
+}
+
 // Back to the topics from a person's page or your notices.
 function closePage() {
   setup.hideWords();
@@ -235,6 +260,7 @@ function closePage() {
   state.personId = null;
   state.noticesOpen = false;
   state.searchOpen = false;
+  state.waitingOpen = false;
   drawAll();
   window.scrollTo(0, topicsScroll);
 }
@@ -243,8 +269,11 @@ function closePage() {
 async function drawCurrent() {
   const found = await api.notices();
   setCount(bell, state.noticesOpen ? 0 : found.unseen);
+  await waits.loadWaiting(waitingNode);
   if (state.setupOpen || state.searchOpen) {
     // Leave a setup or search page alone; it redraws itself.
+  } else if (state.waitingOpen) {
+    waits.drawWaiting();
   } else if (state.noticesOpen) {
     await bells.loadNotices();
     bells.drawNotices();

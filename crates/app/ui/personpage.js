@@ -8,8 +8,9 @@ import { secretBox, showToggle } from "./secret.js";
 import { noteLine } from "./notes.js";
 import { backupBox } from "./setuppage.js";
 import { nameFor, ownName, sigil } from "./sigil.js";
-import { state } from "./state.js";
+import { isMod, state } from "./state.js";
 import { ago } from "./time.js";
+import { letOffButton, probationText } from "./waitingpage.js";
 
 let page = null;
 // What the page shows: { info, posts, more, fullPrint, offer, typed }.
@@ -52,11 +53,20 @@ export function drawPerson() {
   const bio = state.profiles[info.id]?.bio;
   if (bio) view.append(el("p", "bio", bio));
   view.append(fingerprint(info));
+  if (info.probation) view.append(probationLine(info));
   // Petnames are for other people; your own page has your words instead.
   if (you) view.append(nameForm(info), backupBox(drawPerson));
   else view.append(petnameForm(info));
   view.append(postList(info));
   page.replaceChildren(view);
+}
+
+// New members' posts wait for a mod until enough are approved (SPEC §6.4).
+function probationLine(info) {
+  const line = el("p", "quiet");
+  line.append(`On probation: ${probationText(info)}. `);
+  if (isMod()) line.append(letOffButton(info.id));
+  return line;
 }
 
 function roleText(info, you) {

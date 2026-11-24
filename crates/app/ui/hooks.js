@@ -27,6 +27,9 @@ export const hooks = {
   // Show your notifications, and go back to the topics.
   openNotices: () => {},
   closeNotices: () => {},
+  // Show the mods' waiting page, and go back to the topics.
+  openWaiting: () => {},
+  closeWaiting: () => {},
 };
 
 // Run a click's work; show what went wrong, if anything.

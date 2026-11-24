@@ -5,11 +5,11 @@ import * as api from "./api.js";
 import { commentActions, commentChoices, postActions } from "./actions.js";
 import { button, el, setSafeHtml } from "./dom.js";
 import * as forms from "./forms.js";
-import { act, hooks } from "./hooks.js";
+import { act, hooks, write } from "./hooks.js";
 import { openMenu } from "./menu.js";
 import { canReveal, noteLine, noteText } from "./notes.js";
 import { person } from "./sigil.js";
-import { canWrite, loadMoreComments, state } from "./state.js";
+import { canWrite, isMod, loadMoreComments, state } from "./state.js";
 import { ago } from "./time.js";
 
 export function postBody(post) {
@@ -83,6 +83,9 @@ function words(id, html, note, topicId) {
   const revealed = state.revealed.get(id);
   const line = el("p", "note");
   line.append(noteLine(note, ""));
+  if (note.status === "held" && isMod()) {
+    line.append(" ", button("link", "Approve", () => write(api.approve(id))));
+  }
   box.append(line);
   if (revealed) {
     const shown = el("div", "revealed");

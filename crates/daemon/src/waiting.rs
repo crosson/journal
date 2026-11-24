@@ -32,6 +32,8 @@ pub struct HeldItem {
     /// The post itself, or the post a comment is on.
     #[serde(serialize_with = "json::id")]
     pub post: Id,
+    #[serde(serialize_with = "json::id")]
+    pub topic: Id,
     pub is_comment: bool,
     /// The post's title.
     pub title: String,
@@ -85,12 +87,13 @@ fn held_item(viewer: &Viewer<'_>, id: &Id) -> Option<HeldItem> {
             (comment.post, true, comment.author, comment.time, words)
         }
     };
-    let title = viewer.post(&post).map(|p| p.title).unwrap_or_default();
+    let shown = viewer.post(&post)?;
     Some(HeldItem {
         id: *id,
         post,
+        topic: shown.topic,
         is_comment,
-        title,
+        title: shown.title,
         author,
         name: name_of(&author),
         sigil: sigil(&author),
