@@ -13,6 +13,12 @@ Ideas for a later release. Not part of the PLAN.md steps.
   identity's log. Warn that the device key is gone for good.
 - `serve` prints one line per sync, like `synced Club with 2276a3…: 2 new entries`.
 
+## Secrets in memory
+
+- Wipe the seed and root keys from memory when done with them. `Seed` and
+  `SecretKey` don't wipe themselves yet (no `zeroize`), so an unlocked seed
+  stays in freed memory until it's reused. Needs a dependency OK.
+
 ## Disk
 
 - Make sure deleted and pruned words (SPEC §9.5) are really gone from disk.
