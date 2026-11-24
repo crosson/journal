@@ -5,6 +5,7 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
+import { secretBox, showToggle } from "./secret.js";
 import { copyText, forgotLink } from "./setuppage.js";
 import { sigil } from "./sigil.js";
 import { state } from "./state.js";
@@ -163,9 +164,7 @@ function adminSection() {
 }
 
 function passphraseSection() {
-  const secret = el("input", "title-box");
-  secret.type = "password";
-  secret.placeholder = "Your passphrase";
+  const secret = secretBox("Your passphrase");
   const go = () => act(create(secret.value));
   secret.addEventListener("keydown", (event) => {
     if (event.key === "Enter") go();
@@ -182,6 +181,7 @@ function passphraseSection() {
       "The one you picked when you set up the app. Your new journal gets its own identity, made from your seed.",
     ),
     secret,
+    showToggle([secret]),
     row,
     forgotLink(backToForm),
   ];

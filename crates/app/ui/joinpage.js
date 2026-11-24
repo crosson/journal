@@ -6,6 +6,7 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
+import { secretBox, showToggle } from "./secret.js";
 import { forgotLink } from "./setuppage.js";
 import { state } from "./state.js";
 
@@ -44,15 +45,13 @@ function draw() {
   view.append(el("p", "", "Paste the link someone sent you."));
   view.append(field("link", "jrnl:…", true));
   view.append(...extras());
-  const secret = el("input", "title-box");
-  secret.type = "password";
-  secret.placeholder = "Your passphrase";
+  const secret = secretBox("Your passphrase");
   const go = () => act(join(secret.value));
   secret.addEventListener("keydown", (event) => {
     if (event.key === "Enter") go();
   });
   view.append(el("p", "quiet hint", "The passphrase you picked when you set up the app. You get a new identity in this journal, made from your seed."));
-  view.append(secret);
+  view.append(secret, showToggle([secret]));
   const row = el("div", "form-buttons");
   row.append(button("send", "Join", go), button("link", "Cancel", cancel));
   view.append(row, forgotLink(() => {

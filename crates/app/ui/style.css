@@ -58,6 +58,21 @@ body {
 #status[data-state="up_to_date"]::before { background: #7cbf8a; }
 #status[data-state="offline"]::before { background: #d6a35c; }
 
+/* Our own Show box replaces Edge's eye, which Windows hides for good
+   once you leave the box. */
+input::-ms-reveal,
+input::-ms-clear { display: none; }
+
+.show-secret {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--quiet);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
 /* While the first journal loads, the empty page says so. */
 .opening {
   margin: 30vh 0 0;

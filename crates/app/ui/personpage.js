@@ -4,6 +4,7 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
+import { secretBox, showToggle } from "./secret.js";
 import { noteLine } from "./notes.js";
 import { backupBox } from "./setuppage.js";
 import { nameFor, ownName, sigil } from "./sigil.js";
@@ -153,9 +154,7 @@ function nameForm(info) {
   bio.addEventListener("input", () => {
     shown.mine.bio = bio.value;
   });
-  const secret = el("input", "title-box");
-  secret.type = "password";
-  secret.placeholder = "Your passphrase";
+  const secret = secretBox("Your passphrase");
   const save = async () => {
     if (!shown.mine.name.trim()) return hooks.report("Type a name first.");
     await api.setMyName(shown.mine.name, shown.mine.bio, secret.value);
@@ -165,7 +164,7 @@ function nameForm(info) {
     drawPerson();
   };
   const row = el("div", "form-buttons");
-  row.append(secret, button("send", "Save", () => act(save())));
+  row.append(secret, showToggle([secret]), button("send", "Save", () => act(save())));
   box.append(name, bio, row);
   return box;
 }
