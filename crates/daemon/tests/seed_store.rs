@@ -1,0 +1,149 @@
+// Test helpers may panic; that is how a test fails.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+//! The seed, sealed with a passphrase (SPEC §4.1).
+
+use std::fs;
+
+use journal_core::Seed;
+use journal_daemon::seed_store::{self, Cost, SeedState};
+use journal_daemon::{DaemonError, Home};
+
+/// Cheap enough for tests; real seals use `Cost::NORMAL`.
+const QUICK: Cost = Cost {
+    memory_kib: 8,
+    passes: 1,
+    lanes: 1,
+};
+
+const PASS: &str = "correct horse battery";
+
+fn home() -> (tempfile::TempDir, Home) {
+    let dir = tempfile::tempdir().unwrap();
+    let home = Home::at(dir.path().to_path_buf());
+    home.make_folders().unwrap();
+    (dir, home)
+}
+
+fn seed() -> Seed {
+    Seed::from_bytes([9; 32])
+}
+
+fn sealed_text(home: &Home) -> String {
+    fs::read_to_string(home.dir().join("seed.sealed")).unwrap()
+}
+
+fn write_sealed(home: &Home, text: &str) {
+    fs::write(home.dir().join("seed.sealed"), text).unwrap();
+}
+
+#[test]
+fn a_sealed_seed_opens_with_its_passphrase_only() {
+    let (_dir, home) = home();
+    assert_eq!(seed_store::seed_state(&home), SeedState::None);
+    seed_store::seal_with(&home, &seed(), PASS, QUICK).unwrap();
+    assert_eq!(seed_store::seed_state(&home), SeedState::Sealed);
+    let back = seed_store::unseal(&home, PASS).unwrap();
+    assert_eq!(back.to_words(), seed().to_words());
+    let wrong = seed_store::unseal(&home, "correct horse battery!");
+    assert!(matches!(wrong, Err(DaemonError::WrongPassphrase)));
+    assert!(
+        !sealed_text(&home).contains(&seed().to_words()[..10]),
+        "no plain words"
+    );
+}
+
+#[test]
+fn short_passphrases_are_refused() {
+    let (_dir, home) = home();
+    let short = seed_store::seal_with(&home, &seed(), "1234567", QUICK);
+    assert!(matches!(short, Err(DaemonError::ShortPassphrase)));
+    assert_eq!(seed_store::seed_state(&home), SeedState::None);
+}
+
+#[test]
+fn a_changed_file_does_not_open() {
+    let (_dir, home) = home();
+    seed_store::seal_with(&home, &seed(), PASS, QUICK).unwrap();
+    let good = sealed_text(&home);
+    // A cheaper cost, a flipped byte in the seal, and a swapped salt.
+    let cheaper = good.replace("m=8 t=1", "m=8 t=2");
+    let sealed_line = good.lines().nth(4).unwrap();
+    let last = sealed_line.chars().last().unwrap();
+    let flipped_char = if last == '0' { '1' } else { '0' };
+    let flipped = good.replace(
+        sealed_line,
+        &format!("{}{flipped_char}", &sealed_line[..sealed_line.len() - 1]),
+    );
+    let salt_line = good.lines().nth(2).unwrap();
+    let salted = good.replace(salt_line, &format!("salt {}", "ab".repeat(16)));
+    for changed in [cheaper, flipped, salted] {
+        write_sealed(&home, &changed);
+        let opened = seed_store::unseal(&home, PASS);
+        assert!(
+            matches!(opened, Err(DaemonError::WrongPassphrase)),
+            "{changed}"
+        );
+    }
+}
+
+#[test]
+fn a_damaged_or_greedy_file_is_refused_before_any_work() {
+    let (_dir, home) = home();
+    seed_store::seal_with(&home, &seed(), PASS, QUICK).unwrap();
+    let good = sealed_text(&home);
+    let greedy = good.replace("m=8 t=1 p=1", "m=99999999 t=1 p=1");
+    let slow = good.replace("m=8 t=1 p=1", "m=8 t=500 p=1");
+    let extra = format!("{good}more\n");
+    for bad in [
+        "".to_string(),
+        "not a seed".to_string(),
+        greedy,
+        slow,
+        extra,
+        "x".repeat(5000),
+    ] {
+        write_sealed(&home, &bad);
+        let opened = seed_store::unseal(&home, PASS);
+        assert!(matches!(opened, Err(DaemonError::BadSeedFile)), "{bad:.40}");
+    }
+}
+
+#[test]
+fn the_cli_seed_can_be_protected() {
+    let (_dir, home) = home();
+    fs::write(home.dir().join("seed"), seed().to_words()).unwrap();
+    assert_eq!(seed_store::seed_state(&home), SeedState::Plain);
+    seed_store::protect_plain_with(&home, PASS, QUICK).unwrap();
+    assert_eq!(seed_store::seed_state(&home), SeedState::Sealed);
+    assert!(!home.dir().join("seed").exists(), "the plain file is gone");
+    let back = seed_store::unseal(&home, PASS).unwrap();
+    assert_eq!(back.to_words(), seed().to_words());
+}
+
+#[test]
+fn a_short_passphrase_leaves_the_cli_seed_alone() {
+    let (_dir, home) = home();
+    fs::write(home.dir().join("seed"), seed().to_words()).unwrap();
+    assert!(seed_store::protect_plain_with(&home, "short", QUICK).is_err());
+    assert_eq!(seed_store::seed_state(&home), SeedState::Plain);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_you_can_read_the_sealed_seed() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, home) = home();
+    seed_store::seal_with(&home, &seed(), PASS, QUICK).unwrap();
+    let mode = fs::metadata(home.dir().join("seed.sealed"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0);
+}
+
+#[test]
+fn the_normal_cost_is_strong() {
+    const { assert!(Cost::NORMAL.memory_kib >= 64 * 1024) };
+    const { assert!(Cost::NORMAL.passes >= 3) };
+}

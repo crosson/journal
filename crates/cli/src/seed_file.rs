@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use journal_core::Seed;
 use journal_daemon::Home;
 use journal_daemon::home::create_private_file;
+use journal_daemon::seed_store::{SeedState, seed_state};
 
 use crate::error::CliError;
 
@@ -26,8 +27,9 @@ pub fn seed_file(home: &Home) -> PathBuf {
     home.dir().join("seed")
 }
 
+/// A seed is here: the CLI's plain one, or one the app sealed.
 pub fn is_set_up(home: &Home) -> bool {
-    seed_file(home).exists()
+    seed_state(home) != SeedState::None
 }
 
 /// Make the folders and save the seed. Fails if a seed is already there.
@@ -48,8 +50,10 @@ fn write_seed(path: &Path, seed: &Seed) -> Result<(), CliError> {
 }
 
 pub fn read_seed(home: &Home) -> Result<Seed, CliError> {
-    if !is_set_up(home) {
-        return Err(CliError::NotSetUp);
+    match seed_state(home) {
+        SeedState::None => return Err(CliError::NotSetUp),
+        SeedState::Sealed => return Err(CliError::SeedSealed),
+        SeedState::Plain => {}
     }
     let words = std::fs::read_to_string(seed_file(home))?;
     Seed::from_words(&words).map_err(CliError::BadSeedFile)

@@ -8,6 +8,13 @@ use journal_store::StoreError;
 #[derive(Debug)]
 pub enum DaemonError {
     NoRandomness,
+    /// No seed in this home yet.
+    NoSeed,
+    /// The sealed seed file is damaged.
+    BadSeedFile,
+    /// The seal wouldn't open: a wrong passphrase, or a changed file.
+    WrongPassphrase,
+    ShortPassphrase,
     /// A file under `me/<branch>/` is damaged.
     BadMeFile(u32),
     Entry(EntryError),
@@ -42,6 +49,10 @@ impl fmt::Display for DaemonError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             DaemonError::NoRandomness => f.write_str("the system could not give us random bytes"),
+            DaemonError::NoSeed => f.write_str("there is no seed here yet"),
+            DaemonError::BadSeedFile => f.write_str("the seed file is damaged"),
+            DaemonError::WrongPassphrase => f.write_str("that passphrase doesn't open your seed"),
+            DaemonError::ShortPassphrase => f.write_str("a passphrase needs at least 8 characters"),
             DaemonError::BadMeFile(branch) => {
                 write!(f, "the files for identity {branch} are damaged")
             }

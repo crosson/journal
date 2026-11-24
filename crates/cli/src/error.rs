@@ -13,6 +13,8 @@ pub enum CliError {
     NoHome,
     AlreadySetUp,
     NotSetUp,
+    /// The app sealed this home's seed with a passphrase.
+    SeedSealed,
     BadSeedFile(SeedError),
     /// No topic or entry starts with what was typed.
     NotFound(String),
@@ -53,6 +55,9 @@ impl fmt::Display for CliError {
             CliError::NoHome => f.write_str("can't find your home folder; use --home DIR"),
             CliError::AlreadySetUp => f.write_str("this home is already set up"),
             CliError::NotSetUp => f.write_str("this home is not set up yet; run: journal init"),
+            CliError::SeedSealed => f.write_str(
+                "the app protects this home's seed with a passphrase; do this in the app",
+            ),
             CliError::BadSeedFile(error) => write!(f, "the seed file is damaged: {error}"),
             CliError::NotFound(which) => write!(f, "nothing matches '{which}'"),
             CliError::TooManyMatches(which) => {

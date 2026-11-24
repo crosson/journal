@@ -101,3 +101,20 @@ fn help_and_unknown_commands() {
     assert!(matches!(journal(&home, &["fly"]), Err(CliError::Usage(_))));
     assert!(!home.exists(), "help and mistakes make nothing on disk");
 }
+
+#[test]
+fn a_seed_sealed_by_the_app_is_left_to_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("alice");
+    journal(&path, &["init"]).unwrap();
+    let home = journal_daemon::Home::at(path.clone());
+    let quick = journal_daemon::seed_store::Cost {
+        memory_kib: 8,
+        passes: 1,
+        lanes: 1,
+    };
+    journal_daemon::seed_store::protect_plain_with(&home, "a long passphrase", quick).unwrap();
+    let error = journal(&path, &["create", "RC"]).unwrap_err();
+    assert!(matches!(error, CliError::SeedSealed), "{error}");
+    assert!(journal(&path, &["init"]).is_err(), "init won't replace it");
+}
