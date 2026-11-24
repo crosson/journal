@@ -19,6 +19,8 @@ export const hooks = {
   // Open the wizard to start a journal, or the page to join one.
   startJournal: () => {},
   joinJournal: () => {},
+  // Fork the open journal.
+  forkJournal: () => {},
   // Show your notifications, and go back to the topics.
   openNotices: () => {},
   closeNotices: () => {},

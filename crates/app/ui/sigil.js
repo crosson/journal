@@ -37,8 +37,8 @@ function kindOf(id) {
 }
 
 // A person as shown: always the sigil next to the name. Click to open
-// their page.
-export function person(id, name, sigilData) {
+// their page, unless `clickable` is false (as inside a checkbox's label).
+export function person(id, name, sigilData, clickable = true) {
   const kind = kindOf(id);
   const node = el("span", `person ${kind}`.trim());
   node.append(sigil(sigilData), el("span", "name", nameFor(id, name)));
@@ -48,6 +48,7 @@ export function person(id, name, sigilData) {
     "": name,
   };
   node.title = hints[kind];
+  if (!clickable) return node;
   node.addEventListener("click", (event) => {
     // Inside a post's title row, a click here opens the person, not the post.
     event.stopPropagation();

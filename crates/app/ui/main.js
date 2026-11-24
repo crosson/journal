@@ -15,6 +15,7 @@ import { button } from "./dom.js";
 import * as setup from "./setuppage.js";
 import * as create from "./createpage.js";
 import * as joining from "./joinpage.js";
+import * as forking from "./forkpage.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
@@ -55,6 +56,8 @@ async function start() {
   setup.setUp(page);
   create.setUp(page);
   joining.setUp(page);
+  forking.setUp(page);
+  hooks.forkJournal = (parent) => forkJournal(parent).catch(report);
   hooks.startJournal = startJournal;
   hooks.joinJournal = joinJournal;
   document.getElementById("bar-right").prepend(bell);
@@ -112,6 +115,12 @@ function joinJournal() {
       else drawAll();
     },
   );
+}
+
+// Fork the open journal; open the fork when done, or go back.
+async function forkJournal(parent) {
+  setup.hideWords();
+  await forking.startFork(parent, (id) => openJournal(id), () => drawAll());
 }
 
 // Open a journal: forget the one before, then load and draw this one.

@@ -43,6 +43,8 @@ const COMMANDS: &[&str] = &[
     "create_journal",
     "reset_passphrase",
     "join_journal",
+    "members",
+    "fork_journal",
 ];
 
 fn main() {

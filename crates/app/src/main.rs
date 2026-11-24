@@ -7,6 +7,7 @@
 
 mod commands;
 mod create;
+mod forking;
 mod guard;
 mod join;
 mod notify;
@@ -76,6 +77,8 @@ fn main() {
             seed::reset_passphrase,
             create::create_journal,
             join::join_journal,
+            forking::members,
+            forking::fork_journal,
         ])
         .setup(|app| {
             open_window(app)?;

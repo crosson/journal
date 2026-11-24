@@ -81,6 +81,11 @@ export const resetPassphrase = (words, passphrase) =>
 export const joinJournal = (link, passphrase, via, folder) =>
   call("join_journal", { link, passphrase, via, folder });
 
+// Fork the open journal (SPEC §7.4). Resolves to { journal, link }.
+export const members = () => call("members");
+export const forkJournal = (parent, name, isPrivate, coAdmins, keepMods) =>
+  call("fork_journal", { parent, name, private: isPrivate, coAdmins, keepMods });
+
 // Start a journal (SPEC §6.8). Resolves to { journal, invite }.
 export const createJournal = (plan, passphrase) =>
   call("create_journal", { plan, passphrase });

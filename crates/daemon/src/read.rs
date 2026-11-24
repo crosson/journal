@@ -363,6 +363,8 @@ pub struct You {
     pub role: Option<&'static str>,
     /// False once the journal is archived: nobody writes then (SPEC §7.2).
     pub can_write: bool,
+    /// Only members can read this journal; its forks must be private too.
+    pub journal_private: bool,
 }
 
 pub fn you(store: &JournalStore, me: &Id) -> You {
@@ -375,6 +377,7 @@ pub fn you(store: &JournalStore, me: &Id) -> You {
         member: found.is_some(),
         role: found.and_then(|m| m.role).map(|role| role.name()),
         can_write: viewer.archived().is_none(),
+        journal_private: store.is_private(),
     }
 }
 
@@ -448,6 +451,34 @@ pub fn replied_to(store: &JournalStore, post: &Id, quotes: &[Id], me: &Id) -> Ve
         }
     }
     people
+}
+
+/// A member as the fork wizard lists them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemberItem {
+    #[serde(serialize_with = "json::id")]
+    pub id: Id,
+    pub name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub sigil: Sigil,
+    pub role: Option<&'static str>,
+}
+
+/// Everyone in the journal now, admins and mods first.
+pub fn members(store: &JournalStore) -> Vec<MemberItem> {
+    let mut found: Vec<MemberItem> = store
+        .viewer()
+        .members()
+        .into_iter()
+        .map(|m| MemberItem {
+            id: m.identity,
+            name: name_of(&m.identity),
+            sigil: sigil(&m.identity),
+            role: m.role.map(|role| role.name()),
+        })
+        .collect();
+    found.sort_by_key(|m| (m.role.is_none(), m.role != Some("admin")));
+    found
 }
 
 /// Did you star this post?

@@ -54,6 +54,15 @@ async function toggle(name, open) {
   });
   join.append(el("span", "journal-name", "Join a journal…"));
   list.append(join);
+  const current = journals.find((journal) => journal.id === name.dataset.current);
+  if (current) {
+    const fork = button("journal-row start", "", () => {
+      close();
+      hooks.forkJournal(current);
+    });
+    fork.append(el("span", "journal-name", `Fork ${current.name}…`));
+    list.append(fork);
+  }
   const bar = name.closest("header");
   bar.append(list);
   list.querySelector("button")?.focus();
