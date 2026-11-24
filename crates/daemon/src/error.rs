@@ -28,6 +28,8 @@ pub enum DaemonError {
     /// A journal here with no identity of yours in it.
     NotYours(String),
     NoSuchPost,
+    /// Open admission with private visibility.
+    OpenAndPrivate,
     /// Not a journal link.
     BadLink(String),
     /// A peer typed wrong.
@@ -68,6 +70,9 @@ impl fmt::Display for DaemonError {
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::OpenAndPrivate => {
+                f.write_str("a private journal can't let anyone in; pick invite or approval")
+            }
             DaemonError::BadLink(link) => write!(f, "this is not a journal link: {link}"),
             DaemonError::BadPeer(text) => write!(
                 f,

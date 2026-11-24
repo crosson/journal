@@ -5,6 +5,7 @@
 pub mod alerts;
 pub mod content;
 pub mod error;
+pub mod found;
 pub mod hex;
 pub mod home;
 pub mod journals;

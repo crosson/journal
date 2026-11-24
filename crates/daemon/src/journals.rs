@@ -50,7 +50,7 @@ pub fn create(
         knobs.visibility = Visibility::Private;
         knobs.admission = Admission::Invite;
     }
-    create_with(home, seed, name, knobs, None)
+    create_with(home, seed, name, "", knobs, None)
 }
 
 /// Found a journal with these knobs. `time` None means now; only the demo
@@ -59,6 +59,7 @@ pub fn create_with(
     home: &Home,
     seed: &Seed,
     name: &str,
+    description: &str,
     knobs: Knobs,
     time: Option<u64>,
 ) -> Result<OpenJournal, DaemonError> {
@@ -68,7 +69,7 @@ pub fn create_with(
         knobs,
         parent: None,
     };
-    let (genesis, body) = sign_genesis_at(&me, &facts, name, time)?;
+    let (genesis, body) = sign_genesis_at(&me, &facts, name, description, time)?;
     let identities = IdentityStore::open(&home.identities_dir())?.load_all()?;
     let folder = folder_for(home, &genesis.id);
     let owners = my_ids(home)?;
@@ -87,13 +88,14 @@ pub fn sign_genesis(
     facts: &JournalFacts,
     name: &str,
 ) -> Result<(SignedEnvelope, Vec<u8>), DaemonError> {
-    sign_genesis_at(me, facts, name, None)
+    sign_genesis_at(me, facts, name, "", None)
 }
 
 fn sign_genesis_at(
     me: &MyIdentity,
     facts: &JournalFacts,
     name: &str,
+    description: &str,
     time: Option<u64>,
 ) -> Result<(SignedEnvelope, Vec<u8>), DaemonError> {
     let words = Value::Map(vec![
@@ -103,7 +105,7 @@ fn sign_genesis_at(
         ),
         (
             Value::Uint(journal_words_key::DESCRIPTION),
-            Value::Text(String::new()),
+            Value::Text(description.to_string()),
         ),
     ]);
     let draft = Draft {

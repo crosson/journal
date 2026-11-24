@@ -96,7 +96,14 @@ struct Written {
 pub fn make(home: &Home, seed: &Seed, name: &str) -> Result<Made, CliError> {
     let end = now_ms().saturating_sub(2 * HOUR);
     let start = end.saturating_sub(DAYS_BACK * DAY);
-    let mut open = journals::create_with(home, seed, name, open_knobs(), Some(start))?;
+    let mut open = journals::create_with(
+        home,
+        seed,
+        name,
+        "A made-up forum about small drones.",
+        open_knobs(),
+        Some(start),
+    )?;
     let people = make_people(home, &mut open)?;
     let mut clock = start;
     let mut at = |step: u64| {
