@@ -6,6 +6,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-journals",
+    "allow-sync-state",
     "allow-open-journal",
     "allow-topics",
     "allow-posts",

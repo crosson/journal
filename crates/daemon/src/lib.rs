@@ -30,6 +30,7 @@ pub mod seed_store;
 pub mod server;
 pub mod settings;
 pub mod sign;
+pub mod sync_status;
 pub mod topics;
 pub mod write;
 

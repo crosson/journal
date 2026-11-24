@@ -2,6 +2,8 @@
 //! and the app both do. Each journal is shared with sync, so the app's
 //! own writes and incoming entries go through one lock.
 
+use std::time::Instant;
+
 use journal_core::Id;
 use journal_sync::live::LiveConfig;
 use journal_sync::net::Shared;
@@ -28,6 +30,8 @@ pub struct Server {
     served: Vec<Served>,
     /// Journals that would not open, as "name: why". The rest still run.
     pub problems: Vec<String>,
+    /// When every journal was served, so a quiet start isn't called offline.
+    pub started: Instant,
 }
 
 impl Server {
@@ -42,12 +46,14 @@ impl Server {
             node,
             served: Vec::new(),
             problems: Vec::new(),
+            started: Instant::now(),
         };
         for info in journals::list(home)? {
             if let Err(error) = server.add(home, &info.id, &info.name).await {
                 server.problems.push(format!("{}: {error}", info.name));
             }
         }
+        server.started = Instant::now();
         Ok(server)
     }
 

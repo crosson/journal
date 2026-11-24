@@ -14,6 +14,7 @@ mod notify;
 mod people;
 mod seed;
 mod state;
+mod status;
 mod writes;
 
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -81,6 +82,7 @@ fn main() {
             join::join_journal,
             forking::members,
             forking::fork_journal,
+            status::sync_state,
         ])
         .setup(|app| {
             open_window(app)?;

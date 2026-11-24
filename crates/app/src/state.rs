@@ -78,6 +78,11 @@ impl AppState {
         let _ = ready.wait_for(|started| *started).await;
     }
 
+    /// Has the node started, or failed to?
+    pub fn is_ready(&self) -> bool {
+        *self.ready.borrow()
+    }
+
     /// Stop the node, for when the app closes.
     pub fn take_server(&self) -> Option<Server> {
         self.server().take()
