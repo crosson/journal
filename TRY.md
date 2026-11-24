@@ -244,6 +244,35 @@ The link names Alice's node, so Bob needs nothing else. After that, Bob runs
 
 This part is not tested yet; tell us if it fails.
 
+## 5. The desktop app
+
+On Linux, from the repo folder:
+
+```
+cargo run -p journal-app
+```
+
+For Windows, GitHub builds the app. Open the repo's **Actions** tab, pick
+**Windows**, and press **Run workflow** (it also runs on each push to
+`main`). When it is done, download `journal-app-windows` from the bottom of
+the run's page and unzip it. It holds `journal-app.exe`.
+
+Both keep your data in `.journal` in your home folder. Set `JOURNAL_HOME`
+to use another folder.
+
+To sync two machines, just start the app on each. One makes an invite,
+and the other joins with the link. The app shows an invite when you start
+a journal. For an older journal, close the app and run
+`journal NAME invite` (part 4). The link names the first machine, so
+nothing else is needed. On the same network they talk directly; public
+relays only help them find each other.
+
+The first time, Windows Firewall asks if the app may use the network.
+Allow it on private networks.
+
+The bar along the bottom says what sync is doing: "Up to date" means it
+reached the other machine.
+
 ## Know the limits
 
 This is a testing tool. It keeps your seed **unencrypted** in `~/.journal/seed`
