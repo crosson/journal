@@ -4,7 +4,7 @@
 use journal_core::Id;
 use journal_core::display::{Sigil, full_fingerprint, proquint_name, short_fingerprint, sigil};
 use journal_core::journal::{ArchiveView, Status, Viewer};
-use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, TopicRow};
+use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, SearchOrder, TopicRow};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DaemonError;
@@ -479,6 +479,87 @@ pub fn members(store: &JournalStore) -> Vec<MemberItem> {
         .collect();
     found.sort_by_key(|m| (m.role.is_none(), m.role != Some("admin")));
     found
+}
+
+/// One search match: a post, or a comment and the post it is on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SearchItem {
+    /// The post or comment that matched.
+    #[serde(serialize_with = "json::id")]
+    pub id: Id,
+    /// The post to open: itself, or the one the comment is on.
+    #[serde(serialize_with = "json::id")]
+    pub post: Id,
+    #[serde(serialize_with = "json::id")]
+    pub topic: Id,
+    pub is_comment: bool,
+    /// The post's title.
+    pub title: String,
+    #[serde(serialize_with = "json::id")]
+    pub author: Id,
+    pub author_name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub author_sigil: Sigil,
+    pub time: u64,
+    /// Words around the match. Matches sit between U+0002 and U+0003, so
+    /// the page can mark them without any HTML.
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SearchPage {
+    pub results: Vec<SearchItem>,
+    pub more: bool,
+}
+
+/// Shown posts and comments holding every word of `text`, `start` results
+/// in (SPEC §2). The last word may be unfinished.
+pub fn search(
+    store: &JournalStore,
+    text: &str,
+    order: SearchOrder,
+    start: usize,
+    now: u64,
+) -> Result<SearchPage, DaemonError> {
+    let page = Page {
+        skip: start,
+        count: PAGE_SIZE + 1,
+    };
+    let mut rows = store.index().search_rows(text, order, now, page)?;
+    let more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
+    let viewer = store.viewer();
+    let mut results = Vec::new();
+    for row in rows {
+        let (post_id, author, time, is_comment) = match viewer.comment(&row.id) {
+            Some(found) => (found.post, found.author, found.time, true),
+            None => match viewer.post(&row.id) {
+                Some(found) => (found.id, found.author, found.time, false),
+                None => continue,
+            },
+        };
+        let Some(post) = viewer.post(&post_id) else {
+            continue;
+        };
+        // A shown comment can sit on a hidden post: keep its title out.
+        let title = match post.status {
+            Status::Shown => post.title,
+            _ => String::new(),
+        };
+        results.push(SearchItem {
+            id: row.id,
+            post: post_id,
+            topic: post.topic,
+            is_comment,
+            title,
+            author,
+            author_name: name_of(&author),
+            author_sigil: sigil(&author),
+            time,
+            snippet: row.snippet,
+        });
+    }
+    Ok(SearchPage { results, more })
 }
 
 /// Did you star this post?
