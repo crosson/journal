@@ -28,6 +28,8 @@ pub enum DaemonError {
     /// A journal here with no identity of yours in it.
     NotYours(String),
     NoSuchPost,
+    /// Not a journal link.
+    BadLink(String),
     /// A peer typed wrong.
     BadPeer(String),
     BadNodeKeyFile,
@@ -66,6 +68,7 @@ impl fmt::Display for DaemonError {
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::BadLink(link) => write!(f, "this is not a journal link: {link}"),
             DaemonError::BadPeer(text) => write!(
                 f,
                 "not a peer: {text} (use NODE_ID, NODE_ID@IP:PORT, or IP:PORT with join)"

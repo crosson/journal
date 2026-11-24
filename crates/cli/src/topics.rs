@@ -1,17 +1,11 @@
 //! Topics, and the Classic forum template (SPEC §6.8).
 
 use journal_core::Id;
-use journal_core::cbor::Value;
-use journal_core::journal::{JournalFacts, PostRights, ReasonCode};
-use journal_core::registry::{post_words_key, topic_words_key};
+use journal_core::journal::PostRights;
 
 use crate::error::CliError;
 use journal_daemon::journals::OpenJournal;
-use journal_daemon::write::write_entry;
-
-const RULES_TITLE: &str = "Rules";
-const RULES_TEXT: &str = "1. Be kind.\n2. Stay on topic.\n3. No spam.\n\n\
-Admins: edit this post to write your own rules.";
+use journal_daemon::topics;
 
 /// A topic as listed.
 pub struct TopicRow {
@@ -27,25 +21,12 @@ pub fn create_topic(
     description: &str,
     rights: PostRights,
 ) -> Result<Id, CliError> {
-    let order = list_topics(open)?.len();
-    let words = Value::Map(vec![
-        (
-            Value::Uint(topic_words_key::TITLE),
-            Value::Text(title.to_string()),
-        ),
-        (
-            Value::Uint(topic_words_key::DESCRIPTION),
-            Value::Text(description.to_string()),
-        ),
-        (
-            Value::Uint(topic_words_key::ORDER),
-            Value::Uint(u64::try_from(order).unwrap_or(u64::MAX)),
-        ),
-    ]);
-    let facts = JournalFacts::TopicCreate {
-        post_rights: rights,
-    };
-    Ok(write_entry(open, &facts, Some(words))?)
+    Ok(topics::create_topic(
+        &mut open.writer(),
+        title,
+        description,
+        rights,
+    )?)
 }
 
 /// Topics from the index, in the journal's order.
@@ -82,39 +63,5 @@ pub fn list_topics(open: &OpenJournal) -> Result<Vec<TopicRow>, CliError> {
 /// An Admin topic only mods post in, with a pinned, locked Rules post, and
 /// a General topic for everyone.
 pub fn classic_template(open: &mut OpenJournal) -> Result<(), CliError> {
-    let admin = create_topic(
-        open,
-        "Admin",
-        "News and rules from the admins.",
-        PostRights::Mods,
-    )?;
-    create_topic(open, "General", "Talk about anything.", PostRights::Members)?;
-    let words = Value::Map(vec![
-        (
-            Value::Uint(post_words_key::TITLE),
-            Value::Text(RULES_TITLE.to_string()),
-        ),
-        (
-            Value::Uint(post_words_key::BODY),
-            Value::Text(RULES_TEXT.to_string()),
-        ),
-    ]);
-    let rules = write_entry(
-        open,
-        &JournalFacts::PostCreate { topic: admin },
-        Some(words),
-    )?;
-    let pin = JournalFacts::ModPin {
-        post: rules,
-        position: Some(1),
-        reason: Some(ReasonCode::Rules),
-    };
-    write_entry(open, &pin, None)?;
-    let lock = JournalFacts::ModLock {
-        post: rules,
-        locked: true,
-        reason: Some(ReasonCode::Rules),
-    };
-    write_entry(open, &lock, None)?;
-    Ok(())
+    Ok(topics::classic_template(&mut open.writer())?)
 }

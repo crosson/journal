@@ -10,6 +10,7 @@ pub mod home;
 pub mod journals;
 pub mod json;
 pub mod known_peers;
+pub mod links;
 pub mod markdown;
 pub mod me;
 pub mod moderate;
@@ -23,6 +24,7 @@ pub mod seed_store;
 pub mod server;
 pub mod settings;
 pub mod sign;
+pub mod topics;
 pub mod write;
 
 pub use error::DaemonError;
