@@ -32,6 +32,7 @@
     "allow-set-petname",
     "allow-remove-petname",
     "allow-person",
-    "allow-posts-by"
+    "allow-posts-by",
+    "allow-profiles"
   ]
 }

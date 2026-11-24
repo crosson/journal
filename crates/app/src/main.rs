@@ -57,6 +57,7 @@ fn main() {
             people::remove_petname,
             people::person,
             people::posts_by,
+            people::profiles,
         ])
         .setup(|app| {
             open_window(app)?;

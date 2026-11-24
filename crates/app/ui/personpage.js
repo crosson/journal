@@ -5,7 +5,7 @@ import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
 import { noteLine } from "./notes.js";
-import { nameFor, sigil } from "./sigil.js";
+import { nameFor, ownName, sigil } from "./sigil.js";
 import { state } from "./state.js";
 import { ago } from "./time.js";
 
@@ -40,9 +40,13 @@ export function drawPerson() {
   const head = el("div", "person-head");
   const names = el("div", "person-names");
   names.append(el("h1", "", nameFor(info.id, info.name)));
-  names.append(el("div", "quiet", `${info.name}${roleText(info, you)}`));
+  const own = ownName(info.id);
+  const calls = own ? ` · calls themself “${own}”` : "";
+  names.append(el("div", "quiet", `${info.name}${calls}${roleText(info, you)}`));
   head.append(sigil(info.sigil, "big"), names);
   view.append(head);
+  const bio = state.profiles[info.id]?.bio;
+  if (bio) view.append(el("p", "bio", bio));
   view.append(fingerprint(info));
   view.append(petnameForm(info));
   view.append(postList(info));
@@ -77,7 +81,7 @@ function petnameForm(info) {
   const box = el("input", "title-box");
   box.type = "text";
   box.maxLength = 64;
-  box.placeholder = info.name;
+  box.placeholder = ownName(info.id) ?? info.name;
   box.dataset.field = `petname:${info.id}`;
   box.value = shown.typed;
   box.addEventListener("input", () => {

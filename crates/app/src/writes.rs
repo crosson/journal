@@ -66,7 +66,12 @@ fn remember_people(state: &AppState, post: &Id, quotes: &[Id]) {
     let mut names = state.petnames();
     let mut added = false;
     for person in people {
-        added |= names.remember(&person, &read::name_of(&person));
+        // Their own name if they gave one, else their "~name" (SPEC §5.4).
+        let profile = local.identity_store.profile(&person).ok().flatten();
+        let default = profile
+            .and_then(|p| p.display_name)
+            .unwrap_or_else(|| read::name_of(&person));
+        added |= names.remember(&person, &default);
     }
     // The comment is in; a petname that fails to save is only a hint lost.
     if added {

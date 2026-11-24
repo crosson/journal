@@ -30,6 +30,7 @@ const COMMANDS: &[&str] = &[
     "remove_petname",
     "person",
     "posts_by",
+    "profiles",
 ];
 
 fn main() {

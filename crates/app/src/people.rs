@@ -4,9 +4,11 @@
 
 use std::collections::BTreeMap;
 
+use journal_daemon::hex::id_to_hex;
 use journal_daemon::petnames::{self, PetnameError};
 use journal_daemon::read::{self, PersonInfo};
 use journal_daemon::sign::now_ms;
+use serde::Serialize;
 use tauri::State;
 
 use crate::commands::{PostListOut, marked, parse_id};
@@ -47,6 +49,32 @@ pub async fn remove_petname(state: State<'_, AppState>, id: String) -> Reply<()>
     let mut names = state.petnames();
     names.remove(&id);
     petnames::save(&state.home, &names).map_err(|e| e.to_string())
+}
+
+/// What someone says about themself: not unique, not trusted (SPEC §5.4).
+#[derive(Serialize)]
+pub struct ProfileOut {
+    pub display_name: Option<String>,
+    pub bio: Option<String>,
+}
+
+/// Every display name and bio we hold, by identity ID as hex.
+#[tauri::command]
+pub async fn profiles(state: State<'_, AppState>) -> Reply<BTreeMap<String, ProfileOut>> {
+    let slot = state.slot();
+    let opened = slot.as_ref().ok_or("no journal is open")?;
+    let local = opened.local()?;
+    let found = local.identity_store.profiles().map_err(|e| e.to_string())?;
+    Ok(found
+        .into_iter()
+        .map(|(id, profile)| {
+            let out = ProfileOut {
+                display_name: profile.display_name,
+                bio: profile.bio,
+            };
+            (id_to_hex(&id), out)
+        })
+        .collect())
 }
 
 /// Who someone is in the open journal.

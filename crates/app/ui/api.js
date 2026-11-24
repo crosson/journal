@@ -53,3 +53,5 @@ export const setPetname = (id, name) => call("set_petname", { id, name });
 export const removePetname = (id) => call("remove_petname", { id });
 export const person = (id) => call("person", { id });
 export const postsBy = (id, start) => call("posts_by", { id, start });
+// What people say about themselves: id -> { display_name, bio }.
+export const profiles = () => call("profiles");

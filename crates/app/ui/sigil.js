@@ -17,19 +17,37 @@ export function sigil(data, size = "small") {
   return grid;
 }
 
-// What to call someone: your petname if you gave one, else their
-// "~name". Petnames are the only names to trust fully (SPEC §5.4).
+// The name they give themself, if any. Anyone can claim any name.
+export function ownName(id) {
+  return state.profiles[id]?.display_name ?? null;
+}
+
+// What to call someone (SPEC §5.4): your petname if you gave one, the
+// only name to trust fully; else the name they give themself; else their
+// "~name".
 export function nameFor(id, name) {
-  return state.petnames[id] ?? name;
+  return state.petnames[id] ?? ownName(id) ?? name;
+}
+
+// How sure that name is: "named" (yours), "claimed" (theirs), or "".
+function kindOf(id) {
+  if (id in state.petnames) return "named";
+  if (ownName(id) !== null) return "claimed";
+  return "";
 }
 
 // A person as shown: always the sigil next to the name. Click to open
 // their page.
 export function person(id, name, sigilData) {
-  const named = id in state.petnames;
-  const node = el("span", named ? "person named" : "person");
+  const kind = kindOf(id);
+  const node = el("span", `person ${kind}`.trim());
   node.append(sigil(sigilData), el("span", "name", nameFor(id, name)));
-  node.title = named ? `${name} · your name for them` : name;
+  const hints = {
+    named: `${name} · your name for them`,
+    claimed: `${name} · the name they gave themself`,
+    "": name,
+  };
+  node.title = hints[kind];
   node.addEventListener("click", (event) => {
     // Inside a post's title row, a click here opens the person, not the post.
     event.stopPropagation();

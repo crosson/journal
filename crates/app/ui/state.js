@@ -33,6 +33,8 @@ export const state = {
   editing: new Set(),
   // Your petnames: identity id -> name.
   petnames: {},
+  // What people call themselves: identity id -> { display_name, bio }.
+  profiles: {},
   // Whose page is showing, or null for the topics.
   personId: null,
 };
@@ -127,6 +129,7 @@ export async function loadAll() {
   state.quotes.clear();
   state.you = await api.you();
   state.petnames = await api.petnames();
+  state.profiles = await api.profiles();
   await loadTopics();
   for (const topic of state.topics) {
     await loadList(topic.id);
