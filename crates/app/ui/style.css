@@ -431,3 +431,38 @@ button:focus-visible, select:focus-visible {
 .backup { margin: 1.5rem 0; display: flex; flex-direction: column; gap: 0.4rem; }
 .backup h2 { font-size: 1rem; margin: 0; }
 .backup .title-box { max-width: 16rem; }
+
+/* The journal picker. */
+#bar { position: sticky; }
+.journal-picker { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; padding: 0.25rem 0; }
+.journal-picker .caret { color: var(--quiet); font-size: 0.8rem; }
+.journal-list {
+  position: absolute;
+  top: calc(var(--bar-h) - 0.25rem);
+  left: 1rem;
+  z-index: 10;
+  min-width: 16rem;
+  max-height: 60vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem 0;
+  background: var(--open-ground);
+  border: 1px solid var(--open-line);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.journal-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.9rem; text-align: left; }
+.journal-row:hover, .journal-row:focus-visible { background: var(--line); outline: none; }
+.journal-row.here .journal-name { font-weight: 600; }
+.journal-row .journal-name { flex: 1; }
+.journal-new {
+  min-width: 1.1rem;
+  padding: 0 0.3rem;
+  border-radius: 0.6rem;
+  font-size: 0.7rem;
+  line-height: 1.1rem;
+  text-align: center;
+  color: var(--ground);
+  background: var(--accent);
+}

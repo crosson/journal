@@ -5,6 +5,7 @@
 use journal_core::Id;
 use journal_core::display::{Sigil, sigil};
 use journal_daemon::hex::{digest_hex, id_from_hex, id_to_hex};
+use journal_daemon::notices;
 use journal_daemon::read::{
     self, CommentItem, CommentPage, PostDetail, PostItem, PostList, Revealed, Sort, TopicItem, You,
 };
@@ -57,17 +58,71 @@ pub struct PostListOut {
     pub more: bool,
 }
 
+/// A journal in the picker.
+#[derive(Serialize)]
+pub struct JournalItem {
+    #[serde(flatten)]
+    pub journal: JournalEntry,
+    /// The one you had open last time.
+    pub last: bool,
+    /// Notices you haven't seen there.
+    pub unseen: usize,
+}
+
+/// Every journal here, by name, with what's new in each.
 #[tauri::command]
-pub async fn journals(state: State<'_, AppState>) -> Reply<Vec<JournalEntry>> {
+pub async fn journals(state: State<'_, AppState>) -> Reply<Vec<JournalItem>> {
+    state.wait_ready().await;
     let found = journals::list(&state.home).map_err(text)?;
+    let last = last_journal(&state);
     Ok(found
         .into_iter()
-        .map(|j| JournalEntry {
-            id: id_to_hex(&j.id),
-            sigil: sigil(&j.id),
-            name: j.name,
+        .map(|j| JournalItem {
+            unseen: unseen_in(&state, &j.id),
+            last: last == Some(j.id),
+            journal: JournalEntry {
+                id: id_to_hex(&j.id),
+                sigil: sigil(&j.id),
+                name: j.name,
+            },
         })
         .collect())
+}
+
+/// How many notices you haven't seen in this journal. Zero if it isn't
+/// served (it wouldn't open) or you have no identity there.
+fn unseen_in(state: &AppState, id: &Id) -> usize {
+    let Some(local) = state.server().as_ref().and_then(|s| s.journal(id)) else {
+        return 0;
+    };
+    let folder = journals::folder_for(&state.home, id);
+    let Ok(mine) = settings::load(&folder, now_ms()) else {
+        return 0;
+    };
+    let Ok(local) = local.lock() else {
+        return 0;
+    };
+    let Some(me) = local.me.as_ref() else {
+        return 0;
+    };
+    let watched = mine.watched();
+    notices::notices(&local.store, &me.identity, &watched, mine.notify, now_ms())
+        .iter()
+        .filter(|notice| !mine.is_seen(&notice.id, notice.time))
+        .count()
+}
+
+const LAST_FILE: &str = "last-journal";
+
+/// The journal you had open last, from a small file in your home.
+fn last_journal(state: &AppState) -> Option<Id> {
+    let text = std::fs::read_to_string(state.home.dir().join(LAST_FILE)).ok()?;
+    id_from_hex(text.trim())
+}
+
+fn remember_last(state: &AppState, id: &Id) {
+    // Only a convenience: if it can't be saved, the first journal opens.
+    let _ = std::fs::write(state.home.dir().join(LAST_FILE), id_to_hex(id));
 }
 
 /// Open a journal, closing the one open before.
@@ -89,6 +144,7 @@ pub async fn open_journal(state: State<'_, AppState>, id: String) -> Reply<Journ
     let folder = journals::folder_for(&state.home, &id);
     let settings = settings::load(&folder, now_ms()).map_err(text)?;
     state.alerts.watch(id, local.clone());
+    remember_last(&state, &id);
     *slot = Some(Opened {
         id,
         folder,

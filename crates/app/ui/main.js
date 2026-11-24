@@ -4,9 +4,9 @@
 import * as api from "./api.js";
 import { el } from "./dom.js";
 import { hooks } from "./hooks.js";
-import { sigil } from "./sigil.js";
 import { CHOICES, toChoice, toSort } from "./sort.js";
-import { loadAll, loadList, state } from "./state.js";
+import { loadAll, loadList, resetJournal, state } from "./state.js";
+import { makePicker, showCurrent } from "./picker.js";
 import { drawAll, setUp } from "./view.js";
 import * as people from "./personpage.js";
 import * as bells from "./noticepage.js";
@@ -16,6 +16,7 @@ import * as setup from "./setuppage.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
+const picker = makePicker((id) => openJournal(id));
 const sort = document.getElementById("sort");
 const problem = document.getElementById("problem");
 const away = document.getElementById("away");
@@ -67,24 +68,34 @@ async function begin() {
     drawEmpty(seed);
     return;
   }
-  const open = await api.openJournal(all[0].id);
-  name.replaceChildren(sigil(open.sigil), el("span", "", open.name));
-  document.getElementById("bar-right").hidden = false;
-  await setUpSort();
-  await loadAll();
-  drawAll();
-  await showAway();
+  setUpSort();
+  name.replaceChildren(picker);
   await api.onJournalChanged(redrawSoon);
   stopLinks();
+  const start = all.find((journal) => journal.last) ?? all[0];
+  await openJournal(start.id);
 }
 
-async function setUpSort() {
+// Open a journal: forget the one before, then load and draw this one.
+async function openJournal(id) {
+  const open = await api.openJournal(id);
+  resetJournal();
+  away.hidden = true;
+  showCurrent(picker, open);
+  document.getElementById("bar-right").hidden = false;
+  sort.value = toChoice(await api.sort());
+  await loadAll();
+  drawAll();
+  window.scrollTo(0, 0);
+  await showAway();
+}
+
+function setUpSort() {
   for (const [value, label] of CHOICES) {
     const option = el("option", "", label);
     option.value = value;
     sort.append(option);
   }
-  sort.value = toChoice(await api.sort());
   sort.addEventListener("change", () => {
     changeSort().catch(report);
   });

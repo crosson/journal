@@ -44,6 +44,28 @@ export const state = {
   setupOpen: false,
 };
 
+// Forget everything about the journal that was open, before opening
+// another. Petnames and profiles are yours across journals, so they stay.
+export function resetJournal() {
+  state.you = null;
+  state.topics = [];
+  for (const key of [
+    "lists",
+    "topicOpen",
+    "details",
+    "revealed",
+    "quotes",
+    "starred",
+    "drafts",
+    "asking",
+  ]) {
+    state[key].clear();
+  }
+  for (const key of ["postOpen", "composing", "menus", "editing"]) state[key].clear();
+  state.personId = null;
+  state.noticesOpen = false;
+}
+
 export function draft(key) {
   if (!state.drafts.has(key)) {
     state.drafts.set(key, { title: "", text: "", quotes: [] });
