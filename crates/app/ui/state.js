@@ -37,6 +37,8 @@ export const state = {
   profiles: {},
   // Whose page is showing, or null for the topics.
   personId: null,
+  // The notifications page is showing.
+  noticesOpen: false,
 };
 
 export function draft(key) {

@@ -33,6 +33,10 @@
     "allow-remove-petname",
     "allow-person",
     "allow-posts-by",
-    "allow-profiles"
+    "allow-profiles",
+    "allow-notices",
+    "allow-mark-notices-seen",
+    "allow-set-watch",
+    "allow-set-notify-level"
   ]
 }

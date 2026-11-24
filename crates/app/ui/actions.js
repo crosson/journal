@@ -39,6 +39,17 @@ export function starChoice(post) {
   };
 }
 
+// Watch someone else's post to hear of new comments. Your own posts are
+// always watched.
+export function watchChoice(post) {
+  if (isMine(post)) return null;
+  const on = findPost(post.id)?.watched === true;
+  return {
+    label: on ? "Stop watching" : "Watch",
+    run: () => write(api.setWatch(post.id, !on)),
+  };
+}
+
 // Your edit and delete, then mod tools. `post` is a listed post or an
 // open post's item; both have id, topic, author, note, pinned, locked.
 export function postChoices(post) {
@@ -112,6 +123,8 @@ export function postActions(item) {
   row.append(button(on ? "link starred" : "link", on ? "★ Starred" : "☆ Star", star.run));
   const quote = quotePostChoice(item);
   if (quote) row.append(button("link", quote.label, quote.run));
+  const watch = watchChoice(item);
+  if (watch) row.append(button("link", watch.label, watch.run));
   addMenu(row, item.id, item.topic, postChoices(item));
   return row;
 }

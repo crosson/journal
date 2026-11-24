@@ -31,6 +31,10 @@ const COMMANDS: &[&str] = &[
     "person",
     "posts_by",
     "profiles",
+    "notices",
+    "mark_notices_seen",
+    "set_watch",
+    "set_notify_level",
 ];
 
 fn main() {

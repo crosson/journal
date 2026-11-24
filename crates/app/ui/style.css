@@ -363,3 +363,44 @@ button:focus-visible, select:focus-visible {
 /* A name someone gives themself is a claim, not a fact: in italics. */
 .person.claimed .name { font-style: italic; }
 .bio { white-space: pre-wrap; margin: 0 0 1rem; }
+
+/* The bell and the notifications page. */
+#bar-right { display: flex; align-items: center; gap: 1.25rem; }
+.bell { position: relative; display: flex; align-items: center; padding: 0.25rem; color: var(--quiet); }
+.bell svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.bell.has-new { color: var(--text); }
+.bell-count {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.6rem;
+  min-width: 1.1rem;
+  padding: 0 0.25rem;
+  border-radius: 0.6rem;
+  font-size: 0.7rem;
+  line-height: 1.1rem;
+  text-align: center;
+  color: var(--ground);
+  background: var(--accent);
+}
+.bell-count:empty { display: none; }
+#away {
+  margin: 0;
+  padding: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+.notice-page { padding: 1rem 1.25rem 3rem; max-width: 46rem; }
+.notice-page h1 { font-size: 1.3rem; margin: 1rem 0 0.5rem; }
+.level { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
+.notice {
+  display: flex;
+  gap: 0.7rem;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.notice .notice-words { flex: 1; }
+.notice.new .notice-words { color: var(--text); }
+.notice .meta { font-size: 0.85rem; white-space: nowrap; }

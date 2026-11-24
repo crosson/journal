@@ -55,3 +55,11 @@ export const person = (id) => call("person", { id });
 export const postsBy = (id, start) => call("posts_by", { id, start });
 // What people say about themselves: id -> { display_name, bio }.
 export const profiles = () => call("profiles");
+
+// Notifications (SPEC §12.1).
+// Resolves to { notices, unseen, level }; each notice has `seen`.
+export const notices = () => call("notices");
+export const markNoticesSeen = () => call("mark_notices_seen");
+export const setWatch = (post, on) => call("set_watch", { post, on });
+// "all", "replies_and_mentions", or "none".
+export const setNotifyLevel = (level) => call("set_notify_level", { level });

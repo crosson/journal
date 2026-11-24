@@ -45,6 +45,8 @@ pub struct PostOut {
     pub open: Option<bool>,
     /// You starred it.
     pub starred: bool,
+    /// You watch it for new comments.
+    pub watched: bool,
 }
 
 #[derive(Serialize)]
@@ -149,6 +151,7 @@ pub fn marked(opened: &Opened, local: &Local, list: PostList) -> PostListOut {
                 unread: opened.settings.is_unread(&post.id, post.last_activity),
                 open: opened.settings.drawer(&post.id),
                 starred: stars.next().unwrap_or(false),
+                watched: opened.settings.is_watched(&post.id),
                 post,
             })
             .collect()

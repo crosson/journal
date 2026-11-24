@@ -2,7 +2,7 @@
 // open as drawers inside them. Clicks change the state, then redraw.
 
 import * as api from "./api.js";
-import { postChoices, quotePostChoice, starChoice } from "./actions.js";
+import { postChoices, quotePostChoice, starChoice, watchChoice } from "./actions.js";
 import { button, el } from "./dom.js";
 import * as forms from "./forms.js";
 import { act, hooks } from "./hooks.js";
@@ -132,8 +132,8 @@ function postSection(post) {
   head.append(dot(post.unread), title, postMeta(post));
   head.addEventListener("contextmenu", (event) => {
     if (!canWrite()) return;
-    const quote = quotePostChoice(post);
-    const choices = [starChoice(post), ...(quote ? [quote] : []), ...postChoices(post)];
+    const extra = [quotePostChoice(post), watchChoice(post)].filter(Boolean);
+    const choices = [starChoice(post), ...extra, ...postChoices(post)];
     openMenu(event, post.id, choices);
   });
   article.append(head);

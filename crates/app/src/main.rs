@@ -7,6 +7,7 @@
 
 mod commands;
 mod guard;
+mod notify;
 mod people;
 mod state;
 mod writes;
@@ -58,6 +59,10 @@ fn main() {
             people::person,
             people::posts_by,
             people::profiles,
+            notify::notices,
+            notify::mark_notices_seen,
+            notify::set_watch,
+            notify::set_notify_level,
         ])
         .setup(|app| {
             open_window(app)?;

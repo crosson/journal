@@ -9,11 +9,16 @@ import { CHOICES, toChoice, toSort } from "./sort.js";
 import { loadAll, loadList, state } from "./state.js";
 import { drawAll, setUp } from "./view.js";
 import * as people from "./personpage.js";
+import * as bells from "./noticepage.js";
+import { makeBell, setCount } from "./bell.js";
+import { button } from "./dom.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
 const sort = document.getElementById("sort");
 const problem = document.getElementById("problem");
+const away = document.getElementById("away");
+const bell = makeBell();
 
 // Wait this long after a change, so a burst of sync is one redraw.
 const SETTLE_MS = 300;
@@ -35,9 +40,13 @@ async function start() {
   hooks.report = report;
   hooks.refresh = redraw;
   hooks.openPerson = (id) => openPerson(id).catch(report);
-  hooks.closePerson = closePerson;
+  hooks.closePerson = closePage;
+  hooks.openNotices = () => openNotices().catch(report);
+  hooks.closeNotices = closePage;
   setUp(page);
   people.setUp(page);
+  bells.setUp(page);
+  document.getElementById("bar-right").prepend(bell);
   const all = await api.journals();
   if (all.length === 0) {
     page.append(el("p", "quiet", "No journals yet. Make one with the CLI."));
@@ -48,6 +57,7 @@ async function start() {
   await setUpSort();
   await loadAll();
   drawAll();
+  await showAway();
   await api.onJournalChanged(redrawSoon);
   stopLinks();
 }
@@ -86,29 +96,67 @@ function redrawSoon() {
 // Where you were in the topics, to come back to.
 let topicsScroll = 0;
 
+function onTopics() {
+  return state.personId === null && !state.noticesOpen;
+}
+
 async function openPerson(id) {
-  if (state.personId === null) topicsScroll = window.scrollY;
+  if (onTopics()) topicsScroll = window.scrollY;
+  state.noticesOpen = false;
   state.personId = id;
   await people.loadPerson(id);
   people.drawPerson();
   window.scrollTo(0, 0);
 }
 
-function closePerson() {
-  if (state.personId === null) return;
+// Show your notices. Looking at them marks them seen; the new ones keep
+// their dot until you leave.
+async function openNotices() {
+  if (onTopics()) topicsScroll = window.scrollY;
   state.personId = null;
+  state.noticesOpen = true;
+  away.hidden = true;
+  await bells.loadNotices();
+  bells.drawNotices();
+  window.scrollTo(0, 0);
+  await api.markNoticesSeen();
+  setCount(bell, 0);
+}
+
+// Back to the topics from a person's page or your notices.
+function closePage() {
+  if (onTopics()) return;
+  state.personId = null;
+  state.noticesOpen = false;
   drawAll();
   window.scrollTo(0, topicsScroll);
 }
 
-// Draw whichever page is showing.
+// Draw whichever page is showing, and the number on the bell.
 async function drawCurrent() {
-  if (state.personId === null) {
+  const found = await api.notices();
+  setCount(bell, state.noticesOpen ? 0 : found.unseen);
+  if (state.noticesOpen) {
+    await bells.loadNotices();
+    bells.drawNotices();
+    await api.markNoticesSeen();
+  } else if (state.personId !== null) {
+    await people.loadPerson(state.personId);
+    people.drawPerson();
+  } else {
     drawAll();
-    return;
   }
-  await people.loadPerson(state.personId);
-  people.drawPerson();
+}
+
+// On opening the app: what came while you were away (SPEC §12.1).
+async function showAway() {
+  const found = await api.notices();
+  setCount(bell, found.unseen);
+  const summary = bells.awaySummary(found.notices);
+  if (!summary) return;
+  away.replaceChildren(`While you were away: ${summary}. `);
+  away.append(button("link", "See them", () => hooks.openNotices()));
+  away.hidden = false;
 }
 
 // One redraw at a time; a change during one brings another after it.

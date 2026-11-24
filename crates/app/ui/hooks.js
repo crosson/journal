@@ -16,6 +16,9 @@ export const hooks = {
   closePerson: () => {},
   // Go to a post in its topic, open.
   showPost: async () => {},
+  // Show your notifications, and go back to the topics.
+  openNotices: () => {},
+  closeNotices: () => {},
 };
 
 // Run a click's work; show what went wrong, if anything.
