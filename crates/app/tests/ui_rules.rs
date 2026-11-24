@@ -143,7 +143,8 @@ fn every_command_is_listed_allowed_and_handled() {
             || main.contains(&format!("create::{command},"))
             || main.contains(&format!("join::{command},"))
             || main.contains(&format!("forking::{command},"))
-            || main.contains(&format!("status::{command},"));
+            || main.contains(&format!("status::{command},"))
+            || main.contains(&format!("approvals::{command},"));
         assert!(handled, "{command} is not handled");
     }
     // Nothing else: only our commands and the two event calls.

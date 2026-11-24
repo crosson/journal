@@ -105,6 +105,13 @@ pub async fn star(state: State<'_, AppState>, post: String, on: bool) -> Reply<S
     write(&state, |writer| content::star(writer, &post, on))
 }
 
+/// Let a held post or comment show, or let a member off probation.
+#[tauri::command]
+pub async fn approve(state: State<'_, AppState>, target: String) -> Reply<String> {
+    let target = parse_id(&target)?;
+    write(&state, |writer| moderate::approve(writer, &target))
+}
+
 #[tauri::command]
 pub async fn hide(state: State<'_, AppState>, target: String, reason: String) -> Reply<String> {
     let target = parse_id(&target)?;

@@ -7,6 +7,8 @@
     "core:event:allow-unlisten",
     "allow-journals",
     "allow-sync-state",
+    "allow-approve",
+    "allow-waiting",
     "allow-open-journal",
     "allow-topics",
     "allow-posts",

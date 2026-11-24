@@ -101,3 +101,8 @@ export const createJournal = (plan, passphrase) =>
 // What sync is doing with the open journal, for the status bar.
 // Resolves to { state, ... }; see crates/daemon/src/sync_status.rs.
 export const syncState = () => call("sync_state");
+
+// Mods: let a held post or comment show, or a member off probation.
+export const approve = (target) => call("approve", { target });
+// What waits for a mod. Resolves to { items, more, probation }.
+export const waiting = () => call("waiting");

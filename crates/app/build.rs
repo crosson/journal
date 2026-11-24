@@ -48,6 +48,8 @@ const COMMANDS: &[&str] = &[
     "set_my_name",
     "search",
     "sync_state",
+    "approve",
+    "waiting",
 ];
 
 fn main() {

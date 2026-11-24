@@ -5,6 +5,7 @@
 //! The desktop app: one window showing the page in `ui/`. The daemon runs
 //! inside it; the page reaches it only through `commands`.
 
+mod approvals;
 mod commands;
 mod create;
 mod forking;
@@ -57,6 +58,7 @@ fn main() {
             writes::edit,
             writes::delete,
             writes::star,
+            writes::approve,
             writes::hide,
             writes::unhide,
             writes::pin,
@@ -83,6 +85,7 @@ fn main() {
             forking::members,
             forking::fork_journal,
             status::sync_state,
+            approvals::waiting,
         ])
         .setup(|app| {
             open_window(app)?;
