@@ -15,7 +15,7 @@ use crate::journal_file::JournalFile;
 /// A folder with one log file per identity.
 #[derive(Debug)]
 pub struct IdentityStore {
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
 }
 
 impl IdentityStore {
@@ -100,7 +100,7 @@ impl IdentityStore {
         Ok(states)
     }
 
-    fn path_for(&self, identity: &Id) -> PathBuf {
+    pub(crate) fn path_for(&self, identity: &Id) -> PathBuf {
         self.dir.join(format!("{}.jrnl", id_to_hex(identity)))
     }
 }

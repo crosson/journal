@@ -3,6 +3,7 @@
 pub mod body_store;
 pub mod error;
 mod hex;
+pub mod identity_profiles;
 pub mod identity_store;
 pub mod index;
 pub mod journal_file;
@@ -11,6 +12,7 @@ pub mod verdict;
 
 pub use body_store::BodyStore;
 pub use error::StoreError;
+pub use identity_profiles::ProfileTaken;
 pub use identity_store::IdentityStore;
 pub use index::{CommentRow, Index, Page, PostOrder, PostRow, TopicRow};
 pub use journal_file::{JournalFile, Opened};

@@ -126,6 +126,41 @@ impl Person {
         log
     }
 
+    /// Their usual log, then one `id.profile` per name, newest last.
+    /// Returns the log and each profile's body.
+    pub fn log_with_profiles(&self, names: &[&str]) -> (Vec<SignedEnvelope>, Vec<Vec<u8>>) {
+        let mut log = self.log();
+        let mut bodies = Vec::new();
+        for (n, name) in names.iter().enumerate() {
+            let body = Body {
+                nonce: [u8::try_from(n).unwrap(); 16],
+                content: Value::Map(vec![(Value::Uint(0), Value::Text(name.to_string()))]),
+            }
+            .encode()
+            .unwrap();
+            let head = log.last().unwrap();
+            let envelope = Envelope {
+                version: ENVELOPE_V1,
+                log: Some(self.id()),
+                entry_type: IdentityFacts::Profile.entry_type().to_string(),
+                type_version: 1,
+                author: Some(self.id()),
+                signer: self.root().public_key(),
+                alg: SIG_ED25519,
+                seq: head.envelope.seq + 1,
+                prev: Some(head.id),
+                parents: vec![head.id],
+                ts: TS,
+                facts: IdentityFacts::Profile.to_value(),
+                body_hash: Some(Id::hash_of(&body)),
+                body_len: u32::try_from(body.len()).unwrap(),
+            };
+            log.push(sign_envelope(envelope, &self.root()).unwrap());
+            bodies.push(body);
+        }
+        (log, bodies)
+    }
+
     /// The ID of the cert for device `n` in their usual log.
     pub fn cert_id(&self, n: u8) -> Id {
         self.log()[usize::from(n) + 1].id
