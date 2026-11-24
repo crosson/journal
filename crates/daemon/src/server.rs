@@ -1,0 +1,118 @@
+//! Serving every journal in a home, live (SPEC §14): what `journal serve`
+//! and the app both do. Each journal is shared with sync, so the app's
+//! own writes and incoming entries go through one lock.
+
+use journal_core::Id;
+use journal_sync::live::LiveConfig;
+use journal_sync::net::Shared;
+
+use crate::error::DaemonError;
+use crate::hex::digest_hex;
+use crate::home::Home;
+use crate::journals;
+use crate::known_peers;
+use crate::node::{Network, Node, PeerAddr};
+use crate::node_key::node_key;
+
+/// One journal being served.
+pub struct Served {
+    pub id: Id,
+    pub name: String,
+    pub local: Shared,
+    /// How many peers we knew for it when we started.
+    pub peers: usize,
+}
+
+pub struct Server {
+    node: Node,
+    served: Vec<Served>,
+    /// Journals that would not open, as "name: why". The rest still run.
+    pub problems: Vec<String>,
+}
+
+impl Server {
+    /// Start the node and serve every journal in this home.
+    pub async fn start(home: &Home, network: Network) -> Result<Server, DaemonError> {
+        let node = Node::start(node_key(home)?, network)
+            .await
+            .map_err(|e| DaemonError::Network(e.to_string()))?;
+        let mut server = Server {
+            node,
+            served: Vec::new(),
+            problems: Vec::new(),
+        };
+        for info in journals::list(home)? {
+            if let Err(error) = server.add(home, &info.id, &info.name).await {
+                server.problems.push(format!("{}: {error}", info.name));
+            }
+        }
+        Ok(server)
+    }
+
+    async fn add(&mut self, home: &Home, id: &Id, name: &str) -> Result<(), DaemonError> {
+        let open = journals::open(home, &digest_hex(id))?;
+        let known = known_peers::load(home, id)?;
+        let local = journals::share(home, open, known)?;
+        let peers = known_list(&local);
+        self.node
+            .serve(local.clone(), &peers, LiveConfig::default())
+            .await
+            .map_err(|e| DaemonError::Network(e.to_string()))?;
+        self.served.push(Served {
+            id: *id,
+            name: name.to_string(),
+            local,
+            peers: peers.len(),
+        });
+        Ok(())
+    }
+
+    pub fn served(&self) -> &[Served] {
+        &self.served
+    }
+
+    /// The shared journal with this ID, if we serve it.
+    pub fn journal(&self, id: &Id) -> Option<Shared> {
+        self.served
+            .iter()
+            .find(|s| s.id == *id)
+            .map(|s| s.local.clone())
+    }
+
+    pub fn node(&self) -> &Node {
+        &self.node
+    }
+
+    /// Remember who we met, for next time.
+    pub fn save_peers(&self, home: &Home) -> Result<(), DaemonError> {
+        for served in &self.served {
+            let local = served
+                .local
+                .lock()
+                .map_err(|_| DaemonError::Network("a sync crashed".to_string()))?;
+            known_peers::save(home, &served.id, &local.peers)?;
+        }
+        Ok(())
+    }
+
+    /// Save peers, then close connections politely.
+    pub async fn close(self, home: &Home) -> Result<(), DaemonError> {
+        let saved = self.save_peers(home);
+        self.node.close().await;
+        saved
+    }
+}
+
+/// The peers a journal knows, as the node dials them.
+pub fn known_list(local: &Shared) -> Vec<PeerAddr> {
+    local.lock().map_or(Vec::new(), |l| {
+        l.peers
+            .all()
+            .iter()
+            .map(|p| PeerAddr {
+                id: p.id,
+                addr: p.addr,
+            })
+            .collect()
+    })
+}

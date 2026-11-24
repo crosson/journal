@@ -2,8 +2,8 @@
 
 use std::io::Write;
 
+use journal_daemon::server::{Server, known_list};
 use journal_daemon::{Network, Node, PeerAddr};
-use journal_sync::live::LiveConfig;
 use journal_sync::net::{Ending, Shared};
 
 use crate::args::Command;
@@ -77,20 +77,6 @@ fn shared(home: &Home, open: OpenJournal) -> Result<Shared, CliError> {
     Ok(journals::share(home, open, peers)?)
 }
 
-/// The peers a journal knows, as the node dials them.
-fn known(local: &Shared) -> Vec<PeerAddr> {
-    local.lock().map_or(Vec::new(), |l| {
-        l.peers
-            .all()
-            .iter()
-            .map(|p| PeerAddr {
-                id: p.id,
-                addr: p.addr,
-            })
-            .collect()
-    })
-}
-
 fn save_peers(home: &Home, local: &Shared) -> Result<(), CliError> {
     let local = local
         .lock()
@@ -99,27 +85,25 @@ fn save_peers(home: &Home, local: &Shared) -> Result<(), CliError> {
 }
 
 async fn serve(home: &Home, network: Network, out: &mut impl Write) -> Result<(), CliError> {
-    let mut node = Node::start(node_key(home)?, network).await?;
-    writeln!(out, "node {}", to_hex(&node.id()))?;
-    for addr in node.addresses() {
+    let server = Server::start(home, network).await?;
+    writeln!(out, "node {}", to_hex(&server.node().id()))?;
+    for addr in server.node().addresses() {
         writeln!(out, "address {addr}")?;
     }
-    let mut serving = Vec::new();
-    for info in journals::list(home)? {
-        let local = shared(home, journals::open(home, &digest_hex(&info.id))?)?;
-        let peers = known(&local);
-        node.serve(local.clone(), &peers, LiveConfig::default())
-            .await?;
-        writeln!(out, "serving {} ({} known peers)", info.name, peers.len())?;
-        serving.push(local);
+    for problem in &server.problems {
+        writeln!(out, "not serving {problem}")?;
+    }
+    for served in server.served() {
+        writeln!(
+            out,
+            "serving {} ({} known peers)",
+            served.name, served.peers
+        )?;
     }
     writeln!(out, "press Ctrl-C to stop")?;
     out.flush()?;
     tokio::signal::ctrl_c().await?;
-    node.close().await;
-    for local in &serving {
-        save_peers(home, local)?;
-    }
+    server.close(home).await?;
     Ok(())
 }
 
@@ -132,7 +116,7 @@ async fn sync(
 ) -> Result<(), CliError> {
     let local = shared(home, open)?;
     let peers = if typed.is_empty() {
-        known(&local)
+        known_list(&local)
     } else {
         typed.to_vec()
     };

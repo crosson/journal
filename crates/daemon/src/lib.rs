@@ -19,6 +19,7 @@ pub mod notices;
 pub mod peer;
 pub mod petnames;
 pub mod read;
+pub mod server;
 pub mod settings;
 pub mod sign;
 pub mod write;

@@ -24,6 +24,8 @@ pub enum DaemonError {
     /// A peer typed wrong.
     BadPeer(String),
     BadNodeKeyFile,
+    /// The sync node could not start or serve.
+    Network(String),
     /// This copy of the journal doesn't know which identity is yours.
     NoIdentity,
     /// A display name or bio that breaks the rules.
@@ -58,6 +60,7 @@ impl fmt::Display for DaemonError {
                 "not a peer: {text} (use NODE_ID, NODE_ID@IP:PORT, or IP:PORT with join)"
             ),
             DaemonError::BadNodeKeyFile => f.write_str("the node key file is damaged"),
+            DaemonError::Network(why) => write!(f, "{why}"),
             DaemonError::BadProfile => f.write_str(
                 "a display name needs a few letters, up to 64, on one line; a bio up to 500",
             ),
