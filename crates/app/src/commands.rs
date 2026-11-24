@@ -11,6 +11,7 @@ use journal_daemon::read::{
 use journal_daemon::settings;
 use journal_daemon::sign::now_ms;
 use journal_daemon::{journals, json};
+use journal_sync::net::Shared;
 use journal_sync::peers::KnownPeers;
 use journal_sync::session::Local;
 use serde::Serialize;
@@ -73,11 +74,12 @@ pub async fn journals(state: State<'_, AppState>) -> Reply<Vec<JournalEntry>> {
 #[tauri::command]
 pub async fn open_journal(state: State<'_, AppState>, id: String) -> Reply<JournalEntry> {
     let id = parse_id(&id)?;
+    state.wait_ready().await;
+    let local = shared_journal(&state, &id)?;
     let mut slot = state.slot();
     if let Some(old) = slot.take() {
         state.alerts.stop_watching(&old.id);
     }
-    let open = journals::open(&state.home, &digest_hex(&id)).map_err(text)?;
     let name = journals::list(&state.home)
         .map_err(text)?
         .into_iter()
@@ -86,7 +88,6 @@ pub async fn open_journal(state: State<'_, AppState>, id: String) -> Reply<Journ
         .unwrap_or_default();
     let folder = journals::folder_for(&state.home, &id);
     let settings = settings::load(&folder, now_ms()).map_err(text)?;
-    let local = journals::share(&state.home, open, KnownPeers::new()).map_err(text)?;
     state.alerts.watch(id, local.clone());
     *slot = Some(Opened {
         id,
@@ -99,6 +100,20 @@ pub async fn open_journal(state: State<'_, AppState>, id: String) -> Reply<Journ
         sigil: sigil(&id),
         name,
     })
+}
+
+/// The node opened every journal when the app started; use its copy, so
+/// what sync brings and what you write go through one lock. If the node
+/// could not start, open the journal here instead: you can still read and
+/// write, just not sync.
+fn shared_journal(state: &AppState, id: &Id) -> Reply<Shared> {
+    if let Some(server) = state.server().as_ref() {
+        return server.journal(id).ok_or_else(|| {
+            "that journal could not be opened; is another program using it?".to_string()
+        });
+    }
+    let open = journals::open(&state.home, &digest_hex(id)).map_err(text)?;
+    journals::share(&state.home, open, KnownPeers::new()).map_err(text)
 }
 
 #[tauri::command]

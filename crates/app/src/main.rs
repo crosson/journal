@@ -14,8 +14,10 @@ mod writes;
 
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use journal_daemon::Network;
 use journal_daemon::alerts::LOOK_EVERY;
-use journal_daemon::hex::id_to_hex;
+use journal_daemon::hex::{id_to_hex, to_hex};
+use journal_daemon::server::Server;
 
 use crate::state::{AppState, find_home};
 
@@ -27,7 +29,7 @@ fn main() {
         eprintln!("could not find your home folder; set JOURNAL_HOME");
         std::process::exit(1);
     };
-    let result = tauri::Builder::default()
+    let built = tauri::Builder::default()
         .manage(AppState::new(home))
         .invoke_handler(tauri::generate_handler![
             commands::journals,
@@ -67,12 +69,20 @@ fn main() {
         .setup(|app| {
             open_window(app)?;
             send_alerts(app.handle().clone());
+            start_sync(app.handle().clone());
             Ok(())
         })
-        .run(tauri::generate_context!());
-    if let Err(error) = result {
-        eprintln!("the app stopped: {error}");
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match built {
+        Ok(app) => app.run(|handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                stop_sync(handle);
+            }
+        }),
+        Err(error) => {
+            eprintln!("the app stopped: {error}");
+            std::process::exit(1);
+        }
     }
 }
 
@@ -86,6 +96,53 @@ fn open_window(app: &mut tauri::App) -> tauri::Result<()> {
         .disable_drag_drop_handler()
         .build()?;
     Ok(())
+}
+
+/// Start the sync node and serve every journal, without holding up the
+/// window. `JOURNAL_LAN=1` keeps it to this network, for testing, on
+/// `JOURNAL_PORT` if set.
+fn start_sync(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        match Server::start(&state.home, network()).await {
+            Ok(server) => {
+                eprintln!("node {}", to_hex(&server.node().id()));
+                for addr in server.node().addresses() {
+                    eprintln!("address {addr}");
+                }
+                for problem in &server.problems {
+                    eprintln!("not serving {problem}");
+                }
+                state.set_server(Some(server));
+            }
+            Err(error) => {
+                eprintln!("sync could not start: {error}");
+                state.set_server(None);
+            }
+        }
+    });
+}
+
+fn network() -> Network {
+    if std::env::var_os("JOURNAL_LAN").is_none() {
+        return Network::Internet;
+    }
+    let port = std::env::var("JOURNAL_PORT")
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(0);
+    Network::Lan { port }
+}
+
+/// Save who we met and close connections politely.
+fn stop_sync(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    if let Some(server) = state.take_server() {
+        let home = state.home.clone();
+        if let Err(error) = tauri::async_runtime::block_on(server.close(&home)) {
+            eprintln!("could not save peers: {error}");
+        }
+    }
 }
 
 /// Pass each "journal changed" alert on to the page.
