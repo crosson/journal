@@ -11,6 +11,7 @@
   --open-line: #323a45;
   --accent: #7aa2c8;
   --bar-h: 3rem;
+  --status-h: 1.75rem;
   --topic-h: 2.75rem;
 }
 
@@ -21,9 +22,47 @@
 
 body {
   margin: 0;
+  /* Room for the status line, so it never covers the last post. */
+  padding-bottom: var(--status-h);
   background: var(--ground);
   color: var(--text);
   font: 15px/1.5 system-ui, sans-serif;
+}
+
+#status {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: var(--status-h);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 1.25rem;
+  border-top: 1px solid var(--line);
+  background: var(--ground);
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+/* A small dot: green when in touch, amber when not, grey otherwise. */
+#status::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--quiet);
+}
+#status[data-state="syncing"]::before,
+#status[data-state="up_to_date"]::before { background: #7cbf8a; }
+#status[data-state="offline"]::before { background: #d6a35c; }
+
+/* While the first journal loads, the empty page says so. */
+.opening {
+  margin: 30vh 0 0;
+  text-align: center;
+  color: var(--quiet);
 }
 
 #bar {

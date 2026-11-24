@@ -18,6 +18,7 @@ import * as joining from "./joinpage.js";
 import * as forking from "./forkpage.js";
 import * as finder from "./searchpage.js";
 import { searchButton } from "./bell.js";
+import { setOpening, startStatus } from "./statusbar.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
@@ -46,6 +47,7 @@ function report(error) {
 
 // Once, at start: connect the pages, then open.
 async function start() {
+  startStatus();
   hooks.report = report;
   hooks.refresh = redraw;
   hooks.openPerson = (id) => openPerson(id).catch(report);
@@ -73,12 +75,14 @@ async function start() {
 async function begin() {
   const seed = await api.seedState();
   if (seed === "none") {
+    setOpening(false);
     setup.startSetup(() => begin().catch(report));
     return;
   }
   if (seed === "plain") offerProtect();
   const all = await api.journals();
   if (all.length === 0) {
+    setOpening(false);
     drawEmpty(seed);
     return;
   }
@@ -130,17 +134,22 @@ async function forkJournal(parent) {
 
 // Open a journal: forget the one before, then load and draw this one.
 async function openJournal(id) {
-  await wireUp();
-  const open = await api.openJournal(id);
-  resetJournal();
-  finder.clearSearch();
-  away.hidden = true;
-  showCurrent(picker, open);
-  document.getElementById("bar-right").hidden = false;
-  sort.value = toChoice(await api.sort());
-  await loadAll();
-  drawAll();
-  window.scrollTo(0, 0);
+  setOpening(true);
+  try {
+    await wireUp();
+    const open = await api.openJournal(id);
+    resetJournal();
+    finder.clearSearch();
+    away.hidden = true;
+    showCurrent(picker, open);
+    document.getElementById("bar-right").hidden = false;
+    sort.value = toChoice(await api.sort());
+    await loadAll();
+    drawAll();
+    window.scrollTo(0, 0);
+  } finally {
+    setOpening(false);
+  }
   await showAway();
 }
 
@@ -330,4 +339,7 @@ function stopLinks() {
   });
 }
 
-start().catch(report);
+start().catch((error) => {
+  setOpening(false);
+  report(error);
+});

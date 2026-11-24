@@ -97,3 +97,7 @@ export const forkJournal = (parent, name, isPrivate, coAdmins, keepMods) =>
 // Start a journal (SPEC §6.8). Resolves to { journal, invite }.
 export const createJournal = (plan, passphrase) =>
   call("create_journal", { plan, passphrase });
+
+// What sync is doing with the open journal, for the status bar.
+// Resolves to { state, ... }; see crates/daemon/src/sync_status.rs.
+export const syncState = () => call("sync_state");
