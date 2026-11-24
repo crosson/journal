@@ -1,26 +1,22 @@
 //! The CLI's home and its seed file. The CLI keeps the seed unencrypted
 //! in `<home>/seed` (SPEC §3): for testing only.
 
-use std::env;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use journal_core::Seed;
 use journal_daemon::Home;
-use journal_daemon::home::create_private_file;
+use journal_daemon::home::{create_private_file, default_home};
 use journal_daemon::seed_store::{SeedState, seed_state};
 
 use crate::error::CliError;
 
 /// `--home DIR` if given, else `~/.journal`.
 pub fn find_home(given: Option<PathBuf>) -> Result<Home, CliError> {
-    let dir = match given {
-        Some(dir) => dir,
-        None => env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join(".journal"))
-            .ok_or(CliError::NoHome)?,
-    };
-    Ok(Home::at(dir))
+    match given {
+        Some(dir) => Ok(Home::at(dir)),
+        None => default_home().ok_or(CliError::NoHome),
+    }
 }
 
 pub fn seed_file(home: &Home) -> PathBuf {

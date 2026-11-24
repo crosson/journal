@@ -9,6 +9,7 @@ use tokio::sync::watch;
 use journal_core::Id;
 use journal_daemon::Home;
 use journal_daemon::alerts::Alerts;
+use journal_daemon::home::default_home;
 use journal_daemon::petnames::{self, Petnames};
 use journal_daemon::server::Server;
 use journal_daemon::settings::{self, Settings};
@@ -118,6 +119,5 @@ pub fn find_home() -> Option<Home> {
     if let Some(dir) = std::env::var_os("JOURNAL_HOME") {
         return Some(Home::at(PathBuf::from(dir)));
     }
-    let home = std::env::var_os("HOME")?;
-    Some(Home::at(PathBuf::from(home).join(".journal")))
+    default_home()
 }
