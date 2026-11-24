@@ -1,0 +1,28 @@
+name: Windows
+
+# Slow, so not on every push: on main, or by hand from the Actions tab.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      # Keep test files byte for byte as they are in the repo.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show
+      - run: cargo test --all
+      - name: Build the app
+        run: cargo build --release -p journal-app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: journal-app-windows
+          path: target/release/journal-app.exe
+          if-no-files-found: error
