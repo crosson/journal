@@ -93,7 +93,19 @@ fn write_whole_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     file.sync_all()?;
     drop(file);
     fs::rename(&temp, path)?;
+    sync_folder(folder)
+}
+
+/// Make the rename last through a power cut.
+#[cfg(unix)]
+fn sync_folder(folder: &Path) -> Result<(), StoreError> {
     File::open(folder)?.sync_all()?;
+    Ok(())
+}
+
+/// Windows can't flush a folder, and NTFS keeps renames safe on its own.
+#[cfg(not(unix))]
+fn sync_folder(_folder: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 
