@@ -479,3 +479,4 @@ button:focus-visible, select:focus-visible {
 
 input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .setup-page h2 { font-size: 1rem; margin: 0.6rem 0 0; }
+.petname-form h2 { font-size: 1rem; margin: 0; }

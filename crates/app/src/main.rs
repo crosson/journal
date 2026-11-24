@@ -75,6 +75,7 @@ fn main() {
             seed::protect_seed,
             seed::seed_words,
             seed::reset_passphrase,
+            seed::set_my_name,
             create::create_journal,
             join::join_journal,
             forking::members,

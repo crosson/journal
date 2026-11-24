@@ -47,6 +47,7 @@
     "allow-reset-passphrase",
     "allow-join-journal",
     "allow-members",
-    "allow-fork-journal"
+    "allow-fork-journal",
+    "allow-set-my-name"
   ]
 }

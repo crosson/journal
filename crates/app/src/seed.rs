@@ -4,6 +4,7 @@
 
 use journal_core::Seed;
 use journal_daemon::seed_store::{self, SeedState};
+use journal_daemon::{journals, me};
 use tauri::State;
 
 use crate::state::AppState;
@@ -69,6 +70,34 @@ pub async fn reset_passphrase(
     }
     seed_store::reset_passphrase(&state.home, &tidy_words(&words), &passphrase)
         .map_err(|e| e.to_string())
+}
+
+/// Set the name others see next to your sigil in the open journal, and a
+/// short bio (SPEC §4.7). Signed with your root key, so it needs your
+/// passphrase.
+#[tauri::command]
+pub async fn set_my_name(
+    state: State<'_, AppState>,
+    name: String,
+    bio: String,
+    passphrase: String,
+) -> Reply<()> {
+    if seed_store::seed_state(&state.home) != SeedState::Sealed {
+        return Err("lock your seed with a passphrase first".to_string());
+    }
+    let slot = state.slot();
+    let opened = slot.as_ref().ok_or("no journal is open")?;
+    let mine = journals::me_in(&state.home, &opened.id).map_err(|e| e.to_string())?;
+    {
+        let seed = seed_store::unseal(&state.home, &passphrase).map_err(|e| e.to_string())?;
+        let bio = Some(bio.trim()).filter(|b| !b.is_empty());
+        me::set_profile(&state.home, &seed, &mine, Some(&name), bio).map_err(|e| e.to_string())?;
+    }
+    // Sync tells peers each log's newest entry; it must see the new one.
+    let mut local = opened.local()?;
+    local.identities = local.identity_store.load_all().map_err(|e| e.to_string())?;
+    local.store.profile_changed();
+    Ok(())
 }
 
 /// Words as people type or paste them: any spacing, any case.

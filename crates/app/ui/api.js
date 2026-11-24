@@ -72,6 +72,10 @@ export const protectSeed = (passphrase) => call("protect_seed", { passphrase });
 // Your 24 words again, to back them up. Needs your passphrase.
 export const seedWords = (passphrase) => call("seed_words", { passphrase });
 
+// The name others see next to your sigil in the open journal, and a bio.
+export const setMyName = (name, bio, passphrase) =>
+  call("set_my_name", { name, bio, passphrase });
+
 // Forgot your passphrase: your 24 words and a new passphrase.
 export const resetPassphrase = (words, passphrase) =>
   call("reset_passphrase", { words, passphrase });
