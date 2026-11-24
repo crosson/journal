@@ -22,12 +22,15 @@ use std::path::PathBuf;
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-use journal_core::Seed;
+use journal_core::identity::{IdentityFacts, read_identity_facts};
 use journal_core::seed::SEED_LEN;
+use journal_core::{Seed, root_key};
+use journal_store::IdentityStore;
 
 use crate::error::DaemonError;
 use crate::hex::{from_hex, to_hex};
 use crate::home::{Home, create_private_file};
+use crate::me;
 use crate::sign::random_32;
 
 const FILE: &str = "seed.sealed";
@@ -162,6 +165,47 @@ pub fn unseal(home: &Home, passphrase: &str) -> Result<Seed, DaemonError> {
         .map_err(|_| DaemonError::WrongPassphrase)?;
     let words = String::from_utf8(opened).map_err(|_| DaemonError::BadSeedFile)?;
     Seed::from_words(&words).map_err(|_| DaemonError::BadSeedFile)
+}
+
+/// Forgot your passphrase: seal your seed again from your 24 words, with a
+/// new passphrase. The words must be the seed your identities came from.
+pub fn reset_passphrase(home: &Home, words: &str, passphrase: &str) -> Result<(), DaemonError> {
+    reset_passphrase_with(home, words, passphrase, Cost::NORMAL)
+}
+
+pub fn reset_passphrase_with(
+    home: &Home,
+    words: &str,
+    passphrase: &str,
+    cost: Cost,
+) -> Result<(), DaemonError> {
+    let seed = Seed::from_words(words).map_err(|_| DaemonError::WrongWords)?;
+    if !made_my_identities(home, &seed)? {
+        return Err(DaemonError::WrongWords);
+    }
+    seal_with(home, &seed, passphrase, cost)
+}
+
+/// Did this seed make every identity of yours? Each identity's first entry
+/// names its first root key, which the seed must make (SPEC §4.1). With
+/// no identities yet, any seed will do: there is nothing to protect.
+fn made_my_identities(home: &Home, seed: &Seed) -> Result<bool, DaemonError> {
+    let store = IdentityStore::open(&home.identities_dir())?;
+    for mine in me::list(home)? {
+        let first = store
+            .entries(&mine.id)?
+            .into_iter()
+            .find(|e| e.id == mine.id);
+        let Some(first) = first else {
+            return Ok(false);
+        };
+        let made = root_key(seed, mine.branch, 0).public_key();
+        match read_identity_facts(&first.envelope) {
+            Ok(IdentityFacts::Inception { root_pub, .. }) if root_pub == made => {}
+            _ => return Ok(false),
+        }
+    }
+    Ok(true)
 }
 
 /// Seal the CLI's plain seed, check it opens, then remove the plain file.

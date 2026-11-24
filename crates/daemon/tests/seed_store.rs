@@ -160,3 +160,45 @@ fn time_a_real_seal() {
     seed_store::unseal(&home, PASS).unwrap();
     eprintln!("seal {sealed:?}, unseal {:?}", start.elapsed() - sealed);
 }
+
+#[test]
+fn your_words_reset_a_forgotten_passphrase() {
+    let (_dir, home) = home();
+    seed_store::seal_with(&home, &seed(), PASS, QUICK).unwrap();
+    journal_daemon::me::new_identity(&home, &seed()).unwrap();
+    let words = seed().to_words();
+    seed_store::reset_passphrase_with(&home, &words, "a brand new passphrase", QUICK).unwrap();
+    let back = seed_store::unseal(&home, "a brand new passphrase").unwrap();
+    assert_eq!(back.to_words(), words);
+    assert!(matches!(
+        seed_store::unseal(&home, PASS),
+        Err(DaemonError::WrongPassphrase)
+    ));
+}
+
+#[test]
+fn someone_elses_words_cannot_reset_it() {
+    let (_dir, home) = home();
+    seed_store::seal_with(&home, &seed(), PASS, QUICK).unwrap();
+    journal_daemon::me::new_identity(&home, &seed()).unwrap();
+    let other = Seed::from_bytes([4; 32]).to_words();
+    let reset = seed_store::reset_passphrase_with(&home, &other, "a brand new passphrase", QUICK);
+    assert!(matches!(reset, Err(DaemonError::WrongWords)));
+    assert!(
+        seed_store::unseal(&home, PASS).is_ok(),
+        "the old one still works"
+    );
+    let typo =
+        seed_store::reset_passphrase_with(&home, "not words", "a brand new passphrase", QUICK);
+    assert!(matches!(typo, Err(DaemonError::WrongWords)));
+}
+
+#[test]
+fn with_no_identities_yet_any_seed_will_do() {
+    let (_dir, home) = home();
+    seed_store::seal_with(&home, &seed(), PASS, QUICK).unwrap();
+    let other = Seed::from_bytes([4; 32]).to_words();
+    seed_store::reset_passphrase_with(&home, &other, "a brand new passphrase", QUICK).unwrap();
+    let back = seed_store::unseal(&home, "a brand new passphrase").unwrap();
+    assert_eq!(back.to_words(), other);
+}

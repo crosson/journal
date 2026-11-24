@@ -15,6 +15,8 @@ pub enum DaemonError {
     /// The seal wouldn't open: a wrong passphrase, or a changed file.
     WrongPassphrase,
     ShortPassphrase,
+    /// Those 24 words aren't the seed your identities came from.
+    WrongWords,
     /// A file under `me/<branch>/` is damaged.
     BadMeFile(u32),
     Entry(EntryError),
@@ -56,6 +58,9 @@ impl fmt::Display for DaemonError {
             DaemonError::NoSeed => f.write_str("there is no seed here yet"),
             DaemonError::BadSeedFile => f.write_str("the seed file is damaged"),
             DaemonError::WrongPassphrase => f.write_str("that passphrase doesn't open your seed"),
+            DaemonError::WrongWords => {
+                f.write_str("those aren't your 24 words; check each one, in order")
+            }
             DaemonError::ShortPassphrase => f.write_str("a passphrase needs at least 8 characters"),
             DaemonError::BadMeFile(branch) => {
                 write!(f, "the files for identity {branch} are damaged")
