@@ -132,8 +132,11 @@ Done when:
   backup words, passphrase, and your devices, with "I lost this device"
   (SPEC §4.5).
 - Anyone can open a journal's info page: admins and mods, members, your
-  role, sync status, where it was forked from or continues in, and an
-  invite if you may make one.
+  role, sync status and known peers, where it was forked from or
+  continues in, and an invite if you may make one. It also shows when the
+  journal started and who founded it, its settings, counts of posts,
+  comments, and members, recent activity, and its size next to the
+  archive warning size.
 - Admins manage the journal in the app: topics, roles (mods, admins with
   approvals, stepping down), removing members, knobs, archive and
   successor, and the missing-admin warnings (SPEC §7.4).
