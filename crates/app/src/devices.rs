@@ -1,0 +1,93 @@
+//! Your devices in the open journal, renewing their certs, and changing
+//! your passphrase.
+
+use journal_core::Seed;
+use journal_daemon::devices::{self, DeviceItem};
+use journal_daemon::journals;
+use journal_daemon::seed_store::{self, SeedState};
+use journal_daemon::sign::now_ms;
+use journal_sync::net::Shared;
+use tauri::State;
+
+use crate::state::AppState;
+
+type Reply<T> = Result<T, String>;
+
+/// Your devices in the open journal, this one first.
+#[tauri::command]
+pub async fn devices(state: State<'_, AppState>) -> Reply<Vec<DeviceItem>> {
+    let id = open_id(&state)?;
+    let mine = journals::me_in(&state.home, &id).map_err(|e| e.to_string())?;
+    devices::devices(&state.home, &mine).map_err(|e| e.to_string())
+}
+
+/// Give this device a fresh year in the open journal, and renew any
+/// other cert of yours that expires soon.
+#[tauri::command]
+pub async fn renew_device(state: State<'_, AppState>, passphrase: String) -> Reply<()> {
+    let id = open_id(&state)?;
+    let mine = journals::me_in(&state.home, &id).map_err(|e| e.to_string())?;
+    let seed = open_seed(&state, &passphrase)?;
+    devices::renew(&state.home, &seed, &mine, now_ms()).map_err(|e| e.to_string())?;
+    renew_soon(&state, &seed);
+    reload_identities(&state);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn change_passphrase(state: State<'_, AppState>, old: String, new: String) -> Reply<()> {
+    if seed_store::seed_state(&state.home) != SeedState::Sealed {
+        return Err("lock your seed with a passphrase first".to_string());
+    }
+    let seed = seed_store::change_passphrase(&state.home, &old, &new).map_err(|e| e.to_string())?;
+    renew_soon(&state, &seed);
+    Ok(())
+}
+
+/// While the seed is open anyway, renew your certs that expire soon, so
+/// a device never stops working (SPEC §4.4). Never fails what you asked
+/// for: a problem here is only logged.
+pub fn renew_soon(state: &AppState, seed: &Seed) {
+    match devices::renew_due(&state.home, seed, now_ms()) {
+        Ok(renewed) if !renewed.is_empty() => reload_identities(state),
+        Ok(_) => {}
+        Err(error) => eprintln!("could not renew device certs: {error}"),
+    }
+}
+
+/// Identity logs changed here: every journal must see the new entries, and
+/// sync must offer them to peers.
+pub fn reload_identities(state: &AppState) {
+    let served: Vec<Shared> = state
+        .server()
+        .as_ref()
+        .map(|server| server.served().iter().map(|s| s.local.clone()).collect())
+        .unwrap_or_default();
+    for shared in served {
+        let Ok(mut local) = shared.lock() else {
+            continue;
+        };
+        match local.identity_store.load_all() {
+            Ok(identities) => {
+                local.identities = identities;
+                local.store.profile_changed();
+            }
+            Err(error) => eprintln!("could not reload identities: {error}"),
+        }
+    }
+}
+
+fn open_seed(state: &AppState, passphrase: &str) -> Reply<Seed> {
+    if seed_store::seed_state(&state.home) != SeedState::Sealed {
+        return Err("lock your seed with a passphrase first".to_string());
+    }
+    seed_store::unseal(&state.home, passphrase).map_err(|e| e.to_string())
+}
+
+fn open_id(state: &AppState) -> Reply<journal_core::Id> {
+    state
+        .slot()
+        .as_ref()
+        .map(|opened| opened.id)
+        .ok_or_else(|| "no journal is open".to_string())
+}

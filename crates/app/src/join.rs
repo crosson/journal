@@ -16,6 +16,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::commands::JournalEntry;
+use crate::devices::renew_soon;
 use crate::state::AppState;
 
 type Reply<T> = Result<T, String>;
@@ -66,6 +67,7 @@ pub async fn join_journal(
         }
     };
     serve(&state, &id).await?;
+    renew_soon(&state, &seed);
     Ok(JoinedOut {
         journal: JournalEntry {
             id: id_to_hex(&id),

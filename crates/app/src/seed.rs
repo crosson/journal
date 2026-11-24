@@ -7,6 +7,7 @@ use journal_daemon::seed_store::{self, SeedState};
 use journal_daemon::{journals, me};
 use tauri::State;
 
+use crate::devices::renew_soon;
 use crate::state::AppState;
 
 type Reply<T> = Result<T, String>;
@@ -54,6 +55,7 @@ pub async fn seed_words(state: State<'_, AppState>, passphrase: String) -> Reply
         return Err("lock your seed with a passphrase first".to_string());
     }
     let seed = seed_store::unseal(&state.home, &passphrase).map_err(|e| e.to_string())?;
+    renew_soon(&state, &seed);
     Ok(seed.to_words())
 }
 
@@ -92,6 +94,7 @@ pub async fn set_my_name(
         let seed = seed_store::unseal(&state.home, &passphrase).map_err(|e| e.to_string())?;
         let bio = Some(bio.trim()).filter(|b| !b.is_empty());
         me::set_profile(&state.home, &seed, &mine, Some(&name), bio).map_err(|e| e.to_string())?;
+        renew_soon(&state, &seed);
     }
     // Sync tells peers each log's newest entry; it must see the new one.
     let mut local = opened.local()?;

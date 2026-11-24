@@ -8,6 +8,7 @@
 mod approvals;
 mod commands;
 mod create;
+mod devices;
 mod forking;
 mod guard;
 mod join;
@@ -86,6 +87,9 @@ fn main() {
             forking::fork_journal,
             status::sync_state,
             approvals::waiting,
+            devices::devices,
+            devices::renew_device,
+            devices::change_passphrase,
         ])
         .setup(|app| {
             open_window(app)?;

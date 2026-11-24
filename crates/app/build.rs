@@ -50,6 +50,9 @@ const COMMANDS: &[&str] = &[
     "sync_state",
     "approve",
     "waiting",
+    "devices",
+    "renew_device",
+    "change_passphrase",
 ];
 
 fn main() {

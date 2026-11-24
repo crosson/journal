@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::{JournalEntry, shared_journal};
+use crate::devices::renew_soon;
 use crate::state::AppState;
 
 type Reply<T> = Result<T, String>;
@@ -56,7 +57,9 @@ pub async fn create_journal(
     // The seed is needed only for this, so keep it in this block alone.
     let open = {
         let seed = seed_store::unseal(&state.home, &passphrase).map_err(|e| e.to_string())?;
-        found(&state.home, &seed, &plan).map_err(|e| e.to_string())?
+        let open = found(&state.home, &seed, &plan).map_err(|e| e.to_string())?;
+        renew_soon(&state, &seed);
+        open
     };
     let id = open.store.id();
     // Close our copy, so the node can open and serve it.

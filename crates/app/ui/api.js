@@ -106,3 +106,9 @@ export const syncState = () => call("sync_state");
 export const approve = (target) => call("approve", { target });
 // What waits for a mod. Resolves to { items, more, probation }.
 export const waiting = () => call("waiting");
+
+// Your devices in the open journal, this one first.
+export const devices = () => call("devices");
+// A fresh year for this device's cert. Needs your passphrase.
+export const renewDevice = (passphrase) => call("renew_device", { passphrase });
+export const changePassphrase = (old, next) => call("change_passphrase", { old, new: next });
