@@ -14,8 +14,10 @@ mod fill;
 mod query;
 
 pub use query::{CommentRow, Page, PostOrder, PostRow, TopicRow};
+pub use search::{MATCH_END, MATCH_START, SearchOrder, SearchRow};
 mod rows;
 mod schema;
+mod search;
 
 #[derive(Debug)]
 pub struct Index {

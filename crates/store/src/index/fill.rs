@@ -1,6 +1,5 @@
 //! Writing a journal's view into the index, and searching it.
 
-use journal_core::Id;
 use journal_core::journal::{JournalView, Touched, Viewer};
 
 use super::Index;
@@ -87,25 +86,4 @@ impl Index {
         tx.commit()?;
         Ok(())
     }
-
-    /// Posts and comments whose words hold this text, as a plain phrase.
-    pub fn search(&self, text: &str) -> Result<Vec<Id>, StoreError> {
-        let mut query = self.conn.prepare(
-            "SELECT search_ids.id FROM search JOIN search_ids ON search_ids.row = search.rowid \
-             WHERE search MATCH ?1 ORDER BY search_ids.id",
-        )?;
-        let rows = query.query_map([as_phrase(text)], |row| row.get::<_, Vec<u8>>(0))?;
-        let mut found = Vec::new();
-        for row in rows {
-            if let Ok(id) = Id::from_bytes(&row?) {
-                found.push(id);
-            }
-        }
-        Ok(found)
-    }
-}
-
-/// Quote the text so FTS5 reads it as words, never as its query language.
-fn as_phrase(text: &str) -> String {
-    format!("\"{}\"", text.replace('"', "\"\""))
 }
