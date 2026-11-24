@@ -962,6 +962,7 @@ New-member experience:
 - **Catch-up: Negentropy** pairwise over envelope IDs (few round trips even for tens of thousands of entries). Negentropy orders by timestamp for range-splitting efficiency only — claimed timestamps still never affect validity.
 - **Live: gossip** — per-journal topic swarm (iroh gossip); new entries arrive in seconds. Missed gossip is harmless; the next reconciliation fills gaps.
 - **Identity logs** of all authors sync alongside each journal (tiny; requested by identity ID with `WANT_LOG`). A peer sends at most 1,000 entries of one log, and each must belong to that log. `LOG` also carries the body of the log's latest `id.profile`, if the peer has it (at most one body), so display names travel with the log. A body whose hash matches no profile in the log is misbehavior.
+- **Known logs stay fresh:** a log can grow after a peer first fetched it (a revoke, a rotation, a new display name). After `SUBSCRIBED`, each side sends `LOG_HEADS`: for each member of the journal whose log it holds, that log's last entry and whether it holds the latest profile body. The other side asks (`WANT_LOG`) for each log it also holds but whose head it lacks, or whose profile body it lacks when the sender has it. Heads for logs the receiver doesn't hold are ignored; those logs are fetched when needed.
 
 ### 14.5 Replication modes (local setting)
 | Mode | Envelopes | Bodies | Use |
@@ -1028,6 +1029,7 @@ are never reused.
 16 CHALLENGE    { nonce }                      (private journals, §14.7)
 17 AUTH         { nonce, device, sig, identity, log, admit? }
 18 DONE         (nothing left to ask or offer; a one-shot sync ends when both have said it)
+19 LOG_HEADS    { heads: [{ identity, head, profile }] } (≤1024; each log's last entry, and whether we hold its latest profile body; §14.4)
 ```
 
 All but HELLO and BYE belong to one journal's stream, which starts with
