@@ -5,7 +5,7 @@ import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
 import { noteLine } from "./notes.js";
-import { copyWords, wordList } from "./setuppage.js";
+import { backupBox } from "./setuppage.js";
 import { nameFor, ownName, sigil } from "./sigil.js";
 import { state } from "./state.js";
 import { ago } from "./time.js";
@@ -29,8 +29,6 @@ export async function loadPerson(id) {
     fullPrint: same && shown.fullPrint,
     offer: same ? shown.offer : null,
     typed: same ? shown.typed : (state.petnames[id] ?? ""),
-    // Your words, only while you have them showing.
-    words: same ? shown.words : null,
   };
 }
 
@@ -52,7 +50,7 @@ export function drawPerson() {
   if (bio) view.append(el("p", "bio", bio));
   view.append(fingerprint(info));
   // Petnames are for other people; your own page has your words instead.
-  if (you) view.append(backupSection());
+  if (you) view.append(backupBox(drawPerson));
   else view.append(petnameForm(info));
   view.append(postList(info));
   page.replaceChildren(view);
@@ -124,41 +122,6 @@ async function remove(id) {
   shown.offer = null;
   state.petnames = await api.petnames();
   drawPerson();
-}
-
-// On your own page: see your 24 words again, with your passphrase.
-function backupSection() {
-  const box = el("div", "backup");
-  box.append(el("h2", "", "Your 24 words"));
-  if (shown.words) {
-    box.append(wordList(shown.words));
-    const hide = () => {
-      shown.words = null;
-      drawPerson();
-    };
-    const row = el("div", "form-buttons");
-    row.append(
-      button("link", "Copy", () => act(copyWords(shown.words))),
-      button("link", "Hide", hide),
-    );
-    box.append(row);
-    return box;
-  }
-  box.append(el("p", "quiet hint", "They bring back everything on a new computer. Type your passphrase to see them."));
-  const row = el("div", "form-buttons");
-  const secret = el("input", "title-box");
-  secret.type = "password";
-  secret.placeholder = "Passphrase";
-  const reveal = async () => {
-    shown.words = await api.seedWords(secret.value);
-    drawPerson();
-  };
-  secret.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") act(reveal());
-  });
-  row.append(secret, button("link", "Show my 24 words", () => act(reveal())));
-  box.append(row);
-  return box;
 }
 
 function postList(info) {

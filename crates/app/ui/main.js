@@ -64,7 +64,7 @@ async function begin() {
   if (seed === "plain") offerProtect();
   const all = await api.journals();
   if (all.length === 0) {
-    page.append(el("p", "quiet", "No journals yet. Make one with the CLI."));
+    drawEmpty(seed);
     return;
   }
   const open = await api.openJournal(all[0].id);
@@ -143,6 +143,7 @@ async function openNotices() {
 
 // Back to the topics from a person's page or your notices.
 function closePage() {
+  setup.hideWords();
   if (onTopics()) return;
   state.personId = null;
   state.noticesOpen = false;
@@ -178,6 +179,19 @@ function typingHere() {
   return Boolean(typing) && page.contains(active) && !onTopics();
 }
 
+// No journals yet: your keys are ready, and safe; say so.
+function drawEmpty(seed) {
+  const view = el("div", "setup-page");
+  view.append(el("h1", "", "No journals yet"));
+  const keys = seed === "sealed"
+    ? "Your keys are ready and locked with your passphrase."
+    : "Your keys are ready. Lock them with a passphrase, above.";
+  view.append(el("p", "", keys));
+  view.append(el("p", "quiet", "Soon you'll start a journal or join one from here."));
+  if (seed === "sealed") view.append(setup.backupBox(() => drawEmpty(seed)));
+  page.replaceChildren(view);
+}
+
 // The CLI's seed has no lock; offer one (SPEC §4.1).
 function offerProtect() {
   seedWarning.replaceChildren("Your seed is stored without a passphrase. ");
@@ -191,7 +205,9 @@ function offerProtect() {
 
 // After protecting the seed, back to the topics.
 function closeAfterSetup() {
-  drawAll();
+  // With no journal open yet, the empty screen is what shows.
+  if (state.you === null) drawEmpty("sealed");
+  else drawAll();
 }
 
 // On opening the app: what came while you were away (SPEC §12.1).

@@ -79,11 +79,9 @@ function showWords() {
   ];
 }
 
-// The words, numbered, so they are easy to write down.
+// The words as one line, easy to select, copy, or write down.
 export function wordList(words) {
-  const list = el("ol", "seed-words");
-  for (const word of words.split(" ")) list.append(el("li", "", word));
-  return list;
+  return el("p", "seed-words", words);
 }
 
 export async function copyWords(words) {
@@ -175,4 +173,48 @@ function buttonRow(buttons) {
   const row = el("div", "form-buttons");
   for (const [label, run, kind] of buttons) row.append(button(kind, label, run));
   return row;
+}
+
+// Words shown in the backup box, until you hide them or leave.
+let revealed = null;
+
+// "Your 24 words": type your passphrase to see them again. `redraw` draws
+// the page it sits on.
+export function backupBox(redraw) {
+  const box = el("div", "backup");
+  box.append(el("h2", "", "Your 24 words"));
+  if (revealed) {
+    box.append(wordList(revealed));
+    const hide = () => {
+      revealed = null;
+      redraw();
+    };
+    const row = el("div", "form-buttons");
+    row.append(
+      button("link", "Copy", () => act(copyWords(revealed))),
+      button("link", "Hide", hide),
+    );
+    box.append(row);
+    return box;
+  }
+  box.append(el("p", "quiet hint", "They bring back everything on a new computer. Type your passphrase to see them."));
+  const row = el("div", "form-buttons");
+  const secret = el("input", "title-box");
+  secret.type = "password";
+  secret.placeholder = "Passphrase";
+  const reveal = async () => {
+    revealed = await api.seedWords(secret.value);
+    redraw();
+  };
+  secret.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") act(reveal());
+  });
+  row.append(secret, button("link", "Show my 24 words", () => act(reveal())));
+  box.append(row);
+  return box;
+}
+
+// Forget shown words, as when leaving the page.
+export function hideWords() {
+  revealed = null;
 }
