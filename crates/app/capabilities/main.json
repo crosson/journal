@@ -48,6 +48,7 @@
     "allow-join-journal",
     "allow-members",
     "allow-fork-journal",
-    "allow-set-my-name"
+    "allow-set-my-name",
+    "allow-search"
   ]
 }

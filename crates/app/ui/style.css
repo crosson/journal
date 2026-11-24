@@ -480,3 +480,22 @@ button:focus-visible, select:focus-visible {
 input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .setup-page h2 { font-size: 1rem; margin: 0.6rem 0 0; }
 .petname-form h2 { font-size: 1rem; margin: 0; }
+
+/* Search. */
+.search-page { padding: 1rem 1.25rem 3rem; max-width: 46rem; }
+.search-row { display: flex; gap: 1rem; align-items: center; margin: 1rem 0; }
+.search-box { flex: 1; font-weight: normal; }
+.search-results { display: flex; flex-direction: column; }
+.search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.result-title { color: var(--text); }
+.snippet { color: var(--quiet); font-size: 0.9rem; }
+.snippet mark { background: none; color: var(--text); font-weight: 600; }
+.search-result .meta { font-size: 0.8rem; }

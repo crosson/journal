@@ -21,6 +21,9 @@ export const hooks = {
   joinJournal: () => {},
   // Fork the open journal.
   forkJournal: () => {},
+  // Show the search page, and go back to the topics.
+  openSearch: () => {},
+  closeSearch: () => {},
   // Show your notifications, and go back to the topics.
   openNotices: () => {},
   closeNotices: () => {},

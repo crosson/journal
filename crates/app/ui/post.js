@@ -45,6 +45,7 @@ function commentBox(item) {
 
 function commentItem(post, comment) {
   const item = el("li", "comment");
+  item.dataset.comment = comment.id;
   item.addEventListener("contextmenu", (event) => {
     if (!canWrite() || keepBrowserMenu(event)) return;
     openMenu(event, comment.id, commentChoices(post, comment));

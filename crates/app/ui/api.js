@@ -26,6 +26,10 @@ export function onJournalChanged(handle) {
   return tauri.event.listen("journal-changed", (event) => handle(event.payload));
 }
 
+// Search the open journal. `order` is "best" or "newest".
+// Resolves to { results, more }.
+export const search = (text, order, start) => call("search", { text, order, start });
+
 // Who you are here, and what you may do.
 export const you = () => call("you");
 export const starred = (post) => call("starred", { post });

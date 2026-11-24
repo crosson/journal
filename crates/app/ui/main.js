@@ -16,6 +16,8 @@ import * as setup from "./setuppage.js";
 import * as create from "./createpage.js";
 import * as joining from "./joinpage.js";
 import * as forking from "./forkpage.js";
+import * as finder from "./searchpage.js";
+import { searchButton } from "./bell.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
@@ -57,10 +59,13 @@ async function start() {
   create.setUp(page);
   joining.setUp(page);
   forking.setUp(page);
+  finder.setUp(page);
+  hooks.openSearch = openSearch;
+  hooks.closeSearch = closePage;
   hooks.forkJournal = (parent) => forkJournal(parent).catch(report);
   hooks.startJournal = startJournal;
   hooks.joinJournal = joinJournal;
-  document.getElementById("bar-right").prepend(bell);
+  document.getElementById("bar-right").prepend(searchButton(), bell);
   await begin();
 }
 
@@ -128,6 +133,7 @@ async function openJournal(id) {
   await wireUp();
   const open = await api.openJournal(id);
   resetJournal();
+  finder.clearSearch();
   away.hidden = true;
   showCurrent(picker, open);
   document.getElementById("bar-right").hidden = false;
@@ -172,12 +178,24 @@ function redrawSoon() {
 let topicsScroll = 0;
 
 function onTopics() {
-  return state.personId === null && !state.noticesOpen;
+  return state.personId === null && !state.noticesOpen && !state.searchOpen;
+}
+
+// Show the search page; your last search is still there.
+function openSearch() {
+  if (onTopics()) topicsScroll = window.scrollY;
+  state.personId = null;
+  state.noticesOpen = false;
+  state.setupOpen = false;
+  state.searchOpen = true;
+  finder.drawSearch();
+  window.scrollTo(0, 0);
 }
 
 async function openPerson(id) {
   if (onTopics()) topicsScroll = window.scrollY;
   state.setupOpen = false;
+  state.searchOpen = false;
   state.noticesOpen = false;
   state.personId = id;
   await people.loadPerson(id);
@@ -190,6 +208,7 @@ async function openPerson(id) {
 async function openNotices() {
   if (onTopics()) topicsScroll = window.scrollY;
   state.setupOpen = false;
+  state.searchOpen = false;
   state.personId = null;
   state.noticesOpen = true;
   away.hidden = true;
@@ -206,6 +225,7 @@ function closePage() {
   if (onTopics()) return;
   state.personId = null;
   state.noticesOpen = false;
+  state.searchOpen = false;
   drawAll();
   window.scrollTo(0, topicsScroll);
 }
@@ -214,8 +234,8 @@ function closePage() {
 async function drawCurrent() {
   const found = await api.notices();
   setCount(bell, state.noticesOpen ? 0 : found.unseen);
-  if (state.setupOpen) {
-    // Leave a setup page alone; it redraws itself.
+  if (state.setupOpen || state.searchOpen) {
+    // Leave a setup or search page alone; it redraws itself.
   } else if (state.noticesOpen) {
     await bells.loadNotices();
     bells.drawNotices();

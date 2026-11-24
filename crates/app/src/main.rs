@@ -50,6 +50,7 @@ fn main() {
             commands::mark_read,
             commands::you,
             commands::starred,
+            commands::search,
             writes::new_post,
             writes::add_comment,
             writes::edit,

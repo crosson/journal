@@ -7,11 +7,13 @@ use journal_core::display::{Sigil, sigil};
 use journal_daemon::hex::{digest_hex, id_from_hex, id_to_hex};
 use journal_daemon::notices;
 use journal_daemon::read::{
-    self, CommentItem, CommentPage, PostDetail, PostItem, PostList, Revealed, Sort, TopicItem, You,
+    self, CommentItem, CommentPage, PostDetail, PostItem, PostList, Revealed, SearchPage, Sort,
+    TopicItem, You,
 };
 use journal_daemon::settings;
 use journal_daemon::sign::now_ms;
 use journal_daemon::{journals, json};
+use journal_store::SearchOrder;
 use journal_sync::net::Shared;
 use journal_sync::peers::KnownPeers;
 use journal_sync::session::Local;
@@ -308,6 +310,29 @@ pub async fn mark_read(state: State<'_, AppState>, post: String, last_activity: 
     let opened = opened_mut(&mut slot)?;
     opened.settings.mark_read(&post, last_activity);
     opened.save_settings()
+}
+
+/// Search the open journal's shown posts and comments. `order` is "best"
+/// or "newest".
+#[tauri::command]
+pub async fn search(
+    state: State<'_, AppState>,
+    text: String,
+    order: String,
+    start: usize,
+) -> Reply<SearchPage> {
+    let order = match order.as_str() {
+        "newest" => SearchOrder::Newest,
+        _ => SearchOrder::Best,
+    };
+    let slot = state.slot();
+    let opened = opened(&slot)?;
+    let local = opened.local()?;
+    read::search(&local.store, &text, order, start, now_ms()).map_err(text_of)
+}
+
+fn text_of(error: impl std::fmt::Display) -> String {
+    error.to_string()
 }
 
 /// Who you are in the open journal, and what you may do there.

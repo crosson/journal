@@ -39,6 +39,8 @@ export const state = {
   personId: null,
   // The notifications page is showing.
   noticesOpen: false,
+  // The search page is showing.
+  searchOpen: false,
   // A setup page (seed, passphrase) is showing. Nothing else may draw
   // over it, or what you are typing would vanish.
   setupOpen: false,
@@ -64,6 +66,7 @@ export function resetJournal() {
   for (const key of ["postOpen", "composing", "menus", "editing"]) state[key].clear();
   state.personId = null;
   state.noticesOpen = false;
+  state.searchOpen = false;
 }
 
 export function draft(key) {

@@ -21,6 +21,22 @@ function bellIcon() {
   return icon;
 }
 
+// A magnifying glass that opens the search page.
+export function searchButton() {
+  const find = button("bell", "", () => hooks.openSearch());
+  find.setAttribute("aria-label", "Search");
+  const icon = document.createElementNS(SVG, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("width", "18");
+  icon.setAttribute("height", "18");
+  icon.setAttribute("aria-hidden", "true");
+  const glass = document.createElementNS(SVG, "path");
+  glass.setAttribute("d", "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z M15.5 15.5L20 20");
+  icon.append(glass);
+  find.append(icon);
+  return find;
+}
+
 export function makeBell() {
   const bell = button("bell", "", () => hooks.openNotices());
   bell.setAttribute("aria-label", "Notifications");

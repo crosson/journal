@@ -31,14 +31,18 @@ export function setUp(pageNode) {
   hooks.showPost = showPost;
 }
 
-// Open a post's topic and drawer, then scroll to it.
-async function showPost(post) {
+// Open a post's topic and drawer, then scroll to it, or to one of its
+// comments if `commentId` is given.
+async function showPost(post, commentId) {
   hooks.closePerson();
   state.topicOpen.set(post.topic, true);
   if (!state.postOpen.has(post.id)) await togglePost(post);
   drawAll();
-  const found = page.querySelector(`[data-post="${CSS.escape(post.id)}"]`);
-  if (found) found.scrollIntoView({ block: "start" });
+  const comment = commentId
+    ? page.querySelector(`[data-comment="${CSS.escape(commentId)}"]`)
+    : null;
+  const found = comment ?? page.querySelector(`[data-post="${CSS.escape(post.id)}"]`);
+  if (found) found.scrollIntoView({ block: comment ? "center" : "start" });
   else hooks.report("That post is further down. Use “Show more posts” to find it.");
   await api.setDrawer(post.topic, true);
 }

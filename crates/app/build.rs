@@ -46,6 +46,7 @@ const COMMANDS: &[&str] = &[
     "members",
     "fork_journal",
     "set_my_name",
+    "search",
 ];
 
 fn main() {
