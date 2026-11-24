@@ -162,7 +162,7 @@ pub async fn open_journal(state: State<'_, AppState>, id: String) -> Reply<Journ
 /// what sync brings and what you write go through one lock. If the node
 /// could not start, open the journal here instead: you can still read and
 /// write, just not sync.
-fn shared_journal(state: &AppState, id: &Id) -> Reply<Shared> {
+pub fn shared_journal(state: &AppState, id: &Id) -> Reply<Shared> {
     if let Some(server) = state.server().as_ref() {
         return server.journal(id).ok_or_else(|| {
             "that journal could not be opened; is another program using it?".to_string()

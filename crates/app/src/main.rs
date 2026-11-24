@@ -6,6 +6,7 @@
 //! inside it; the page reaches it only through `commands`.
 
 mod commands;
+mod create;
 mod guard;
 mod notify;
 mod people;
@@ -71,6 +72,7 @@ fn main() {
             seed::save_seed,
             seed::protect_seed,
             seed::seed_words,
+            create::create_journal,
         ])
         .setup(|app| {
             open_window(app)?;

@@ -85,11 +85,16 @@ export function wordList(words) {
 }
 
 export async function copyWords(words) {
+  await copyText(words, "Copied. Paste them somewhere safe, then clear your clipboard.");
+}
+
+// Copy to the clipboard, and say how it went.
+export async function copyText(text, said) {
   try {
-    await navigator.clipboard.writeText(words);
-    hooks.report("Copied. Paste them somewhere safe, then clear your clipboard.");
+    await navigator.clipboard.writeText(text);
+    hooks.report(said);
   } catch {
-    hooks.report("Couldn't copy. Select the words and copy them yourself.");
+    hooks.report("Couldn't copy. Select the text and copy it yourself.");
   }
 }
 

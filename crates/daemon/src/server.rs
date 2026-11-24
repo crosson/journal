@@ -51,7 +51,8 @@ impl Server {
         Ok(server)
     }
 
-    async fn add(&mut self, home: &Home, id: &Id, name: &str) -> Result<(), DaemonError> {
+    /// Serve one more journal, such as one just founded or joined.
+    pub async fn add(&mut self, home: &Home, id: &Id, name: &str) -> Result<(), DaemonError> {
         let open = journals::open(home, &digest_hex(id))?;
         let known = known_peers::load(home, id)?;
         let local = journals::share(home, open, known)?;

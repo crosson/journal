@@ -71,3 +71,7 @@ export const saveSeed = (words, passphrase) => call("save_seed", { words, passph
 export const protectSeed = (passphrase) => call("protect_seed", { passphrase });
 // Your 24 words again, to back them up. Needs your passphrase.
 export const seedWords = (passphrase) => call("seed_words", { passphrase });
+
+// Start a journal (SPEC §6.8). Resolves to { journal, invite }.
+export const createJournal = (plan, passphrase) =>
+  call("create_journal", { plan, passphrase });

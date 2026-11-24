@@ -13,6 +13,7 @@ import * as bells from "./noticepage.js";
 import { makeBell, setCount } from "./bell.js";
 import { button } from "./dom.js";
 import * as setup from "./setuppage.js";
+import * as create from "./createpage.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
@@ -51,6 +52,8 @@ async function start() {
   people.setUp(page);
   bells.setUp(page);
   setup.setUp(page);
+  create.setUp(page);
+  hooks.startJournal = startJournal;
   document.getElementById("bar-right").prepend(bell);
   await begin();
 }
@@ -68,16 +71,37 @@ async function begin() {
     drawEmpty(seed);
     return;
   }
-  setUpSort();
-  name.replaceChildren(picker);
-  await api.onJournalChanged(redrawSoon);
-  stopLinks();
   const start = all.find((journal) => journal.last) ?? all[0];
   await openJournal(start.id);
 }
 
+let wired = false;
+
+// The first time a journal opens: the picker, sort, and change alerts.
+async function wireUp() {
+  if (wired) return;
+  wired = true;
+  setUpSort();
+  name.replaceChildren(picker);
+  await api.onJournalChanged(redrawSoon);
+  stopLinks();
+}
+
+// Start a journal; open it when done, or go back if you cancel.
+function startJournal() {
+  setup.hideWords();
+  create.startCreate(
+    (id) => openJournal(id),
+    () => {
+      if (state.you === null) begin().catch(report);
+      else drawAll();
+    },
+  );
+}
+
 // Open a journal: forget the one before, then load and draw this one.
 async function openJournal(id) {
+  await wireUp();
   const open = await api.openJournal(id);
   resetJournal();
   away.hidden = true;
@@ -198,7 +222,10 @@ function drawEmpty(seed) {
     ? "Your keys are ready and locked with your passphrase."
     : "Your keys are ready. Lock them with a passphrase, above.";
   view.append(el("p", "", keys));
-  view.append(el("p", "quiet", "Soon you'll start a journal or join one from here."));
+  if (seed === "sealed") {
+    view.append(button("send", "Start a journal", () => startJournal()));
+    view.append(el("p", "quiet", "Soon you'll also join one from here."));
+  }
   if (seed === "sealed") view.append(setup.backupBox(() => drawEmpty(seed)));
   page.replaceChildren(view);
 }

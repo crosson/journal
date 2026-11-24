@@ -3,7 +3,7 @@
 
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
-import { act } from "./hooks.js";
+import { act, hooks } from "./hooks.js";
 import { sigil } from "./sigil.js";
 
 let list = null;
@@ -42,6 +42,12 @@ async function toggle(name, open) {
     if (journal.unseen > 0) row.append(el("span", "journal-new", String(journal.unseen)));
     list.append(row);
   }
+  const start = button("journal-row start", "", () => {
+    close();
+    hooks.startJournal();
+  });
+  start.append(el("span", "journal-name", "Start a journal…"));
+  list.append(start);
   const bar = name.closest("header");
   bar.append(list);
   list.querySelector("button")?.focus();

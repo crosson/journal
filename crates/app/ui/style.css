@@ -466,3 +466,14 @@ button:focus-visible, select:focus-visible {
   color: var(--ground);
   background: var(--accent);
 }
+
+/* The start-a-journal wizard. */
+.create-page h2 { font-size: 1rem; margin: 1rem 0 0; }
+.choices { display: flex; flex-direction: column; gap: 0.35rem; }
+.choice { display: flex; gap: 0.6rem; align-items: baseline; cursor: pointer; }
+.choice.off { opacity: 0.5; cursor: default; }
+.choice-words { display: flex; flex-direction: column; }
+.journal-row.start { border-top: 1px solid var(--open-line); color: var(--accent); }
+.setup-page > .send { align-self: flex-start; }
+
+input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }

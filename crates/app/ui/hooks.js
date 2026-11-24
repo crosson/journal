@@ -16,6 +16,8 @@ export const hooks = {
   closePerson: () => {},
   // Go to a post in its topic, open.
   showPost: async () => {},
+  // Open the wizard to start a journal.
+  startJournal: () => {},
   // Show your notifications, and go back to the topics.
   openNotices: () => {},
   closeNotices: () => {},
