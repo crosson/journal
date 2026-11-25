@@ -728,6 +728,7 @@ Which journals a client keeps is **local** and never signed: removing one is not
 From a journal's info page, at the bottom, a member may:
 1. **Put it away:** it leaves the journal list and stops syncing, but stays on disk, unchanged. A **"Put away journals…"** list (from the journal picker) shows these, each with **Bring back**: it returns to the list and syncs again, as before.
 2. **Delete it from this computer:** its folder goes (entries, bodies, index, local settings), and so does this computer's key for that journal's identity. The client asks first, and says plainly that it can't be undone here. The identity's log stays (it is shared with other journals and other people's copies). Coming back means joining again with an invite, as a new identity, like anyone new.
+   - **A shared key stays.** A fork or new volume you joined uses the same identity as its parent, so one key can serve several journals here. The key is deleted only when no other journal on this computer (put away or not) uses that identity; the client says which journals keep it. A deleted key's seed branch is never used again, so a new identity is truly new.
 
 The journal you have open can't be put away or deleted while it is open; the client opens another first. A journal that is the parent of a fork or new volume you hold may be put away; deleting it only stops you building new forks of it here.
 
