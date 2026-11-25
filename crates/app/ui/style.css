@@ -73,6 +73,24 @@ body {
   user-select: all;
 }
 
+/* Running the journal. */
+.manage-page h2 { font-size: 1rem; margin: 1.5rem 0 0.4rem; }
+.manage-row {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.manage-words { flex: 1; min-width: 0; }
+.manage-title.muted { color: var(--quiet); }
+.manage-row .meta { font-size: 0.85rem; }
+.manage-row .form-buttons { flex-wrap: wrap; justify-content: flex-end; }
+.manage-form { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem 0; }
+.manage-form .title-box { max-width: 30rem; }
+button:disabled { opacity: 0.35; cursor: default; }
+
 /* Your devices, and the You button in the bar. */
 .device { display: flex; gap: 1rem; align-items: baseline; padding: 0.3rem 0; }
 .device .meta { font-size: 0.85rem; }

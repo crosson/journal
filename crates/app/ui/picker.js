@@ -5,6 +5,7 @@ import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
 import { sigil } from "./sigil.js";
+import { isMod } from "./state.js";
 
 let list = null;
 
@@ -50,6 +51,14 @@ async function toggle(name, open) {
     });
     about.append(el("span", "journal-name", `About ${current.name}…`));
     list.append(about);
+    if (isMod()) {
+      const manage = button("journal-row start", "", () => {
+        close();
+        hooks.openManage();
+      });
+      manage.append(el("span", "journal-name", `Manage ${current.name}…`));
+      list.append(manage);
+    }
   }
   const start = button(current ? "journal-row start" : "journal-row start first", "", () => {
     close();

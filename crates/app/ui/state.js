@@ -45,6 +45,8 @@ export const state = {
   waitingOpen: false,
   // The journal's info page is showing.
   infoOpen: false,
+  // The page for running the journal is showing.
+  manageOpen: false,
   // A setup page (seed, passphrase) is showing. Nothing else may draw
   // over it, or what you are typing would vanish.
   setupOpen: false,
@@ -73,6 +75,7 @@ export function resetJournal() {
   state.searchOpen = false;
   state.waitingOpen = false;
   state.infoOpen = false;
+  state.manageOpen = false;
 }
 
 export function draft(key) {
@@ -90,6 +93,10 @@ export function canWrite() {
 
 export function isMod() {
   return canWrite() && state.you.role !== null;
+}
+
+export function isAdmin() {
+  return canWrite() && state.you.role === "admin";
 }
 
 export function isMine(item) {

@@ -33,6 +33,10 @@ export const hooks = {
   // Show the journal's info page, and go back to the topics.
   openInfo: () => {},
   closeInfo: () => {},
+  // Show the page for running the journal, redraw it, and go back.
+  openManage: () => {},
+  refreshManage: () => {},
+  closeManage: () => {},
 };
 
 // Run a click's work; show what went wrong, if anything.

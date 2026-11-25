@@ -7,7 +7,7 @@ import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
 import { copyText } from "./setuppage.js";
 import { person } from "./sigil.js";
-import { canWrite } from "./state.js";
+import { canWrite, isMod } from "./state.js";
 import { words as syncWords } from "./statusbar.js";
 import { ago } from "./time.js";
 
@@ -39,6 +39,7 @@ export function drawInfo() {
   const view = el("div", "notice-page info-page");
   view.append(button("link back", "← Back", () => hooks.closeInfo()));
   view.append(el("h1", "", journal.name));
+  if (isMod()) view.append(button("link", "Manage this journal", () => hooks.openManage()));
   if (info.description) view.append(el("p", "bio", info.description));
   view.append(
     ...aboutSection(info),

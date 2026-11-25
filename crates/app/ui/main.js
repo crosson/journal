@@ -19,6 +19,7 @@ import * as forking from "./forkpage.js";
 import * as finder from "./searchpage.js";
 import * as waits from "./waitingpage.js";
 import * as about from "./infopage.js";
+import * as manage from "./managepage.js";
 import { searchButton } from "./bell.js";
 import { setOpening, startStatus } from "./statusbar.js";
 import { sigil } from "./sigil.js";
@@ -75,6 +76,10 @@ async function start() {
   finder.setUp(page);
   waits.setUp(page);
   about.setUp(page);
+  manage.setUp(page);
+  hooks.openManage = openManage;
+  hooks.refreshManage = () => manage.drawManage(currentJournal);
+  hooks.closeManage = closePage;
   hooks.openInfo = () => openInfo().catch(report);
   hooks.closeInfo = closePage;
   hooks.openWaiting = () => openWaiting().catch(report);
@@ -235,7 +240,8 @@ function onTopics() {
     !state.noticesOpen &&
     !state.searchOpen &&
     !state.waitingOpen &&
-    !state.infoOpen
+    !state.infoOpen &&
+    !state.manageOpen
   );
 }
 
@@ -248,6 +254,7 @@ function leavePage() {
   state.noticesOpen = false;
   state.waitingOpen = false;
   state.infoOpen = false;
+  state.manageOpen = false;
 }
 
 // Show the search page; your last search is still there.
@@ -300,6 +307,16 @@ async function openInfo() {
   window.scrollTo(0, 0);
 }
 
+// The page for running the journal, for admins and mods.
+function openManage() {
+  if (!currentJournal) return;
+  leavePage();
+  state.manageOpen = true;
+  away.hidden = true;
+  manage.drawManage(currentJournal);
+  window.scrollTo(0, 0);
+}
+
 // Back to the topics from a person's page or your notices.
 function closePage() {
   setup.hideWords();
@@ -309,6 +326,7 @@ function closePage() {
   state.searchOpen = false;
   state.waitingOpen = false;
   state.infoOpen = false;
+  state.manageOpen = false;
   drawAll();
   window.scrollTo(0, topicsScroll);
 }
@@ -322,6 +340,9 @@ async function drawCurrent() {
     // Leave a setup or search page alone; it redraws itself.
   } else if (state.waitingOpen) {
     waits.drawWaiting();
+  } else if (state.manageOpen) {
+    // What you type is kept, but a redraw would take the cursor away.
+    if (!typingHere()) manage.drawManage(currentJournal);
   } else if (state.infoOpen) {
     await about.loadInfo(currentJournal);
     about.drawInfo();
