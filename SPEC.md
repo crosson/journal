@@ -712,6 +712,7 @@ Validation needs only facts, which live in the envelope (§13.1). Words live in 
 
 **Mentions** use a structured field, not text parsing (nicknames aren't unique; proquints are 32 bits):
 - Optional `mentions: [Id]` (full identity IDs) on posts, comments, and edits; the text carries a placeholder rendered as petname/nickname + sigil.
+- **The placeholder is `@[n]`**, where `n` counts from 1 into that entry's `mentions` list: in *"thanks @[1], ask @[2]"*, `@[1]` is the first ID listed. Each reader sees their own name for that person (petname, else the name they give themself, else their `~name`) with the sigil, linked to their page. `@[n]` with no `n`th entry, or inside code, shows as plain text. People never type or see the placeholder: the writer picks someone after typing `@`, and the box shows a readable label such as `@Sam`, which becomes `@[n]` on send. The label is never saved, since it may be the writer's private petname; editing turns placeholders back into labels. The list, not the text, decides who is notified.
 - Max **10** mentions per entry.
 - No notification from **muted** identities or **probation** members (until they graduate).
 - **Edits don't re-notify** existing mentions; only newly added mentions notify.
