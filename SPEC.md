@@ -439,6 +439,13 @@ Effect: a thief with one admin key can't remove the real admins, can't add sock-
 | **3** | **2** | **Recommended** — survives one lost key *and* one stolen key |
 | 5 | 3 | Large communities |
 
+**Proposals in the journal.** Admins can gather approvals inside the journal instead of passing them by hand. Three entry types carry them. None of them changes the journal's state; they only hold signatures until an admin uses them.
+- **`quorum.propose { action, facts, approval }`**: an admin proposes a quorum action. `action` is its entry type (`role.grant`, `role.revoke`, or `journal.archive`), `facts` is its facts with `approvals` left out (so it includes the nonce), and `approval` is the proposer's own approval of it (`signer`, `sig`, as in `approvals`). Valid only if the author is an admin, the facts read as that action, and the approval's signer is the entry's signer and its signature is good.
+- **`quorum.approve { proposal, approval }`**: another admin agrees. `proposal` is a `quorum.propose` in its causal past. The same checks apply to `approval`.
+- **`quorum.cancel { proposal }`**: the proposer withdraws it. Signatures can't be taken back, so a cancel sticks this way: a quorum action is **invalid** if a cancel of a proposal with the same facts is in its causal past, and so is an approve of a cancelled proposal.
+- **Doing it:** when the approvals carried by a proposal and its approves reach a majority, any admin may publish the action itself, with those signatures copied into `approvals`. That entry is checked exactly as above. Clients offer this to the admin whose approval completes the majority, so one click both approves and publishes.
+- Proposals are **public to members**, like mod actions. Clients stop showing one once its action, or its cancel, is in their copy. Passing approval blocks by hand still works, for admins who can't sync with each other.
+
 **Stepping down:** any admin or mod may remove their own role alone — a `role.revoke` whose `target` is the signer's own identity needs no approvals and no reason code. A thief can only step down the key they stole, so this gains them nothing.
 
 **Missing admins:** there is no "remove inactive admins" rule. Inactivity can only be judged by time, and timestamps are claims anyone can fake (§11), so such a rule would let one stolen key skip quorum. Instead:
@@ -569,6 +576,8 @@ Rules:
 | Genesis | Founder | First entry; defines knobs |
 | Rules update (knobs, rules posts) | Admin | |
 | Add/remove admin, archive journal | **Admin quorum** | Majority of current admins' signatures in one entry (§6.9) |
+| Quorum propose / approve | Admin | Carries the author's own approval (§6.9) |
+| Quorum cancel | The proposer | |
 | Snapshot | Fork/successor creator | Immediately after its genesis |
 | Topic create / edit / archive | Admin | |
 | Add/remove moderator | Admin | |
@@ -783,6 +792,9 @@ Body {                   // stored alongside the envelope, not inside it
 | `topic.update` | `topic`, `post_rights?`, `archived?` (an archived topic takes no new posts; its posts still take comments); must change something | `title?`, `description?`, `order?` |
 | `journal.snapshot` | `part`, `of`, any of `mods` / `members` / `pinned` / `carried` (§7.3) — successors only, by their creator, right after genesis | — |
 | `journal.archive` | `successor?`, `snapshot?` (with `successor`: its snapshot's last part), `final_heads: [Id]`, `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum — freezes the journal (§7.2) | — |
+| `quorum.propose` | `action` (`role.grant`, `role.revoke`, or `journal.archive`), `facts` (that action's facts without `approvals`), `approval: {signer, sig}` by the entry's signer (§6.9). Changes no state | — |
+| `quorum.approve` | `proposal` (a `quorum.propose` in its causal past, not cancelled there), `approval: {signer, sig}` by the entry's signer. Changes no state | — |
+| `quorum.cancel` | `proposal`, by its proposer. Makes the action, and approves of it, invalid once in their causal past | — |
 
 One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), and an **archive successor** (`parent.kind = successor`).
 
