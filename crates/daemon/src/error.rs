@@ -64,6 +64,9 @@ pub enum DaemonError {
     BadSettings,
     /// A quote that is not a comment we have, nor this comment's post.
     NotAComment,
+    /// A change that changes nothing.
+    NothingToChange,
+    NoSuchTopic,
     Io(io::ErrorKind),
     Store(StoreError),
 }
@@ -135,6 +138,8 @@ impl fmt::Display for DaemonError {
             DaemonError::BadSettings => f.write_str("could not save your settings"),
             DaemonError::NoIdentity => f.write_str("you have no identity in this journal"),
             DaemonError::NotAComment => f.write_str("you can quote only comments or this post"),
+            DaemonError::NothingToChange => f.write_str("nothing changed"),
+            DaemonError::NoSuchTopic => f.write_str("there is no such topic"),
             DaemonError::Io(kind) => write!(f, "file error: {kind}"),
             DaemonError::Store(error) => write!(f, "{error}"),
         }
