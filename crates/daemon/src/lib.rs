@@ -3,6 +3,7 @@
 //! and the CLI both use it, so they share one set of rules.
 
 pub mod alerts;
+pub mod archive;
 pub mod content;
 pub mod devices;
 pub mod error;
@@ -36,6 +37,7 @@ pub mod seed_store;
 pub mod server;
 pub mod settings;
 pub mod sign;
+pub mod successor;
 pub mod sync_status;
 pub mod topics;
 pub mod votes;

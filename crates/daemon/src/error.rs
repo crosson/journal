@@ -69,6 +69,10 @@ pub enum DaemonError {
     NoSuchTopic,
     /// A pasted proposal or approval that can't be read.
     BadBlock,
+    /// A new volume would need more snapshot parts than allowed.
+    TooMuchToCarry,
+    /// That journal doesn't continue this one.
+    NotASuccessor,
     /// An approval, or a proposal, for some other action or journal.
     NotThisProposal,
     Io(io::ErrorKind),
@@ -144,6 +148,12 @@ impl fmt::Display for DaemonError {
             DaemonError::NotAComment => f.write_str("you can quote only comments or this post"),
             DaemonError::NothingToChange => f.write_str("nothing changed"),
             DaemonError::NoSuchTopic => f.write_str("there is no such topic"),
+            DaemonError::TooMuchToCarry => {
+                f.write_str("that is too much to carry; carry fewer months")
+            }
+            DaemonError::NotASuccessor => {
+                f.write_str("that journal is not a successor of this one")
+            }
             DaemonError::BadBlock => {
                 f.write_str("that block can't be read; copy all of it and try again")
             }

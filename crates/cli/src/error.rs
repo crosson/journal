@@ -23,10 +23,6 @@ pub enum CliError {
     BadLink(String),
     /// This many admins must agree; the CLI can't gather approvals.
     NeedsQuorum(usize),
-    /// The snapshot would need more than 64 parts.
-    TooMuchToCarry,
-    /// No successor of this journal here with this ID.
-    NotASuccessor(String),
     Io(io::ErrorKind),
     Daemon(DaemonError),
     Store(StoreError),
@@ -56,13 +52,6 @@ impl fmt::Display for CliError {
                 f,
                 "this needs {n} admins to agree; the CLI can't gather approvals yet"
             ),
-            CliError::NotASuccessor(id) => write!(
-                f,
-                "'{id}' is not a successor of this journal here; start one with successor"
-            ),
-            CliError::TooMuchToCarry => {
-                f.write_str("that is too much to carry; try fewer months with --carry-months")
-            }
             CliError::Network(why) => write!(f, "{why}"),
             CliError::Io(kind) => write!(f, "file error: {kind}"),
             CliError::Store(error) => write!(f, "{error}"),
