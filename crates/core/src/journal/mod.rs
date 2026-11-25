@@ -40,7 +40,7 @@ mod suggest;
 mod view;
 mod words;
 
-pub use bodies::{Bodies, Removal, removal};
+pub use bodies::{Bodies, BodyFault, Removal, body_verdict, removal};
 pub use build::build_journal;
 pub use checker::{Changes, JournalChecker};
 pub use device::Identities;
