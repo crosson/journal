@@ -117,6 +117,7 @@ fn main() {
             volumes::start_volume,
             volumes::volumes,
             volumes::archive_journal,
+            volumes::join_volume,
         ])
         .setup(|app| {
             open_window(app)?;

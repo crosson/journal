@@ -157,3 +157,5 @@ export const voteToBlock = (id) => call("vote_to_block", { id });
 export const startVolume = (name, months) => call("start_volume", { name, months });
 export const volumes = () => call("volumes");
 export const archiveJournal = (successor) => call("archive_journal", { successor });
+// Move to the new volume the open, archived journal continues in.
+export const joinVolume = () => call("join_volume");

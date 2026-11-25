@@ -3,8 +3,10 @@
 use journal_core::Id;
 use journal_core::display::sigil;
 use journal_daemon::archive::{archive_facts, successor_start};
+use journal_daemon::fork_join::join_fork_online;
 use journal_daemon::hex::id_to_hex;
 use journal_daemon::journals;
+use journal_daemon::links::{read_link, volume_link};
 use journal_daemon::quorum::approvals_needed;
 use journal_daemon::sign::now_ms;
 use journal_daemon::successor::start_successor;
@@ -14,6 +16,7 @@ use journal_sync::net::Shared;
 use tauri::State;
 
 use crate::commands::{JournalEntry, parse_id};
+use crate::join::{name_of, serve};
 use crate::state::AppState;
 
 type Reply<T> = Result<T, String>;
@@ -145,4 +148,35 @@ fn served(state: &AppState) -> Vec<(Id, String, Shared)> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Move to the new volume the open, archived journal continues in. You
+/// are a member through the old one, so no invite or passphrase is needed.
+#[tauri::command]
+pub async fn join_volume(state: State<'_, AppState>) -> Reply<JournalEntry> {
+    state.wait_ready().await;
+    let (old, shared) = {
+        let slot = state.slot();
+        let opened = slot.as_ref().ok_or("no journal is open")?;
+        (opened.id, opened.local.clone())
+    };
+    let text = {
+        let local = shared
+            .lock()
+            .map_err(|_| "the journal stopped working; please restart".to_string())?;
+        volume_link(&local.store, &local.peers.ids()).ok_or("this journal names no new volume")?
+    };
+    let link = read_link(&text).map_err(|e| e.to_string())?;
+    let server = state
+        .take_server()
+        .ok_or("sync isn't running, so you can't join over the network")?;
+    let joined = join_fork_online(&state.home, &link, old, Some(shared), None, server.node()).await;
+    state.set_server(Some(server));
+    let joined = joined.map_err(|e| e.to_string())?;
+    serve(&state, &joined.journal).await?;
+    Ok(JournalEntry {
+        id: id_to_hex(&joined.journal),
+        sigil: sigil(&joined.journal),
+        name: name_of(&state, &joined.journal),
+    })
 }

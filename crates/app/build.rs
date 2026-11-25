@@ -76,6 +76,7 @@ const COMMANDS: &[&str] = &[
     "start_volume",
     "volumes",
     "archive_journal",
+    "join_volume",
 ];
 
 fn main() {

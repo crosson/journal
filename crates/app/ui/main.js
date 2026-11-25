@@ -199,7 +199,12 @@ async function noteIfArchived(info) {
     if (here) {
       archivedNote.append(button("link", `Go to ${here.name}`, () => openJournal(here.id).catch(report)));
     } else {
-      archivedNote.append(`It continues in ${info.continues_in.slice(0, 12)}…, which isn't here yet.`);
+      archivedNote.append("It continues in a new volume. ");
+      const join = async () => {
+        const joined = await api.joinVolume();
+        await openJournal(joined.id);
+      };
+      archivedNote.append(button("link", "Join the new volume", () => join().catch(report)));
     }
   }
   archivedNote.hidden = false;

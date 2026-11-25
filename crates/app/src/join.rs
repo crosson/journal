@@ -86,7 +86,7 @@ pub async fn join_journal(
 }
 
 /// Start serving the new journal, so it syncs from now on.
-async fn serve(state: &AppState, id: &Id) -> Reply<()> {
+pub(crate) async fn serve(state: &AppState, id: &Id) -> Reply<()> {
     let Some(mut server) = state.take_server() else {
         return Ok(());
     };
@@ -95,7 +95,7 @@ async fn serve(state: &AppState, id: &Id) -> Reply<()> {
     added.map_err(|e| e.to_string())
 }
 
-fn name_of(state: &AppState, id: &Id) -> String {
+pub(crate) fn name_of(state: &AppState, id: &Id) -> String {
     journals::list(&state.home)
         .ok()
         .and_then(|all| all.into_iter().find(|j| j.id == *id))
