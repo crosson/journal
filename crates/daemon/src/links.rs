@@ -58,6 +58,23 @@ pub fn invite(writer: &mut Writer<'_>, uses: u16, node: &[u8; 32]) -> Result<Str
     ))
 }
 
+/// A link to the new volume an archived journal continues in, for its
+/// members: no invite needed (SPEC §7.2). The old journal's known peers
+/// are the ones likely to have it. None if it names no new volume.
+pub fn volume_link(store: &JournalStore, peers: &[[u8; 32]]) -> Option<String> {
+    let archive = store.viewer().archived()?;
+    let next = archive.successor?;
+    let mut link = format!("jrnl:{}?", id_to_hex(&next));
+    for peer in peers {
+        link.push_str(&format!("peer={}&", to_hex(peer)));
+    }
+    link.push_str(&format!("from={}", id_to_hex(&store.id())));
+    if let Some(end) = archive.snapshot {
+        link.push_str(&format!("&snapshot={}", id_to_hex(&end)));
+    }
+    Some(link)
+}
+
 /// Read a journal link. Parts we don't know are skipped, for links made
 /// by newer clients.
 pub fn read_link(link: &str) -> Result<Link, DaemonError> {
