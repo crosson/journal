@@ -43,6 +43,15 @@ impl Viewer<'_> {
             .unwrap_or_default()
     }
 
+    /// The mentions that go with the words shown: the latest edit's, or
+    /// the original's if never edited. `@[n]` points into this list.
+    pub fn shown_mentions(&self, id: &Id) -> Vec<Id> {
+        match self.latest(&self.edits(id)) {
+            Some(edit) => self.mentions(&edit),
+            None => self.mentions(id),
+        }
+    }
+
     /// Did this person star the post, as of now?
     pub fn starred(&self, post: &Id, person: &Id) -> bool {
         self.state.has_starred(post, person, &self.all)
