@@ -52,29 +52,43 @@ pub async fn remove_petname(state: State<'_, AppState>, id: String) -> Reply<()>
 }
 
 /// What someone says about themself: not unique, not trusted (SPEC §5.4).
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct ProfileOut {
     pub display_name: Option<String>,
     pub bio: Option<String>,
 }
 
-/// Every display name and bio we hold, by identity ID as hex.
+/// Every display name and bio, and a stamp for this copy of them.
+#[derive(Serialize)]
+pub struct ProfilesOut {
+    pub stamp: u64,
+    /// None when the page already has this stamp: nothing changed.
+    pub profiles: Option<BTreeMap<String, ProfileOut>>,
+}
+
+/// Every display name and bio we hold, by identity ID as hex. Reading them
+/// means a file or two per person, so they are kept until a profile
+/// changes; `since` is the stamp the page has, if any.
 #[tauri::command]
-pub async fn profiles(state: State<'_, AppState>) -> Reply<BTreeMap<String, ProfileOut>> {
+pub async fn profiles(state: State<'_, AppState>, since: Option<u64>) -> Reply<ProfilesOut> {
     let slot = state.slot();
     let opened = slot.as_ref().ok_or("no journal is open")?;
     let local = opened.local()?;
-    let found = local.identity_store.profiles().map_err(|e| e.to_string())?;
-    Ok(found
-        .into_iter()
-        .map(|(id, profile)| {
-            let out = ProfileOut {
-                display_name: profile.display_name,
-                bio: profile.bio,
-            };
-            (id_to_hex(&id), out)
-        })
-        .collect())
+    let read = || -> Reply<BTreeMap<String, ProfileOut>> {
+        let found = local.identity_store.profiles().map_err(|e| e.to_string())?;
+        Ok(found
+            .into_iter()
+            .map(|(id, profile)| {
+                let out = ProfileOut {
+                    display_name: profile.display_name,
+                    bio: profile.bio,
+                };
+                (id_to_hex(&id), out)
+            })
+            .collect())
+    };
+    let made_for = (opened.id, local.store.profile_count());
+    state.profile_cache().get(made_for, since, read)
 }
 
 /// Who someone is in the open journal.

@@ -8,7 +8,7 @@ import { secretBox, showToggle } from "./secret.js";
 import { noteLine } from "./notes.js";
 import { backupBox } from "./setuppage.js";
 import { nameFor, ownName, sigil } from "./sigil.js";
-import { isMod, isMuted, state } from "./state.js";
+import { isMod, isMuted, loadProfiles, state } from "./state.js";
 import { ago } from "./time.js";
 import { letOffButton, probationText } from "./waitingpage.js";
 import { devicesBox, mutedBox, passphraseForm } from "./yourpage.js";
@@ -210,7 +210,7 @@ function nameForm(info) {
   const save = async () => {
     if (!shown.mine.name.trim()) return hooks.report("Type a name first.");
     await api.setMyName(shown.mine.name, shown.mine.bio, secret.value);
-    state.profiles = await api.profiles();
+    await loadProfiles();
     shown.mine = null;
     hooks.report("Saved. Others see it once they sync.");
     drawPerson();

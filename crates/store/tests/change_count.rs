@@ -80,3 +80,17 @@ fn reopening_starts_at_zero() {
     let store = JournalStore::open(&folder, &journal.id(), &journal.identities, &none).unwrap();
     assert_eq!(store.change_count(), 0);
 }
+
+#[test]
+fn only_profile_changes_count_as_profile_changes() {
+    let mut journal = Journal::without_probation();
+    let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    let post = journal.add(ALICE, &new_post(topic), &[topic]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = start(&journal, &dir);
+    give(&mut store, &journal, &[topic, post]);
+    assert_eq!(store.profile_count(), 0, "posts are not names");
+    store.profile_changed();
+    assert_eq!(store.profile_count(), 1);
+    assert_eq!(store.change_count(), 2, "readers see names too");
+}

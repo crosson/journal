@@ -94,6 +94,7 @@ pub async fn set_my_name(
         let seed = seed_store::unseal(&state.home, &passphrase).map_err(|e| e.to_string())?;
         let bio = Some(bio.trim()).filter(|b| !b.is_empty());
         me::set_profile(&state.home, &seed, &mine, Some(&name), bio).map_err(|e| e.to_string())?;
+        state.forget_profiles();
         renew_soon(&state, &seed);
     }
     // Sync tells peers each log's newest entry; it must see the new one.

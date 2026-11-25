@@ -39,6 +39,8 @@ export const state = {
   petnames: {},
   // What people call themselves: identity id -> { display_name, bio }.
   profiles: {},
+  // Which copy of `profiles` we have, so unchanged ones aren't sent again.
+  profileStamp: null,
   // Whose page is showing, or null for the topics.
   personId: null,
   // The notifications page is showing.
@@ -183,7 +185,7 @@ export async function loadAll() {
   state.quotes.clear();
   state.you = await api.you();
   state.petnames = await api.petnames();
-  state.profiles = await api.profiles();
+  await loadProfiles();
   await loadMutes();
   await loadTopics();
   for (const topic of state.topics) {
@@ -193,6 +195,14 @@ export async function loadAll() {
     await loadDetail(postId);
     await markRead(postId);
   }
+}
+
+// Names and bios only come when they changed (reading them is slow in a
+// big journal).
+export async function loadProfiles() {
+  const got = await api.profiles(state.profileStamp);
+  if (got.profiles) state.profiles = got.profiles;
+  state.profileStamp = got.stamp;
 }
 
 export async function loadMutes() {
