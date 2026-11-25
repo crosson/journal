@@ -5,6 +5,7 @@
 pub mod alerts;
 pub mod archive;
 pub mod content;
+pub mod delete_local;
 pub mod devices;
 pub mod error;
 pub mod export;

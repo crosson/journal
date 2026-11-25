@@ -207,6 +207,19 @@ fn load(home: &Home, branch: u32) -> Result<MyIdentity, DaemonError> {
     })
 }
 
+/// Delete this computer's key for an identity. The empty branch folder
+/// stays, so the branch is never used again (SPEC §12.2).
+pub fn forget_key(home: &Home, branch: u32) -> Result<(), DaemonError> {
+    let folder = branch_dir(home, branch);
+    for file in ["device", "identity"] {
+        match fs::remove_file(folder.join(file)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The branch numbers in use, sorted. Other names in `me/` are ignored.
 fn branches(home: &Home) -> Result<Vec<u32>, DaemonError> {
     let mut found = Vec::new();

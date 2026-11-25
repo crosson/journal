@@ -164,15 +164,20 @@ pub fn open_timed(home: &Home, which: &str, laps: &mut Laps) -> Result<OpenJourn
 
 /// The identity of yours that you use in this journal.
 pub fn me_in(home: &Home, journal: &Id) -> Result<MyIdentity, DaemonError> {
-    let branch_text = fs::read_to_string(folder_for(home, journal).join("me"))?;
-    let branch: u32 = branch_text
-        .trim()
-        .parse()
-        .map_err(|_| DaemonError::NotYours(digest_hex(journal)))?;
+    let branch = branch_in(home, journal)?;
     me::list(home)?
         .into_iter()
         .find(|m| m.branch == branch)
         .ok_or(DaemonError::NotYours(digest_hex(journal)))
+}
+
+/// The seed branch of the identity you use in this journal.
+pub fn branch_in(home: &Home, journal: &Id) -> Result<u32, DaemonError> {
+    let branch_text = fs::read_to_string(folder_for(home, journal).join("me"))?;
+    branch_text
+        .trim()
+        .parse()
+        .map_err(|_| DaemonError::NotYours(digest_hex(journal)))
 }
 
 /// Hand an open journal over to be shared by sync and the app. Your
