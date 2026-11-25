@@ -146,6 +146,13 @@ Done when:
   admins, proposals and approvals travel inside the journal (SPEC §6.9);
   copy and paste stays as a fallback.
 
+- A new volume keeps the community's name, and the old one shows as
+  "<name> (Archived)". The info and Manage pages show the volume number
+  (SPEC §7.2).
+- From a journal's info page you can put it away (off the list, no sync,
+  kept on disk) or delete it from this computer, and bring put-away
+  journals back from the picker (SPEC §12.2).
+
 Adding a second desktop as the same person comes in step 9, with the
 same pairing a browser uses. So does "I lost this device" (SPEC §4.5):
 pairing records which cert in each journal belongs to which machine, so
