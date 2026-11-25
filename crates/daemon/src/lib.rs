@@ -30,6 +30,7 @@ pub mod node_key;
 pub mod notices;
 pub mod offline;
 pub mod peer;
+pub mod people_search;
 pub mod petnames;
 pub mod proposals;
 pub mod put_away;
