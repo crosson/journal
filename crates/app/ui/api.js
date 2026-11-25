@@ -117,3 +117,9 @@ export const changePassphrase = (old, next) => call("change_passphrase", { old, 
 export const journalInfo = () => call("journal_info");
 // An invite link for `uses` people.
 export const makeInvite = (uses) => call("make_invite", { uses });
+
+// Admins: topics. In `updateTopic`, leave out (undefined) what stays.
+export const createTopic = (title, description, modsOnly) =>
+  call("create_topic", { title, description, modsOnly });
+export const updateTopic = (topic, change) => call("update_topic", { topic, ...change });
+export const moveTopic = (topic, up) => call("move_topic", { topic, up });

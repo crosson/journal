@@ -13,6 +13,7 @@ mod forking;
 mod guard;
 mod info;
 mod join;
+mod manage;
 mod notify;
 mod people;
 mod seed;
@@ -93,6 +94,9 @@ fn main() {
             devices::change_passphrase,
             info::journal_info,
             info::make_invite,
+            manage::create_topic,
+            manage::update_topic,
+            manage::move_topic,
         ])
         .setup(|app| {
             open_window(app)?;

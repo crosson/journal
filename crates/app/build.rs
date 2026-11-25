@@ -55,6 +55,9 @@ const COMMANDS: &[&str] = &[
     "change_passphrase",
     "journal_info",
     "make_invite",
+    "create_topic",
+    "update_topic",
+    "move_topic",
 ];
 
 fn main() {

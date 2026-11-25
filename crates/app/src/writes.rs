@@ -150,7 +150,7 @@ pub async fn lock(
 }
 
 /// Sign as you in the open journal, through the lock sync shares.
-fn write(
+pub(crate) fn write(
     state: &AppState,
     action: impl FnOnce(&mut Writer<'_>) -> Result<Id, DaemonError>,
 ) -> Reply<String> {
