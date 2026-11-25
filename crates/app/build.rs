@@ -62,6 +62,7 @@ const COMMANDS: &[&str] = &[
     "remove_mod",
     "step_down",
     "revoke_member",
+    "change_settings",
 ];
 
 fn main() {

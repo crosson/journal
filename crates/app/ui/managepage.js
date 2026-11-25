@@ -5,6 +5,7 @@ import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
 import { personTools } from "./peopletools.js";
+import { resetSettings, settingsSection } from "./settingsform.js";
 import { nameFor, person } from "./sigil.js";
 import { isAdmin, isMod, state } from "./state.js";
 import { keepFocus } from "./view.js";
@@ -25,8 +26,16 @@ export function setUp(pageNode) {
   page = pageNode;
 }
 
-export async function loadManage() {
+// The journal's info, for its settings.
+let info = null;
+// Which journal the typed settings belong to.
+let shownFor = null;
+
+export async function loadManage(journal) {
   members = await api.members();
+  info = await api.journalInfo();
+  if (shownFor !== journal.id) resetSettings();
+  shownFor = journal.id;
 }
 
 export function drawManage(journal) {
@@ -35,6 +44,7 @@ export function drawManage(journal) {
   view.append(el("h1", "", `Manage ${journal.name}`));
   if (isAdmin()) view.append(...topicsSection());
   if (isMod()) view.append(...peopleSection());
+  if (isAdmin() && info) view.append(...settingsSection(info));
   // Typing in "find a member" redraws; keep the cursor where it was.
   keepFocus(() => page.replaceChildren(view));
 }

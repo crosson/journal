@@ -1,7 +1,8 @@
-//! Running the open journal: topics and people now; settings and admins
-//! come next. Core decides who may do each; these only sign.
+//! Running the open journal: topics, people, and settings; admins come
+//! next. Core decides who may do each; these only sign.
 
-use journal_core::journal::{PostRights, Role, Sweep};
+use journal_core::journal::{Admission, KnobChanges, PostRights, Role, Sweep};
+use journal_daemon::knobs;
 use journal_daemon::roles;
 use journal_daemon::topics::{self, TopicChange};
 use tauri::State;
@@ -115,4 +116,32 @@ pub async fn revoke_member(
     write(&state, |writer| {
         roles::revoke_member(writer, &target, reason, sweep, branch)
     })
+}
+
+/// Change the journal's settings. Leave out what stays the same.
+#[tauri::command]
+pub async fn change_settings(
+    state: State<'_, AppState>,
+    admission: Option<String>,
+    invite_quota: Option<u16>,
+    probation_posts: Option<u16>,
+    probation_approval: Option<bool>,
+    post_max_bytes: Option<u32>,
+    archive_warn_bytes: Option<u64>,
+) -> Reply<String> {
+    let admission = admission
+        .as_deref()
+        .map(Admission::from_name)
+        .transpose()
+        .map_err(|_| "pick how people get in")?;
+    let changes = KnobChanges {
+        protocol: None,
+        admission,
+        invite_quota,
+        probation_posts,
+        probation_approval,
+        post_max_bytes,
+        archive_warn_bytes,
+    };
+    write(&state, |writer| knobs::change_knobs(writer, changes))
 }

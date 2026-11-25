@@ -101,6 +101,7 @@ fn main() {
             manage::remove_mod,
             manage::step_down,
             manage::revoke_member,
+            manage::change_settings,
         ])
         .setup(|app| {
             open_window(app)?;

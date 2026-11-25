@@ -89,6 +89,8 @@ body {
 .manage-row .form-buttons { flex-wrap: wrap; justify-content: flex-end; }
 .manage-form { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem 0; }
 .manage-form .title-box { max-width: 30rem; }
+.number-box { max-width: 8rem; }
+.manage-form .field .hint { font-size: 0.85rem; }
 .person-tools { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
 .person-tools .manage-form { width: 100%; }
 button:disabled { opacity: 0.35; cursor: default; }
@@ -306,7 +308,7 @@ button:focus-visible, select:focus-visible {
   margin-right: 1.25rem;
 }
 
-.title-box, .text-box {
+.title-box, .text-box, .number-box {
   width: 100%;
   font: inherit;
   color: var(--text);
@@ -319,7 +321,7 @@ button:focus-visible, select:focus-visible {
 
 .title-box { font-weight: 600; }
 
-.title-box:focus, .text-box:focus {
+.title-box:focus, .text-box:focus, .number-box:focus {
   outline: none;
   border-bottom-color: var(--accent);
 }

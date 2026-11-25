@@ -131,3 +131,7 @@ export const removeMod = (target, reason) => call("remove_mod", { target, reason
 export const stepDown = (role) => call("step_down", { role });
 export const revokeMember = (target, reason, sweep, branch) =>
   call("revoke_member", { target, reason, sweep, branch });
+
+// Settings: { admission, inviteQuota, probationPosts, probationApproval,
+// postMaxBytes, archiveWarnBytes }. Leave out what stays the same.
+export const changeSettings = (changes) => call("change_settings", changes);

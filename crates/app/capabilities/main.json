@@ -21,6 +21,7 @@
     "allow-remove-mod",
     "allow-step-down",
     "allow-revoke-member",
+    "allow-change-settings",
     "allow-open-journal",
     "allow-topics",
     "allow-posts",

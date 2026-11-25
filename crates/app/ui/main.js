@@ -316,7 +316,7 @@ async function openManage() {
   leavePage();
   state.manageOpen = true;
   away.hidden = true;
-  await manage.loadManage();
+  await manage.loadManage(currentJournal);
   manage.drawManage(currentJournal);
   window.scrollTo(0, 0);
 }
@@ -347,7 +347,7 @@ async function drawCurrent() {
   } else if (state.manageOpen) {
     // What you type is kept, but a redraw would take the cursor away.
     if (!typingHere()) {
-      await manage.loadManage();
+      await manage.loadManage(currentJournal);
       manage.drawManage(currentJournal);
     }
   } else if (state.infoOpen) {
