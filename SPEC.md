@@ -632,7 +632,11 @@ Rules:
 - **Authors keep proof.** When your content is pruned, your own client keeps your copy, marked "removed by an admin", and does not serve it to peers. The kept envelope (signed by you, holding `body_hash`) plus the signed prune entry let anyone check: *this exact text was in the journal, and this admin removed it, on this date, with this reason.* Neither side can fake it. The client can export this proof.
 - **Pruned content can return in a fork** whose history doesn't include the prune: the author supplies the body, and it's accepted because it matches `body_hash`.
 - **Local disk setting — "Don't keep bodies of hidden posts":** a user may drop bodies of hidden content from their own machine. This is a local storage choice, gives no one power over anyone else, and is **off by default** (desktop, seeds, gateways), so the network keeps the evidence needed to check for mod abuse.
-- **Personal hide / mute** (client-side only, no entry): any user can hide a post or mute an identity for themselves.
+- **Personal hide / mute** (client-side only, no entry; nobody is told): any user can hide a post or mute an identity for themselves. Like petnames, these give no one power over anyone else.
+  - **Hide a post** (just for me): it drops out of your topic lists and you get no notices about it. Kept in that journal's local settings.
+  - **Mute a person:** kept once per client, not per journal, since one identity is the same person everywhere. Their posts drop out of your lists; their comments fold to one line (*"A comment from someone you muted · Show"*) so threads keep no holes; no notices from them (§12).
+  - **Mods still see the queue:** posts waiting for approval show even from people you muted, marked *(muted)*, so muting never leaves someone stuck waiting.
+  - A person's page shows *Muted · Unmute*; your page lists what you muted and hid, to undo.
 - **No shadowbans.** Every mod action is a public signed entry; the affected person can always see they were hidden and why.
 - **Ban lists are per journal.** Each community manages its own members and approvals; one journal's bans never reach another.
 
