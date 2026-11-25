@@ -77,6 +77,11 @@ const COMMANDS: &[&str] = &[
     "volumes",
     "archive_journal",
     "join_volume",
+    "put_away_journal",
+    "put_away_journals",
+    "bring_back_journal",
+    "key_kept_for",
+    "delete_journal",
 ];
 
 fn main() {

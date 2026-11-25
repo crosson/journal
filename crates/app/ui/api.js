@@ -115,6 +115,13 @@ export const changePassphrase = (old, next) => call("change_passphrase", { old, 
 
 // The open journal's info page.
 export const journalInfo = () => call("journal_info");
+// Journals on this computer (SPEC §12.2). Never the open one.
+export const putAwayJournal = (id) => call("put_away_journal", { id });
+export const putAwayJournals = () => call("put_away_journals");
+export const bringBackJournal = (id) => call("bring_back_journal", { id });
+// Names of other journals here that keep this one's key.
+export const keyKeptFor = (id) => call("key_kept_for", { id });
+export const deleteJournal = (id) => call("delete_journal", { id });
 // An invite link for `uses` people.
 export const makeInvite = (uses) => call("make_invite", { uses });
 

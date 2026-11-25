@@ -35,6 +35,7 @@ export function showCurrent(name, journal) {
 async function toggle(name, open) {
   if (list) return close();
   const journals = await api.journals();
+  const hidden = await api.putAwayJournals();
   list = el("div", "journal-list");
   list.setAttribute("role", "menu");
   for (const journal of journals) {
@@ -84,6 +85,14 @@ async function toggle(name, open) {
     });
     fork.append(el("span", "journal-name", `Fork ${shownName(current)}…`));
     list.append(fork);
+  }
+  if (hidden.length > 0) {
+    const shelf = button("journal-row start", "", () => {
+      close();
+      hooks.openPutAway();
+    });
+    shelf.append(el("span", "journal-name", `Put away journals (${hidden.length})…`));
+    list.append(shelf);
   }
   const bar = name.closest("header");
   bar.append(list);

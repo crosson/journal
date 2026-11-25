@@ -16,6 +16,11 @@ export const hooks = {
   closePerson: () => {},
   // Go to a post in its topic, open.
   showPost: async () => {},
+  // Open a journal by id (a promise).
+  openJournal: async () => {},
+  // Show the journals you put away, and go back.
+  openPutAway: () => {},
+  closePutAway: () => {},
   // Open the wizard to start a journal, or the page to join one.
   startJournal: () => {},
   joinJournal: () => {},

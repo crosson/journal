@@ -47,6 +47,8 @@ export const state = {
   infoOpen: false,
   // The page for running the journal is showing.
   manageOpen: false,
+  // The list of journals you put away is showing.
+  putAwayOpen: false,
   // A setup page (seed, passphrase) is showing. Nothing else may draw
   // over it, or what you are typing would vanish.
   setupOpen: false,
@@ -76,6 +78,7 @@ export function resetJournal() {
   state.waitingOpen = false;
   state.infoOpen = false;
   state.manageOpen = false;
+  state.putAwayOpen = false;
 }
 
 export function draft(key) {

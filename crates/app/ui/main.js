@@ -20,6 +20,7 @@ import * as finder from "./searchpage.js";
 import * as waits from "./waitingpage.js";
 import * as about from "./infopage.js";
 import * as manage from "./managepage.js";
+import * as putAway from "./putawaypage.js";
 import { searchButton } from "./bell.js";
 import { setOpening, startStatus } from "./statusbar.js";
 import { sigil } from "./sigil.js";
@@ -79,6 +80,7 @@ async function start() {
   waits.setUp(page);
   about.setUp(page);
   manage.setUp(page);
+  putAway.setUp(page);
   hooks.openManage = () => openManage().catch(report);
   hooks.refreshManage = () => manage.drawManage(currentJournal);
   hooks.closeManage = closePage;
@@ -91,6 +93,9 @@ async function start() {
   hooks.forkJournal = (parent) => forkJournal(parent).catch(report);
   hooks.startJournal = startJournal;
   hooks.joinJournal = joinJournal;
+  hooks.openJournal = openJournal;
+  hooks.openPutAway = () => openPutAway().catch(report);
+  hooks.closePutAway = closePage;
   document.getElementById("bar-right").prepend(waitingNode, searchButton(), bell);
   document.getElementById("bar-right").append(youButton);
   await begin();
@@ -287,6 +292,7 @@ function onTopics() {
     !state.searchOpen &&
     !state.waitingOpen &&
     !state.infoOpen &&
+    !state.putAwayOpen &&
     !state.manageOpen
   );
 }
@@ -301,6 +307,7 @@ function leavePage() {
   state.waitingOpen = false;
   state.infoOpen = false;
   state.manageOpen = false;
+  state.putAwayOpen = false;
 }
 
 // Show the search page; your last search is still there.
@@ -353,6 +360,16 @@ async function openInfo() {
   window.scrollTo(0, 0);
 }
 
+// The journals you put away, each with a way to bring it back.
+async function openPutAway() {
+  leavePage();
+  state.putAwayOpen = true;
+  away.hidden = true;
+  await putAway.loadPutAway();
+  putAway.drawPutAway();
+  window.scrollTo(0, 0);
+}
+
 // The page for running the journal, for admins and mods.
 async function openManage() {
   if (!currentJournal) return;
@@ -374,6 +391,7 @@ function closePage() {
   state.waitingOpen = false;
   state.infoOpen = false;
   state.manageOpen = false;
+  state.putAwayOpen = false;
   drawAll();
   window.scrollTo(0, topicsScroll);
 }
@@ -396,6 +414,9 @@ async function drawCurrent() {
   } else if (state.infoOpen) {
     await about.loadInfo(currentJournal);
     about.drawInfo();
+  } else if (state.putAwayOpen) {
+    await putAway.loadPutAway();
+    putAway.drawPutAway();
   } else if (state.noticesOpen) {
     await bells.loadNotices();
     bells.drawNotices();

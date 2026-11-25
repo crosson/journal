@@ -14,6 +14,7 @@ mod forking;
 mod guard;
 mod info;
 mod join;
+mod keeping;
 mod manage;
 mod notify;
 mod people;
@@ -114,6 +115,11 @@ fn main() {
             admins::approve_vote,
             admins::cancel_vote,
             admins::vote_to_block,
+            keeping::put_away_journal,
+            keeping::put_away_journals,
+            keeping::bring_back_journal,
+            keeping::key_kept_for,
+            keeping::delete_journal,
             volumes::start_volume,
             volumes::volumes,
             volumes::archive_journal,

@@ -13,7 +13,8 @@ import { words as syncWords } from "./statusbar.js";
 import { ago } from "./time.js";
 
 let page = null;
-// { info, sync, names, invite } as last loaded.
+// { journal, info, sync, names, others, kept, invite, deleting } as last
+// loaded. `deleting` is null, or { sure } while you are asked to confirm.
 let shown = null;
 
 const JOINING = {
@@ -29,9 +30,14 @@ export function setUp(pageNode) {
 export async function loadInfo(journal) {
   const info = await api.journalInfo();
   const sync = await api.syncState().catch(() => null);
-  const names = new Map((await api.journals()).map((j) => [j.id, shownName(j)]));
-  const invite = shown?.journal?.id === journal.id ? shown.invite : null;
-  shown = { journal, info, sync, names, invite };
+  const listed = await api.journals();
+  const names = new Map(listed.map((j) => [j.id, shownName(j)]));
+  const others = listed.filter((j) => j.id !== journal.id).map((j) => j.id);
+  const kept = await api.keyKeptFor(journal.id);
+  const same = shown?.journal?.id === journal.id;
+  const invite = same ? shown.invite : null;
+  const deleting = same ? shown.deleting : null;
+  shown = { journal, info, sync, names, others, kept, invite, deleting };
 }
 
 export function drawInfo() {
@@ -50,6 +56,7 @@ export function drawInfo() {
     ...sizeSection(info),
     ...lineageSection(info),
     ...inviteSection(),
+    ...keepingSection(journal),
   );
   page.replaceChildren(view);
 }
@@ -158,6 +165,69 @@ function inviteSection() {
     lines.push(copy);
   }
   return section("Invite someone", ...lines);
+}
+
+// Put away or delete, on this computer only (SPEC §12.2). Not while it is
+// open, so another journal opens first.
+function keepingSection(journal) {
+  const lines = [el("p", "quiet hint", "These change only this computer. Nobody is told, and you stay a member.")];
+  if (shown.others.length === 0) {
+    lines.push(el("p", "quiet hint", "To put this journal away or delete it, start or join another one first."));
+    return section("On this computer", ...lines);
+  }
+  lines.push(el("p", "quiet hint", "Put away: it leaves your list and stops syncing, but stays here. Bring it back from the journal list."));
+  const row = el("div", "form-buttons");
+  row.append(
+    button("link", "Put away", () => act(putAway(journal))),
+    button("link danger", "Delete from this computer…", () => {
+      shown.deleting = { sure: false };
+      drawInfo();
+    }),
+  );
+  lines.push(row);
+  if (shown.deleting) lines.push(deleteBox(journal));
+  return section("On this computer", ...lines);
+}
+
+function deleteBox(journal) {
+  const box = el("div", "manage-form");
+  box.append(el("p", "warning-text", "This deletes the journal from this computer: its posts, your settings, all of it. It can't be undone here. To come back, you need a new invite, and you join as someone new."));
+  const key = shown.kept.length > 0
+    ? `Your key for it stays, because ${shown.kept.join(", ")} uses the same identity.`
+    : "Your key for your identity in it is deleted too.";
+  box.append(el("p", "quiet hint", key));
+  const sure = el("label", "show-secret");
+  const check = el("input");
+  check.type = "checkbox";
+  check.checked = shown.deleting.sure;
+  check.addEventListener("change", () => {
+    shown.deleting.sure = check.checked;
+    drawInfo();
+  });
+  sure.append(check, "I understand");
+  const buttons = el("div", "form-buttons");
+  const remove = button("send", "Delete from this computer", () => act(deleteHere(journal)));
+  remove.disabled = !shown.deleting.sure;
+  buttons.append(remove, button("link", "Cancel", () => {
+    shown.deleting = null;
+    drawInfo();
+  }));
+  box.append(sure, buttons);
+  return box;
+}
+
+async function putAway(journal) {
+  const away = shown.others[0];
+  await hooks.openJournal(away);
+  await api.putAwayJournal(journal.id);
+  hooks.report(`Put away “${journal.name}”. Bring it back from the journal list.`);
+}
+
+async function deleteHere(journal) {
+  const away = shown.others[0];
+  await hooks.openJournal(away);
+  await api.deleteJournal(journal.id);
+  hooks.report(`Deleted “${journal.name}” from this computer.`);
 }
 
 // A journal's name if you have it here, else the start of its ID.

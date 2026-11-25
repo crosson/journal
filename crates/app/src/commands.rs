@@ -12,7 +12,7 @@ use journal_daemon::read::{
 };
 use journal_daemon::settings;
 use journal_daemon::sign::now_ms;
-use journal_daemon::{journals, json};
+use journal_daemon::{journals, json, put_away};
 use journal_store::SearchOrder;
 use journal_sync::net::Shared;
 use journal_sync::peers::KnownPeers;
@@ -77,7 +77,7 @@ pub struct JournalItem {
 #[tauri::command]
 pub async fn journals(state: State<'_, AppState>) -> Reply<Vec<JournalItem>> {
     state.wait_ready().await;
-    let found = journals::list(&state.home).map_err(text)?;
+    let found = put_away::shown(&state.home).map_err(text)?;
     let last = last_journal(&state);
     Ok(found
         .into_iter()
