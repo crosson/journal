@@ -48,6 +48,10 @@ fn a_new_journal_says_what_it_is_and_who_runs_it() {
         (None, None, None)
     );
     assert!(!found.archived);
+    assert_eq!(
+        found.last_admin_activity, found.last_activity,
+        "the admin posted last"
+    );
 }
 
 #[test]

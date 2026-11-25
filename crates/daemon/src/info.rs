@@ -53,6 +53,8 @@ pub struct JournalInfo {
     pub archived: bool,
     #[serde(serialize_with = "json::optional_id")]
     pub continues_in: Option<Id>,
+    /// The newest entry by anyone who is an admin now (SPEC §7.4).
+    pub last_admin_activity: Option<u64>,
 }
 
 pub fn info(store: &JournalStore, folder: &Path, now: u64) -> Result<JournalInfo, DaemonError> {
@@ -107,6 +109,12 @@ pub fn info(store: &JournalStore, folder: &Path, now: u64) -> Result<JournalInfo
         follows: lineage(ParentKind::Successor),
         archived: archive.is_some(),
         continues_in: archive.and_then(|a| a.successor),
+        last_admin_activity: store
+            .placed()
+            .iter()
+            .filter(|e| e.envelope.author.is_some_and(|a| settings.is_admin(&a)))
+            .map(|e| e.envelope.ts)
+            .max(),
     })
 }
 
