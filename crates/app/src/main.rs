@@ -110,6 +110,9 @@ fn main() {
             admins::cancel_proposal,
             admins::read_proposal,
             admins::approve_proposal,
+            admins::approve_vote,
+            admins::cancel_vote,
+            admins::vote_to_block,
         ])
         .setup(|app| {
             open_window(app)?;

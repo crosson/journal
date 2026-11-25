@@ -1,15 +1,17 @@
-//! Adding and removing admins, with approvals passed between admins by
-//! copy and paste (SPEC §6.9). With one admin, the one admin just acts.
+//! Adding and removing admins (SPEC §6.9). With one admin, the one admin
+//! just acts. With more, proposals and approvals travel inside the journal;
+//! copy and paste stays for admins who can't sync with each other.
 
 use journal_core::Id;
 use journal_core::display::{Sigil, sigil};
-use journal_core::journal::Approval;
+use journal_core::journal::{Approval, JournalFacts, Role};
 use journal_daemon::hex::id_to_hex;
 use journal_daemon::proposals::{self, MAX_OPEN, Pending, PendingProposal};
 use journal_daemon::quorum::{
     AdminChange, Proposal, approvals_needed, approve, finish, read_approval,
 };
 use journal_daemon::read::{self, MemberItem, name_of};
+use journal_daemon::votes::{self, Approved, OpenProposal};
 use journal_daemon::write::writer_for;
 use journal_daemon::{DaemonError, json};
 use serde::Serialize;
@@ -41,12 +43,74 @@ pub struct ProposalOut {
     pub approvals: usize,
 }
 
+/// A proposal inside the journal, waiting for admins to agree.
+#[derive(Serialize)]
+pub struct VoteOut {
+    #[serde(serialize_with = "json::id")]
+    pub id: Id,
+    /// "add_admin" or "remove_admin".
+    pub kind: &'static str,
+    #[serde(serialize_with = "json::id")]
+    pub target: Id,
+    pub name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub sigil: Sigil,
+    pub reason: Option<&'static str>,
+    #[serde(serialize_with = "json::id")]
+    pub proposer: Id,
+    pub proposer_name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub proposer_sigil: Sigil,
+    pub time: u64,
+    pub agreed: usize,
+    pub majority: usize,
+    pub you_agreed: bool,
+    pub yours: bool,
+}
+
 #[derive(Serialize)]
 pub struct AdminsOut {
     pub admins: Vec<MemberItem>,
     /// Other admins who must approve a change.
     pub needed: usize,
+    /// Proposals inside the journal.
+    pub votes: Vec<VoteOut>,
+    /// Copy-and-paste proposals you made.
     pub proposals: Vec<ProposalOut>,
+}
+
+/// None for an action this page doesn't show, like an archive.
+fn vote_out(open: OpenProposal, me: Option<Id>) -> Option<VoteOut> {
+    let (kind, target, reason) = match &open.action {
+        JournalFacts::RoleGrant {
+            target,
+            role: Role::Admin,
+            ..
+        } => ("add_admin", *target, None),
+        JournalFacts::RoleRevoke {
+            target,
+            role: Role::Admin,
+            reason,
+            ..
+        } => ("remove_admin", *target, reason.map(|r| r.name())),
+        _ => return None,
+    };
+    Some(VoteOut {
+        id: open.id,
+        kind,
+        target,
+        name: name_of(&target),
+        sigil: sigil(&target),
+        reason,
+        proposer: open.proposer,
+        proposer_name: name_of(&open.proposer),
+        proposer_sigil: sigil(&open.proposer),
+        time: open.time,
+        agreed: open.agreed.len(),
+        majority: open.majority,
+        you_agreed: me.is_some_and(|me| open.agreed.contains(&me)),
+        yours: me == Some(open.proposer),
+    })
 }
 
 fn describe(proposal: &Proposal, block: String, approvals: usize) -> ProposalOut {
@@ -80,7 +144,13 @@ pub async fn admins(state: State<'_, AppState>) -> Reply<AdminsOut> {
             Some(describe(&proposal, p.block, p.approvals.len()))
         })
         .collect();
+    let me = local.me.as_ref().map(|m| m.identity);
+    let votes = votes::open_proposals(&local.store)
+        .into_iter()
+        .filter_map(|open| vote_out(open, me))
+        .collect();
     Ok(AdminsOut {
+        votes,
         admins: read::members(&local.store)
             .into_iter()
             .filter(|m| m.role == Some("admin"))
@@ -91,7 +161,7 @@ pub async fn admins(state: State<'_, AppState>) -> Reply<AdminsOut> {
 }
 
 /// Make or remove an admin. Done at once when no approvals are needed;
-/// otherwise kept as a proposal. Returns true when done.
+/// otherwise proposed inside the journal. Returns true when done.
 #[tauri::command]
 pub async fn propose_admin(
     state: State<'_, AppState>,
@@ -111,21 +181,68 @@ pub async fn propose_admin(
     let opened = slot.as_ref().ok_or("no journal is open")?;
     let mut local = opened.local()?;
     let proposal = Proposal::new(local.store.id(), change).map_err(text)?;
-    if approvals_needed(&local.store) == 0 {
-        let mut writer = writer_for(&mut local).map_err(text)?;
+    let alone = approvals_needed(&local.store) == 0;
+    let mut writer = writer_for(&mut local).map_err(text)?;
+    if alone {
         finish(&mut writer, &proposal, Vec::new()).map_err(text)?;
         return Ok(true);
     }
-    let mut pending = proposals::load(&opened.folder).map_err(text)?;
-    if pending.proposals.len() >= MAX_OPEN {
-        return Err("too many open proposals; finish or cancel some first".to_string());
-    }
-    pending.proposals.push(PendingProposal {
-        block: proposal.to_block().map_err(text)?,
-        approvals: Vec::new(),
-    });
-    proposals::save(&opened.folder, &pending).map_err(text)?;
+    votes::propose(&mut writer, &proposal.facts(Vec::new())).map_err(text)?;
     Ok(false)
+}
+
+/// Say yes to a proposal in the journal. Returns true when your yes made
+/// the majority and the change was done.
+#[tauri::command]
+pub async fn approve_vote(state: State<'_, AppState>, id: String) -> Reply<bool> {
+    let id = parse_id(&id)?;
+    let slot = state.slot();
+    let opened = slot.as_ref().ok_or("no journal is open")?;
+    let mut local = opened.local()?;
+    let mut writer = writer_for(&mut local).map_err(text)?;
+    let did = votes::approve(&mut writer, &id).map_err(text)?;
+    Ok(matches!(did, Approved::Done(_)))
+}
+
+/// Withdraw your own proposal.
+#[tauri::command]
+pub async fn cancel_vote(state: State<'_, AppState>, id: String) -> Reply<()> {
+    let id = parse_id(&id)?;
+    let slot = state.slot();
+    let opened = slot.as_ref().ok_or("no journal is open")?;
+    let mut local = opened.local()?;
+    let mut writer = writer_for(&mut local).map_err(text)?;
+    votes::cancel(&mut writer, &id).map_err(text)?;
+    Ok(())
+}
+
+/// For admins who can't sync with each other: the same proposal as a
+/// block to copy, kept with your copy-and-paste proposals.
+#[tauri::command]
+pub async fn vote_to_block(state: State<'_, AppState>, id: String) -> Reply<String> {
+    let id = parse_id(&id)?;
+    let slot = state.slot();
+    let opened = slot.as_ref().ok_or("no journal is open")?;
+    let local = opened.local()?;
+    let open = votes::open_proposals(&local.store)
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or("that proposal isn't open any more")?;
+    let proposal =
+        Proposal::from_facts(opened.id, &open.action).ok_or("only admin changes can be copied")?;
+    let block = proposal.to_block().map_err(text)?;
+    let mut pending = proposals::load(&opened.folder).map_err(text)?;
+    if !pending.proposals.iter().any(|p| p.block == block) {
+        if pending.proposals.len() >= MAX_OPEN {
+            return Err("too many open proposals; finish or cancel some first".to_string());
+        }
+        pending.proposals.push(PendingProposal {
+            block: block.clone(),
+            approvals: Vec::new(),
+        });
+        proposals::save(&opened.folder, &pending).map_err(text)?;
+    }
+    Ok(block)
 }
 
 /// Add an approval another admin sent back for one of your proposals.

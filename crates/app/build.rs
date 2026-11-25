@@ -70,6 +70,9 @@ const COMMANDS: &[&str] = &[
     "cancel_proposal",
     "read_proposal",
     "approve_proposal",
+    "approve_vote",
+    "cancel_vote",
+    "vote_to_block",
 ];
 
 fn main() {

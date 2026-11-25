@@ -146,3 +146,8 @@ export const finishProposal = (block) => call("finish_proposal", { block });
 export const cancelProposal = (block) => call("cancel_proposal", { block });
 export const readProposal = (block) => call("read_proposal", { block });
 export const approveProposal = (block) => call("approve_proposal", { block });
+// Proposals inside the journal. `approveVote` resolves to true when your
+// yes made the majority and the change was done.
+export const approveVote = (id) => call("approve_vote", { id });
+export const cancelVote = (id) => call("cancel_vote", { id });
+export const voteToBlock = (id) => call("vote_to_block", { id });

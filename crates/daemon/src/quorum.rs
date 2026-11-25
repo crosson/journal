@@ -79,6 +79,35 @@ impl Proposal {
         }
     }
 
+    /// The copy-and-paste form of an admin change proposed in the journal.
+    pub fn from_facts(journal: Id, facts: &JournalFacts) -> Option<Proposal> {
+        let (change, quorum) = match facts {
+            JournalFacts::RoleGrant {
+                target,
+                role: Role::Admin,
+                quorum,
+            } => (AdminChange::Add(*target), quorum),
+            JournalFacts::RoleRevoke {
+                target,
+                role: Role::Admin,
+                reason: Some(reason),
+                quorum,
+            } => (
+                AdminChange::Remove {
+                    target: *target,
+                    reason: *reason,
+                },
+                quorum,
+            ),
+            _ => return None,
+        };
+        Some(Proposal {
+            journal,
+            change,
+            nonce: quorum.as_ref()?.nonce,
+        })
+    }
+
     /// The hash each approval signs.
     pub fn digest(&self) -> Result<Id, DaemonError> {
         let facts = self.facts(Vec::new());

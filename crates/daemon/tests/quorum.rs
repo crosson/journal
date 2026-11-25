@@ -200,3 +200,17 @@ fn removing_an_admin_takes_the_others_too() {
     .unwrap();
     assert!(!is_admin(&store, BOB));
 }
+
+#[test]
+fn a_change_proposed_in_the_journal_has_the_same_block() {
+    let journal = forum(&[ALICE, BOB]);
+    let remove = AdminChange::Remove {
+        target: BOB.id(),
+        reason: ReasonCode::Spam,
+    };
+    for change in [AdminChange::Add(CAROL.id()), remove] {
+        let proposal = Proposal::new(journal.id(), change).unwrap();
+        let facts = proposal.facts(Vec::new());
+        assert_eq!(Proposal::from_facts(journal.id(), &facts), Some(proposal));
+    }
+}
