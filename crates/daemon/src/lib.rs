@@ -28,6 +28,7 @@ pub mod offline;
 pub mod peer;
 pub mod petnames;
 pub mod read;
+pub mod roles;
 pub mod seed_store;
 pub mod server;
 pub mod settings;
