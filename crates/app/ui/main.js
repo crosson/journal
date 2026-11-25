@@ -25,6 +25,7 @@ import { searchButton } from "./bell.js";
 import { setOpening, startStatus } from "./statusbar.js";
 import { sigil } from "./sigil.js";
 import { needsRenewing } from "./yourpage.js";
+import { watchLinks } from "./links.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
@@ -132,7 +133,7 @@ async function wireUp() {
   setUpSort();
   name.replaceChildren(picker);
   await api.onJournalChanged(redrawSoon);
-  stopLinks();
+  watchLinks(page);
 }
 
 // Start a journal; open it when done, or go back if you cancel.
@@ -516,11 +517,6 @@ async function redraw() {
 
 // Links in posts never open inside the app (SPEC §8). Hover shows where
 // they go. Opening them in your browser comes later.
-function stopLinks() {
-  page.addEventListener("click", (event) => {
-    if (event.target.closest("a")) event.preventDefault();
-  });
-}
 
 start().catch((error) => {
   setOpening(false);

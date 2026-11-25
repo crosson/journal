@@ -15,6 +15,7 @@ mod guard;
 mod info;
 mod join;
 mod keeping;
+mod links;
 mod manage;
 mod mentions;
 mod muting;
@@ -118,6 +119,8 @@ fn main() {
             admins::cancel_vote,
             admins::vote_to_block,
             mentions::find_members,
+            links::check_link,
+            links::open_link,
             muting::mutes,
             muting::set_mute,
             muting::set_hidden,

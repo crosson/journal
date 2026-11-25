@@ -660,3 +660,24 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
   box-sizing: border-box;
 }
 .words .mention .person { white-space: nowrap; }
+
+/* "Open this link?" (SPEC §15): the real domain, big, then the address. */
+.link-ask {
+  position: fixed;
+  z-index: 10;
+  left: 50%;
+  bottom: calc(var(--status-h) + 1rem);
+  transform: translateX(-50%);
+  width: min(32rem, calc(100% - 2rem));
+  padding: 1rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: #20262e;
+  border: 1px solid var(--open-line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+.link-ask p { margin: 0; }
+.link-host { font-size: 1.15rem; font-weight: 600; overflow-wrap: anywhere; }
+.link-url { color: var(--quiet); font: 0.85rem/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }

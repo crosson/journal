@@ -117,6 +117,10 @@ export const changePassphrase = (old, next) => call("change_passphrase", { old, 
 
 // The open journal's info page.
 export const journalInfo = () => call("journal_info");
+// Links in posts: check one (resolves to { url, host }, the domain in
+// punycode), then open it in the browser once you say yes.
+export const checkLink = (url) => call("check_link", { url });
+export const openLink = (url) => call("open_link", { url });
 // Members whose names start with `query`, for the "@" picker. People in
 // `post` (an ID, or null) come first. At most 8, as { id, name, sigil }.
 export const findMembers = (query, post) => call("find_members", { query, post });

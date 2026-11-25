@@ -86,6 +86,8 @@ const COMMANDS: &[&str] = &[
     "set_mute",
     "set_hidden",
     "find_members",
+    "check_link",
+    "open_link",
 ];
 
 fn main() {
