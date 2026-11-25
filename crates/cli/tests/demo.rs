@@ -18,7 +18,7 @@ fn the_demo_fills_a_journal_to_browse() {
     let dir = tempfile::tempdir().unwrap();
     let (path, _) = person(&dir, "alice");
     let printed = journal(&path, &["demo"]).unwrap();
-    assert!(printed.starts_with("Made 'Demo': 79 posts"), "{printed}");
+    assert!(printed.starts_with("Made 'Demo': 80 posts"), "{printed}");
     let home = Home::at(path.clone());
     let open = journals::open(&home, "Demo").unwrap();
     let store = &open.store;
@@ -66,6 +66,26 @@ fn the_demo_fills_a_journal_to_browse() {
         .values()
         .filter(|p| p.display_name.as_deref() == Some("Sam"));
     assert_eq!((named.len(), sams.count()), (4, 2));
+
+    // A long debate, with mentions that show as names.
+    let debate = view
+        .posts
+        .iter()
+        .find(|p| p.title.starts_with("Is 5.8 GHz"))
+        .unwrap();
+    let detail = read::post(store, &debate.id).unwrap();
+    assert_eq!(detail.mentions.len(), 2);
+    let html = detail.html.unwrap();
+    assert!(html.contains(r#"data-mention="2""#), "{html}");
+    assert!(html.contains("<table>") && html.contains("href=\"https://en.wikipedia.org"));
+    let replies = read::comments(store, &debate.id, 0, now_ms()).unwrap();
+    assert_eq!(replies.comments.len(), 10);
+    assert!(
+        replies.comments.iter().all(|c| c.html.is_some()),
+        "all shown"
+    );
+    assert!(replies.comments.iter().any(|c| c.mentions.len() == 2));
+    assert!(replies.comments.iter().any(|c| !c.quotes.is_empty()));
 
     // Spread over a month, all in the past.
     let now = now_ms();

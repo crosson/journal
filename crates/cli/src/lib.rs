@@ -9,6 +9,7 @@ pub mod args;
 mod commands;
 pub mod content;
 pub mod demo;
+mod demo_debate;
 mod demo_text;
 pub mod error;
 pub mod export;
