@@ -36,6 +36,7 @@ const bell = makeBell();
 const waitingNode = waits.waitingButton();
 const renewWarning = document.getElementById("renew-warning");
 const adminWarning = document.getElementById("admin-warning");
+const archivedNote = document.getElementById("archived-note");
 const youButton = button("you-button", "", () => {
   if (state.you) hooks.openPerson(state.you.id);
 });
@@ -188,6 +189,22 @@ async function openJournal(id) {
   await warnIfNoAdmins();
 }
 
+// An archived journal is read-only for good; say where it went (SPEC §7.2).
+async function noteIfArchived(info) {
+  archivedNote.hidden = true;
+  if (!info.archived) return;
+  archivedNote.replaceChildren("This journal is archived and read-only. ");
+  if (info.continues_in) {
+    const here = (await api.journals()).find((j) => j.id === info.continues_in);
+    if (here) {
+      archivedNote.append(button("link", `Go to ${here.name}`, () => openJournal(here.id).catch(report)));
+    } else {
+      archivedNote.append(`It continues in ${info.continues_in.slice(0, 12)}…, which isn't here yet.`);
+    }
+  }
+  archivedNote.hidden = false;
+}
+
 // After 6 months with nothing from any admin, say so, with a way out
 // (SPEC §7.4). Times are claims, so this only ever shows a note.
 const NO_ADMINS_MS = 182 * 24 * 60 * 60 * 1000;
@@ -195,6 +212,7 @@ const NO_ADMINS_MS = 182 * 24 * 60 * 60 * 1000;
 async function warnIfNoAdmins() {
   adminWarning.hidden = true;
   const info = await api.journalInfo();
+  await noteIfArchived(info);
   const admins = info.staff.filter((m) => m.role === "admin").length;
   const quiet = info.last_admin_activity === null
     || Date.now() - info.last_admin_activity > NO_ADMINS_MS;

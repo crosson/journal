@@ -37,17 +37,20 @@ pub struct Joined {
     pub entries: usize,
 }
 
-/// Join with this link, from its peers and `via`.
+/// Join with this link, from its peers and `via`. For a fork or new
+/// volume, `parent_open` is the journal it came from if the caller already
+/// has it open (the app does); otherwise it is opened here.
 pub async fn join_online(
     home: &Home,
     seed: &Seed,
     link_text: &str,
     via: Option<Via>,
     node: &Node,
+    parent_open: Option<Shared>,
 ) -> Result<Joined, DaemonError> {
     let link = read_link(link_text)?;
     if let (None, Some(parent)) = (link.secret, link.from) {
-        return join_fork_online(home, &link, parent, via, node).await;
+        return join_fork_online(home, &link, parent, parent_open, via, node).await;
     }
     let secret = link.secret.ok_or(DaemonError::NoInviteInLink)?;
     let entry = link.entry.ok_or(DaemonError::NoEntryInLink)?;

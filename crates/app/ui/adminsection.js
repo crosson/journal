@@ -24,6 +24,11 @@ export async function loadAdmins() {
   shown = await api.admins();
 }
 
+// Other admins who must agree to an admin change or an archive.
+export function approvalsNeeded() {
+  return shown?.needed ?? 0;
+}
+
 export function adminsSection() {
   if (!shown) return [];
   const lines = [el("h2", "", "Admins")];
@@ -95,6 +100,9 @@ function byHandSection() {
 
 // "Make ~x an admin", in words.
 function what(proposal) {
+  if (proposal.kind === "archive") {
+    return proposal.target ? "Archive this journal; it continues in a new volume" : "Archive this journal";
+  }
   const name = nameFor(proposal.target, proposal.name);
   if (proposal.kind === "add_admin") return `Make ${name} an admin`;
   const why = proposal.reason ? ` (${proposal.reason.replaceAll("_", " ")})` : "";

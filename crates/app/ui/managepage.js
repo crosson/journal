@@ -4,9 +4,10 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
-import { adminsSection, loadAdmins } from "./adminsection.js";
+import { adminsSection, approvalsNeeded, loadAdmins } from "./adminsection.js";
 import { personTools } from "./peopletools.js";
 import { resetSettings, settingsSection } from "./settingsform.js";
+import { loadVolumes, volumeSection } from "./volumesection.js";
 import { nameFor, person } from "./sigil.js";
 import { isAdmin, isMod, state } from "./state.js";
 import { keepFocus } from "./view.js";
@@ -35,7 +36,10 @@ let shownFor = null;
 export async function loadManage(journal) {
   members = await api.members();
   info = await api.journalInfo();
-  if (isAdmin()) await loadAdmins();
+  if (isAdmin()) {
+    await loadAdmins();
+    await loadVolumes();
+  }
   if (shownFor !== journal.id) resetSettings();
   shownFor = journal.id;
 }
@@ -48,6 +52,7 @@ export function drawManage(journal) {
   if (isMod()) view.append(...peopleSection());
   if (isAdmin()) view.append(...adminsSection());
   if (isAdmin() && info) view.append(...settingsSection(info));
+  if (isAdmin()) view.append(...volumeSection(journal, approvalsNeeded()));
   // Typing in "find a member" redraws; keep the cursor where it was.
   keepFocus(() => page.replaceChildren(view));
 }

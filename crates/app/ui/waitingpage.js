@@ -83,7 +83,11 @@ function voteRow(vote) {
   const meta = el("div", "meta");
   meta.append(person(vote.proposer, vote.proposer_name, vote.proposer_sigil), ` proposes · ${ago(vote.time)}`);
   const name = vote.name;
-  const words = vote.kind === "add_admin" ? `Make ${name} an admin` : `Remove ${name} as admin`;
+  const words = {
+    add_admin: `Make ${name} an admin`,
+    remove_admin: `Remove ${name} as admin`,
+    archive: "Archive this journal",
+  }[vote.kind] ?? vote.kind;
   const buttons = el("div", "form-buttons");
   buttons.append(button("link", "Open on the Manage page", () => hooks.openManage()));
   row.append(meta, el("div", "held-title", `${words} · ${vote.agreed} of ${vote.majority} agree`), buttons);

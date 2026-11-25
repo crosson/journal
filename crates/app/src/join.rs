@@ -8,6 +8,7 @@ use journal_core::Id;
 use journal_core::display::sigil;
 use journal_daemon::hex::id_to_hex;
 use journal_daemon::journals;
+use journal_daemon::links::read_link;
 use journal_daemon::net_join::join_online;
 use journal_daemon::offline;
 use journal_daemon::peer::parse_via;
@@ -57,10 +58,16 @@ pub async fn join_journal(
                 .map(|v| parse_via(v.trim()))
                 .transpose()
                 .map_err(|e| e.to_string())?;
+            // A fork or new volume is built from a journal the app has open.
+            let parent_open = read_link(&link)
+                .ok()
+                .and_then(|l| l.from)
+                .and_then(|from| state.server().as_ref().and_then(|s| s.journal(&from)));
             let server = state
                 .take_server()
                 .ok_or("sync isn't running, so you can't join over the network")?;
-            let joined = join_online(&state.home, &seed, &link, via, server.node()).await;
+            let joined =
+                join_online(&state.home, &seed, &link, via, server.node(), parent_open).await;
             state.set_server(Some(server));
             let joined = joined.map_err(|e| e.to_string())?;
             (joined.journal, joined.member)

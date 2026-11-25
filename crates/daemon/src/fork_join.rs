@@ -9,22 +9,26 @@ use journal_core::Id;
 use journal_core::journal::Identities;
 use journal_store::{IdentityStore, JournalStore};
 use journal_sync::join::{JoinLogin, Start};
+use journal_sync::net::Shared;
+use journal_sync::peers::KnownPeers;
 use journal_sync::session::Me;
 
 use crate::Home;
 use crate::error::DaemonError;
 use crate::hex::digest_hex;
-use crate::journals::{self, OpenJournal, folder_for, my_ids};
+use crate::journals::{self, folder_for, my_ids};
 use crate::links::Link;
 use crate::me::MyIdentity;
 use crate::net_join::{FirstSync, Joined, fetch_from_any, first_sync, journal_name, peers_to_try};
 use crate::peer::Via;
 
-/// Join the fork in `link`, made from `parent`, which you must have here.
+/// Join the fork or new volume in `link`, made from `parent`, which you
+/// must have here. `parent_open` is it, if you have it open already.
 pub async fn join_fork_online(
     home: &Home,
     link: &Link,
     parent: Id,
+    parent_open: Option<Shared>,
     via: Option<Via>,
     node: &Node,
 ) -> Result<Joined, DaemonError> {
@@ -32,14 +36,20 @@ pub async fn join_fork_online(
     if folder.exists() {
         return Err(DaemonError::AlreadyHere);
     }
-    let OpenJournal {
-        store: parent_store,
-        me: MyIdentity { branch, id, device },
-        ..
-    } = journals::open(home, &digest_hex(&parent)).map_err(|error| match error {
-        DaemonError::NoSuchJournal(_) => DaemonError::NeedParent(digest_hex(&parent)),
+    let need_parent = |error| match error {
+        DaemonError::NoSuchJournal(_) | DaemonError::NotYours(_) => {
+            DaemonError::NeedParent(digest_hex(&parent))
+        }
         other => other,
-    })?;
+    };
+    let parent_shared = match parent_open {
+        Some(shared) => shared,
+        None => {
+            let open = journals::open(home, &digest_hex(&parent)).map_err(need_parent)?;
+            journals::share(home, open, KnownPeers::new())?
+        }
+    };
+    let MyIdentity { branch, id, device } = journals::me_in(home, &parent).map_err(need_parent)?;
     let identity_store = IdentityStore::open(&home.identities_dir())?;
     let login = JoinLogin {
         me: Me {
@@ -53,8 +63,14 @@ pub async fn join_fork_online(
     };
     let peers = peers_to_try(link, via);
     let (start, from) = fetch_from_any(node, &peers, link.journal, &login).await?;
-    let made = start_fork(home, link, branch, &start, &parent_store, identity_store);
-    drop(parent_store);
+    // The parent is locked only while the fork is built, never across a wait.
+    let made = match parent_shared.lock() {
+        Ok(held) => start_fork(home, link, branch, &start, &held.store, identity_store),
+        Err(_) => Err(DaemonError::Network(
+            "the parent journal stopped working".into(),
+        )),
+    };
+    drop(parent_shared);
     let result = match made {
         Ok((store, identity_store, identities)) => {
             let first = FirstSync {

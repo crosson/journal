@@ -51,7 +51,7 @@ async fn join(
 ) -> Result<(), CliError> {
     let seed = crate::seed_file::read_seed(home)?;
     let node = Node::start(node_key(home)?, network).await?;
-    let joined = join_online(home, &seed, link, via, &node).await;
+    let joined = join_online(home, &seed, link, via, &node, None).await;
     node.close().await;
     let joined = joined?;
     writeln!(out, "Joined {}", digest_hex(&joined.journal))?;
