@@ -1,0 +1,138 @@
+// Admins on the Manage page (SPEC §6.9): who they are, the warning when
+// there are few, your open proposals, and approving someone else's.
+// Proposals and approvals go between admins by copy and paste.
+
+import * as api from "./api.js";
+import { button, el } from "./dom.js";
+import { act, hooks } from "./hooks.js";
+import { copyText } from "./setuppage.js";
+import { nameFor, person } from "./sigil.js";
+
+// What the daemon said: { admins, needed, proposals }.
+let shown = null;
+// Approval blocks typed in, by proposal block.
+const pasted = new Map();
+// Approving someone else's proposal: what you pasted, what it does, and
+// the approval block to send back.
+const incoming = { text: "", read: null, reply: null };
+
+export async function loadAdmins() {
+  shown = await api.admins();
+}
+
+export function adminsSection() {
+  if (!shown) return [];
+  const lines = [el("h2", "", "Admins")];
+  const count = shown.admins.length;
+  if (count < 3) {
+    const word = count === 1 ? "1 admin" : `${count} admins`;
+    lines.push(el("p", "warning-text", `This journal has ${word}. Losing or leaking one key could lock you out or hand over control. Three admins is safest.`));
+  }
+  for (const admin of shown.admins) {
+    const row = el("div", "info-line");
+    row.append(person(admin.id, admin.name, admin.sigil));
+    lines.push(row);
+  }
+  const rule = shown.needed === 0
+    ? "You are the only admin, so changes to the admins happen at once."
+    : `Adding or removing an admin needs ${shown.needed} other admin${shown.needed === 1 ? "" : "s"} to approve.`;
+  lines.push(el("p", "quiet hint", `${rule} Make or remove admins from the People list above.`));
+  for (const proposal of shown.proposals) lines.push(proposalBox(proposal));
+  lines.push(...incomingBox());
+  return lines;
+}
+
+// "Make ~x an admin", in words.
+function what(proposal) {
+  const name = nameFor(proposal.target, proposal.name);
+  if (proposal.kind === "add_admin") return `Make ${name} an admin`;
+  const why = proposal.reason ? ` (${proposal.reason.replaceAll("_", " ")})` : "";
+  return `Remove ${name} as admin${why}`;
+}
+
+function proposalBox(proposal) {
+  const box = el("div", "manage-form proposal");
+  box.append(el("div", "manage-title", what(proposal)));
+  const ready = proposal.approvals >= shown.needed;
+  box.append(el("p", ready ? "" : "quiet", `${proposal.approvals} of ${shown.needed} approvals in.`));
+  box.append(el("p", "quiet hint", "Send this to the other admins. They paste it on their Manage page and send back an approval."));
+  box.append(el("code", "invite-link", proposal.block));
+  const copy = el("div", "form-buttons");
+  copy.append(button("link", "Copy", () => act(copyText(proposal.block, "Copied. Send it to the other admins."))));
+  box.append(copy);
+  const answer = el("input", "title-box");
+  answer.placeholder = "Paste an approval (jrnl-approve:…)";
+  answer.value = pasted.get(proposal.block) ?? "";
+  answer.dataset.field = `approval:${proposal.block.slice(-16)}`;
+  answer.addEventListener("input", () => pasted.set(proposal.block, answer.value));
+  const add = async () => {
+    await api.addApproval(proposal.block, pasted.get(proposal.block) ?? "");
+    pasted.delete(proposal.block);
+    await reload();
+  };
+  const finish = async () => {
+    await api.finishProposal(proposal.block);
+    hooks.report("Done. Everyone sees it once they sync.");
+    await hooks.refresh();
+  };
+  const cancel = async () => {
+    await api.cancelProposal(proposal.block);
+    await reload();
+  };
+  const buttons = el("div", "form-buttons");
+  buttons.append(answer, button("link", "Add", () => act(add())));
+  box.append(buttons);
+  const end = el("div", "form-buttons");
+  const doIt = button("send", "Do it", () => act(finish()));
+  doIt.disabled = !ready;
+  end.append(doIt, button("link", "Cancel proposal", () => act(cancel())));
+  box.append(end);
+  return box;
+}
+
+function incomingBox() {
+  const lines = [el("h2", "", "Approve another admin's proposal")];
+  const box = el("textarea", "text-box");
+  box.rows = 2;
+  box.placeholder = "Paste a proposal (jrnl-propose:…)";
+  box.value = incoming.text;
+  box.dataset.field = "manage:incoming";
+  box.addEventListener("input", () => {
+    incoming.text = box.value;
+    incoming.read = null;
+    incoming.reply = null;
+  });
+  lines.push(box);
+  if (!incoming.read) {
+    const read = async () => {
+      incoming.read = await api.readProposal(incoming.text);
+      hooks.refreshManage();
+    };
+    const row = el("div", "form-buttons");
+    row.append(button("link", "Read it", () => act(read())));
+    lines.push(row);
+    return lines;
+  }
+  lines.push(el("p", "manage-title", `${what(incoming.read)}?`));
+  if (!incoming.reply) {
+    const yes = async () => {
+      incoming.reply = await api.approveProposal(incoming.text);
+      hooks.refreshManage();
+    };
+    const row = el("div", "form-buttons");
+    row.append(button("send", "Approve", () => act(yes())));
+    lines.push(row);
+    return lines;
+  }
+  lines.push(el("p", "quiet hint", "Send this back to the admin who asked."));
+  lines.push(el("code", "invite-link", incoming.reply));
+  const row = el("div", "form-buttons");
+  row.append(button("link", "Copy", () => act(copyText(incoming.reply, "Copied. Send it back."))));
+  lines.push(row);
+  return lines;
+}
+
+async function reload() {
+  await loadAdmins();
+  hooks.refreshManage();
+}

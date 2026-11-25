@@ -35,6 +35,7 @@ const seedWarning = document.getElementById("seed-warning");
 const bell = makeBell();
 const waitingNode = waits.waitingButton();
 const renewWarning = document.getElementById("renew-warning");
+const adminWarning = document.getElementById("admin-warning");
 const youButton = button("you-button", "", () => {
   if (state.you) hooks.openPerson(state.you.id);
 });
@@ -184,6 +185,23 @@ async function openJournal(id) {
   }
   await showAway();
   await warnIfRenewing();
+  await warnIfNoAdmins();
+}
+
+// After 6 months with nothing from any admin, say so, with a way out
+// (SPEC §7.4). Times are claims, so this only ever shows a note.
+const NO_ADMINS_MS = 182 * 24 * 60 * 60 * 1000;
+
+async function warnIfNoAdmins() {
+  adminWarning.hidden = true;
+  const info = await api.journalInfo();
+  const admins = info.staff.filter((m) => m.role === "admin").length;
+  const quiet = info.last_admin_activity === null
+    || Date.now() - info.last_admin_activity > NO_ADMINS_MS;
+  if (info.archived || (admins > 0 && !quiet)) return;
+  adminWarning.replaceChildren("This journal has no active admins. ");
+  adminWarning.append(button("link", "Start a fork", () => hooks.forkJournal(currentJournal)));
+  adminWarning.hidden = false;
 }
 
 // Your sigil in the bar opens your own page.

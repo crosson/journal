@@ -7,7 +7,7 @@ import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
 import { isAdmin, isMod, state } from "./state.js";
 
-// id -> which form is open: "remove", "unmod", or "stepdown".
+// id -> which form is open: "remove", "unmod", "unadmin", or "stepdown".
 const asking = new Map();
 // What the remove form holds, by id.
 const removing = new Map();
@@ -20,6 +20,7 @@ export function personTools(who, admins, redraw) {
   if (form === "remove") box.append(removeForm(who, redraw));
   else if (form === "unmod") box.append(unmodForm(who, redraw));
   else if (form === "stepdown") box.append(stepDownForm(who, admins, redraw));
+  else if (form === "unadmin") box.append(unadminForm(who, redraw));
   else box.append(...toolButtons(who, redraw));
   return box;
 }
@@ -53,6 +54,12 @@ function toolButtons(who, redraw) {
   if (!who.member || you) return buttons;
   if (who.role === null && isAdmin()) {
     buttons.push(button("link", "Make mod", () => act(done(who.id, api.grantMod(who.id)))));
+  }
+  if (who.role !== "admin" && isAdmin()) {
+    buttons.push(button("link", "Make admin", () => act(propose(who.id, api.proposeAdmin(who.id, true, null)))));
+  }
+  if (who.role === "admin" && isAdmin()) {
+    buttons.push(button("link", "Remove as admin…", () => open(who.id, "unadmin", redraw)));
   }
   if (who.role === "mod" && isAdmin()) {
     buttons.push(button("link", "Remove as mod…", () => open(who.id, "unmod", redraw)));
@@ -131,6 +138,33 @@ function unmodForm(who, redraw) {
   const buttons = el("div", "form-buttons");
   buttons.append(
     button("send", "Remove as mod", () => act(done(who.id, api.removeMod(who.id, reason)))),
+    button("link", "Cancel", () => close(who.id, redraw)),
+  );
+  form.append(buttons);
+  return form;
+}
+
+// An admin change: done at once with one admin, else a proposal.
+async function propose(id, work) {
+  const doneNow = await work;
+  asking.delete(id);
+  hooks.report(doneNow
+    ? "Done. Everyone sees it once they sync."
+    : "Proposal made. Send it to the other admins from Manage › Admins.");
+  await hooks.refresh();
+}
+
+function unadminForm(who, redraw) {
+  let reason = "other";
+  const form = el("div", "manage-form");
+  form.append(el("p", "quiet hint", `${who.name} stays a member. With other admins, they must approve first.`));
+  form.append(labelled("Why", reasonPicker(reason, (picked) => {
+    reason = picked;
+  })));
+  const buttons = el("div", "form-buttons");
+  const go = () => propose(who.id, api.proposeAdmin(who.id, false, reason));
+  buttons.append(
+    button("send", "Remove as admin", () => act(go())),
     button("link", "Cancel", () => close(who.id, redraw)),
   );
   form.append(buttons);
