@@ -720,7 +720,7 @@ Validation needs only facts, which live in the envelope (§13.1). Words live in 
 **Delivery:**
 - Online with the app open: live iroh sync → notifications within seconds.
 - App closed: nothing until next sync; on launch, a catch-up summary (*"While you were away: 12 replies, 3 mentions, 1 mod action"*).
-- Desktop: optional system-tray background sync with native OS notifications.
+- v1 shows notifications only inside the app (the bell). OS pop-ups and background sync from the system tray are a v2 candidate.
 
 **Settings (local):** per-journal level — all activity / replies & mentions (default) / none; watch/unwatch posts (your own posts auto-watched); read state local (cross-device sync later).
 
@@ -1119,6 +1119,7 @@ Out of scope for v1:
 - Media hosting.
 - Directories / discovery features (communities advertise themselves).
 - Mobile push notifications.
+- Desktop OS notification pop-ups and system-tray background sync (a v2 candidate, §12.1).
 - Protocol-level "mark as solution" or other per-community features.
 - Social recovery (guardians) — rejected as ripe for abuse; lost identities start over.
 - IP address masking (users handle this themselves).
