@@ -88,7 +88,8 @@ export function resetJournal() {
 
 export function draft(key) {
   if (!state.drafts.has(key)) {
-    state.drafts.set(key, { title: "", text: "", quotes: [] });
+    // `picks`: mention labels in the text, and who each one means.
+    state.drafts.set(key, { title: "", text: "", quotes: [], picks: {} });
   }
   return state.drafts.get(key);
 }

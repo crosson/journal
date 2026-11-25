@@ -44,6 +44,7 @@
     "allow-mutes",
     "allow-set-mute",
     "allow-set-hidden",
+    "allow-find-members",
     "allow-open-journal",
     "allow-topics",
     "allow-posts",

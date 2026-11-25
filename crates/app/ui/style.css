@@ -616,3 +616,47 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
   border-left: 2px solid var(--open-line);
 }
 .post-body > .comments .comment:first-child { border-top: none; }
+
+/* Mentions (SPEC §12.1): the "@" picker under a text box, and names in
+   posts. */
+.writer { position: relative; }
+.mention-list {
+  position: absolute;
+  z-index: 5;
+  min-width: 16rem;
+  max-width: calc(100% - 1rem);
+  margin: 0;
+  padding: 0.3rem 0;
+  list-style: none;
+  background: #20262e;
+  border: 1px solid var(--open-line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+.mention-list li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mention-list li.on { background: #2c3642; }
+.mention-list .why { color: var(--quiet); font-size: 0.8rem; margin-left: auto; padding-left: 1rem; }
+.mention-list .foot {
+  color: var(--quiet);
+  font-size: 0.78rem;
+  cursor: default;
+  border-top: 1px solid var(--line);
+  margin-top: 0.25rem;
+}
+.mention-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  box-sizing: border-box;
+}
+.words .mention .person { white-space: nowrap; }

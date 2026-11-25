@@ -16,6 +16,7 @@ mod info;
 mod join;
 mod keeping;
 mod manage;
+mod mentions;
 mod muting;
 mod notify;
 mod people;
@@ -116,6 +117,7 @@ fn main() {
             admins::approve_vote,
             admins::cancel_vote,
             admins::vote_to_block,
+            mentions::find_members,
             muting::mutes,
             muting::set_mute,
             muting::set_hidden,

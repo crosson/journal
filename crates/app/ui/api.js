@@ -117,6 +117,9 @@ export const changePassphrase = (old, next) => call("change_passphrase", { old, 
 
 // The open journal's info page.
 export const journalInfo = () => call("journal_info");
+// Members whose names start with `query`, for the "@" picker. People in
+// `post` (an ID, or null) come first. At most 8, as { id, name, sigil }.
+export const findMembers = (query, post) => call("find_members", { query, post });
 // Personal hide and mute, only on this computer (SPEC §9.5).
 // Resolves to { people: [{ id, name, sigil }], posts: [{ id, title }] }.
 export const mutes = () => call("mutes");

@@ -57,7 +57,7 @@ async function editPost(post) {
   if (!state.details.has(post.id)) await loadDetail(post.id);
   state.postOpen.add(post.id);
   const detail = state.details.get(post.id).detail;
-  forms.startEdit(post.id, detail.item.title, detail.words, post.topic);
+  forms.startEdit(post.id, detail.item.title, detail.words, post.topic, detail.mentions);
   await api.setDrawer(post.id, true);
 }
 

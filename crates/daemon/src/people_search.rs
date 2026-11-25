@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use journal_core::Id;
 use journal_core::display::{Sigil, sigil};
-use journal_store::{IdentityStore, JournalStore};
+use journal_store::{IdentityStore, JournalStore, Page};
+
+use crate::error::DaemonError;
 use serde::Serialize;
 
 use crate::hex::id_from_hex;
@@ -16,6 +18,9 @@ use crate::read::name_of;
 
 /// The most people one search returns.
 pub const MAX_FOUND: usize = 8;
+
+/// How many of a post's comments we look at to find who is in it.
+const LOOK_AT_COMMENTS: usize = 500;
 
 /// A member, with the names you might type to find them. Built once.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,4 +135,25 @@ fn matches_name(name: &str, wanted: &str) -> bool {
         || name
             .split(|c: char| c.is_whitespace() || c == '-' || c == '(')
             .any(|word| word.starts_with(wanted))
+}
+
+/// Who is in a post: its author and the first few hundred commenters.
+pub fn people_in_post(
+    store: &JournalStore,
+    post: &Id,
+    now: u64,
+) -> Result<BTreeSet<Id>, DaemonError> {
+    let index = store.index();
+    let mut found = BTreeSet::new();
+    if let Some(row) = index.post_row(post)? {
+        found.insert(row.author);
+    }
+    let page = Page {
+        skip: 0,
+        count: LOOK_AT_COMMENTS,
+    };
+    for row in index.comment_rows(post, now, page)? {
+        found.insert(row.author);
+    }
+    Ok(found)
 }

@@ -83,7 +83,7 @@ export function commentChoices(post, comment) {
     choices.push({ label: "Quote", run: () => addQuote(post, comment.id) });
   }
   if (isMine(comment) && !comment.note) {
-    const edit = () => startEdit(comment.id, null, comment.words, post.topic);
+    const edit = () => startEdit(comment.id, null, comment.words, post.topic, comment.mentions);
     choices.push({ label: "Edit", run: edit });
   }
   if (isMine(comment) && comment.note?.status !== "deleted") {

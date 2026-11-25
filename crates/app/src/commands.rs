@@ -179,6 +179,7 @@ pub async fn open_journal(state: State<'_, AppState>, id: String) -> Reply<Journ
         folder,
         local,
         settings,
+        people: None,
     });
     Ok(JournalEntry {
         id: id_to_hex(&id),

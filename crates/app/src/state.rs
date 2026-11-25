@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
+use std::time::Instant;
 
 use tokio::sync::watch;
 
@@ -11,6 +12,7 @@ use journal_daemon::Home;
 use journal_daemon::alerts::Alerts;
 use journal_daemon::home::default_home;
 use journal_daemon::mutes::{self, Muted, Mutes};
+use journal_daemon::people_search::Candidate;
 use journal_daemon::petnames::{self, Petnames};
 use journal_daemon::server::Server;
 use journal_daemon::settings::{self, Settings};
@@ -23,6 +25,15 @@ pub struct Opened {
     pub folder: PathBuf,
     pub local: Shared,
     pub settings: Settings,
+    /// Members and their names, for the mention picker. Made on the first
+    /// `@`, then kept a while so each keystroke is quick.
+    pub people: Option<PeopleList>,
+}
+
+pub struct PeopleList {
+    pub made: Instant,
+    pub members: usize,
+    pub list: Vec<Candidate>,
 }
 
 impl Opened {
