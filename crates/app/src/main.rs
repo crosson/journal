@@ -97,6 +97,10 @@ fn main() {
             manage::create_topic,
             manage::update_topic,
             manage::move_topic,
+            manage::grant_mod,
+            manage::remove_mod,
+            manage::step_down,
+            manage::revoke_member,
         ])
         .setup(|app| {
             open_window(app)?;

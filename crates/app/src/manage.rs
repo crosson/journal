@@ -1,13 +1,14 @@
-//! Running the open journal: topics now; people, settings, and admins
+//! Running the open journal: topics and people now; settings and admins
 //! come next. Core decides who may do each; these only sign.
 
-use journal_core::journal::PostRights;
+use journal_core::journal::{PostRights, Role, Sweep};
+use journal_daemon::roles;
 use journal_daemon::topics::{self, TopicChange};
 use tauri::State;
 
 use crate::commands::parse_id;
 use crate::state::AppState;
-use crate::writes::write;
+use crate::writes::{parse_reason, write};
 
 type Reply<T> = Result<T, String>;
 
@@ -69,4 +70,49 @@ pub async fn move_topic(state: State<'_, AppState>, topic: String, up: bool) -> 
         Ok(topic)
     })?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn grant_mod(state: State<'_, AppState>, target: String) -> Reply<String> {
+    let target = parse_id(&target)?;
+    write(&state, |writer| roles::grant_mod(writer, &target))
+}
+
+#[tauri::command]
+pub async fn remove_mod(
+    state: State<'_, AppState>,
+    target: String,
+    reason: String,
+) -> Reply<String> {
+    let target = parse_id(&target)?;
+    let reason = parse_reason(&reason)?;
+    write(&state, |writer| roles::remove_mod(writer, &target, reason))
+}
+
+/// Give up your own role: "mod" or "admin".
+#[tauri::command]
+pub async fn step_down(state: State<'_, AppState>, role: String) -> Reply<String> {
+    let role = match role.as_str() {
+        "mod" => Role::Mod,
+        "admin" => Role::Admin,
+        _ => return Err("that is not a role".to_string()),
+    };
+    write(&state, |writer| roles::step_down(writer, role))
+}
+
+/// Remove a member. `sweep` is "none", "hide", or "prune".
+#[tauri::command]
+pub async fn revoke_member(
+    state: State<'_, AppState>,
+    target: String,
+    reason: String,
+    sweep: String,
+    branch: bool,
+) -> Reply<String> {
+    let target = parse_id(&target)?;
+    let reason = parse_reason(&reason)?;
+    let sweep = Sweep::from_name(&sweep).map_err(|_| "pick what to do with their posts")?;
+    write(&state, |writer| {
+        roles::revoke_member(writer, &target, reason, sweep, branch)
+    })
 }

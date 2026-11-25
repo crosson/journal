@@ -58,6 +58,10 @@ const COMMANDS: &[&str] = &[
     "create_topic",
     "update_topic",
     "move_topic",
+    "grant_mod",
+    "remove_mod",
+    "step_down",
+    "revoke_member",
 ];
 
 fn main() {

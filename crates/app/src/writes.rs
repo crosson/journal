@@ -162,6 +162,6 @@ pub(crate) fn write(
     Ok(id_to_hex(&id))
 }
 
-fn parse_reason(name: &str) -> Reply<ReasonCode> {
+pub(crate) fn parse_reason(name: &str) -> Reply<ReasonCode> {
     ReasonCode::from_name(name).map_err(|_| "pick a reason".to_string())
 }

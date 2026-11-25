@@ -123,3 +123,11 @@ export const createTopic = (title, description, modsOnly) =>
   call("create_topic", { title, description, modsOnly });
 export const updateTopic = (topic, change) => call("update_topic", { topic, ...change });
 export const moveTopic = (topic, up) => call("move_topic", { topic, up });
+
+// People. Reasons are "spam", "off_topic", "rules", or "other"; a sweep
+// is "none", "hide", or "prune".
+export const grantMod = (target) => call("grant_mod", { target });
+export const removeMod = (target, reason) => call("remove_mod", { target, reason });
+export const stepDown = (role) => call("step_down", { role });
+export const revokeMember = (target, reason, sweep, branch) =>
+  call("revoke_member", { target, reason, sweep, branch });
