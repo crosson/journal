@@ -28,6 +28,7 @@ pub mod notices;
 pub mod offline;
 pub mod peer;
 pub mod petnames;
+pub mod quorum;
 pub mod read;
 pub mod roles;
 pub mod seed_store;
