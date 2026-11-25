@@ -967,7 +967,7 @@ SQLite and signature verification handle GB-scale journals easily on desktop (Ed
 
 ### 14.2 Peer discovery (in order)
 1. Peers listed in the journal link (bootstrap)
-2. **Peer exchange** — connected peers share known peers per journal (`PEERS`, only inside a subscribed session, so after the login for a private journal; at most 64 at a time). A client remembers at most 64 peers per journal. It never forgets a peer just for being unreachable (a laptop asleep overnight must be found again): each miss in a row doubles the wait before the next try, up to once an hour, and reaching the peer resets it. At startup it tries every known peer once. When the list is full, a new peer replaces the one with the most misses, so fake node IDs cost at most one dial an hour each and real peers push them out.
+2. **Peer exchange** — connected peers share known peers per journal (`PEERS`, only inside a subscribed session, so after the login for a private journal; at most 64 at a time). A client remembers at most 64 peers per journal. It never forgets a peer just for being unreachable (a laptop asleep overnight must be found again): each miss in a row doubles the wait before the next try, up to once an hour, and reaching the peer resets it. At startup it tries every known peer once. When the list is full, a new peer replaces the one with the most misses, but never one that answered last time; so fake node IDs cost at most one dial an hour each, and can't push out peers that answer.
 3. DHT topic keyed by journal ID
 4. Local-network discovery (iroh) — hostels, field days
 5. File import (USB etc.) — same validation pipeline
