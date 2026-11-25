@@ -142,7 +142,9 @@ Done when:
   its size next to the archive warning size.
 - Admins manage the journal in the app: topics, roles (mods, admins with
   approvals, stepping down), removing members, knobs, archive and
-  successor, and the missing-admin warnings (SPEC §7.4).
+  successor, and the missing-admin warnings (SPEC §7.4). With two or more
+  admins, quorum approvals go between admins by copy and paste: a
+  proposal block out, approval blocks back.
 
 Adding a second desktop as the same person comes in step 9, with the
 same pairing a browser uses. So does "I lost this device" (SPEC §4.5):
