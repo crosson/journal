@@ -49,8 +49,8 @@ fn entry_count(open: &OpenJournal) -> usize {
 #[test]
 fn a_post_and_a_comment_can_be_read_back() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "first *post*").unwrap();
-    let reply = content::comment(&mut open.writer(), &post, "welcome", &[]).unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "first *post*", &[]).unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "welcome", &[], &[]).unwrap();
     let detail = read::post(&open.store, &post).unwrap();
     assert_eq!(detail.item.title, "Hi");
     assert_eq!(detail.item.author, open.me.id);
@@ -65,10 +65,10 @@ fn a_post_and_a_comment_can_be_read_back() {
 #[test]
 fn a_comment_can_quote_other_comments() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
-    let first = content::comment(&mut open.writer(), &post, "one", &[]).unwrap();
-    let second = content::comment(&mut open.writer(), &post, "two", &[]).unwrap();
-    let reply = content::comment(&mut open.writer(), &post, "both", &[first, second]).unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words", &[]).unwrap();
+    let first = content::comment(&mut open.writer(), &post, "one", &[], &[]).unwrap();
+    let second = content::comment(&mut open.writer(), &post, "two", &[], &[]).unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "both", &[first, second], &[]).unwrap();
     let quoted = open.store.viewer().comment(&reply).unwrap().quotes;
     assert_eq!(quoted, vec![first, second]);
 }
@@ -76,8 +76,8 @@ fn a_comment_can_quote_other_comments() {
 #[test]
 fn a_comment_can_quote_its_own_post() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
-    let reply = content::comment(&mut open.writer(), &post, "yes", &[post]).unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words", &[]).unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "yes", &[post], &[]).unwrap();
     let quoted = open.store.viewer().comment(&reply).unwrap().quotes;
     assert_eq!(quoted, vec![post]);
 }
@@ -85,12 +85,12 @@ fn a_comment_can_quote_its_own_post() {
 #[test]
 fn only_comments_and_the_own_post_can_be_quoted() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
-    let other = content::post(&mut open.writer(), &topic, "Other", "far").unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words", &[]).unwrap();
+    let other = content::post(&mut open.writer(), &topic, "Other", "far", &[]).unwrap();
     let before = entry_count(&open);
     let unknown = Id::hash_of(b"nothing");
     for quote in [other, unknown] {
-        let result = content::comment(&mut open.writer(), &post, "x", &[quote]);
+        let result = content::comment(&mut open.writer(), &post, "x", &[quote], &[]);
         assert!(matches!(result, Err(DaemonError::NotAComment)));
     }
     assert_eq!(entry_count(&open), before, "nothing was written");
@@ -99,12 +99,12 @@ fn only_comments_and_the_own_post_can_be_quoted() {
 #[test]
 fn edits_change_the_words_and_title() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "old").unwrap();
-    content::edit(&mut open.writer(), &post, Some("Hello"), "new").unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "old", &[]).unwrap();
+    content::edit(&mut open.writer(), &post, Some("Hello"), "new", &[]).unwrap();
     let detail = read::post(&open.store, &post).unwrap();
     assert_eq!(detail.item.title, "Hello");
     assert_eq!(detail.words.as_deref(), Some("new"));
-    content::edit(&mut open.writer(), &post, None, "newer").unwrap();
+    content::edit(&mut open.writer(), &post, None, "newer", &[]).unwrap();
     let detail = read::post(&open.store, &post).unwrap();
     assert_eq!(detail.item.title, "Hello", "no title keeps the old one");
     assert_eq!(detail.words.as_deref(), Some("newer"));
@@ -113,16 +113,19 @@ fn edits_change_the_words_and_title() {
 #[test]
 fn a_comment_edit_may_not_have_a_title() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
-    let reply = content::comment(&mut open.writer(), &post, "one", &[]).unwrap();
-    let result = content::edit(&mut open.writer(), &reply, Some("Title"), "two");
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words", &[]).unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "one", &[], &[]).unwrap();
+    let before = entry_count(&open);
+    let result = content::edit(&mut open.writer(), &reply, Some("Title"), "two", &[]);
     assert!(matches!(result, Err(DaemonError::Refused(_))), "{result:?}");
+    assert_eq!(entry_count(&open), before, "nothing went in");
+    content::edit(&mut open.writer(), &reply, None, "two", &[]).unwrap();
 }
 
 #[test]
 fn deleting_a_post_takes_it_off_the_list() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words", &[]).unwrap();
     content::delete(&mut open.writer(), &post).unwrap();
     let detail = read::post(&open.store, &post).unwrap();
     assert_eq!(detail.item.note.unwrap().status, Status::Deleted);
@@ -141,7 +144,7 @@ fn deleting_a_post_takes_it_off_the_list() {
 #[test]
 fn stars_go_on_and_off() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words", &[]).unwrap();
     content::star(&mut open.writer(), &post, true).unwrap();
     assert_eq!(read::post(&open.store, &post).unwrap().item.stars, 1);
     content::star(&mut open.writer(), &post, false).unwrap();
@@ -152,7 +155,7 @@ fn stars_go_on_and_off() {
 fn writing_to_a_missing_post_fails() {
     let (_dir, mut open, _topic) = journal_with_topic();
     let nowhere = Id::hash_of(b"nothing");
-    assert!(content::comment(&mut open.writer(), &nowhere, "x", &[]).is_err());
+    assert!(content::comment(&mut open.writer(), &nowhere, "x", &[], &[]).is_err());
     assert!(content::star(&mut open.writer(), &nowhere, true).is_err());
     assert!(content::delete(&mut open.writer(), &nowhere).is_err());
 }
@@ -160,9 +163,9 @@ fn writing_to_a_missing_post_fails() {
 #[test]
 fn the_app_can_fetch_what_a_comment_quotes() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "words").unwrap();
-    let first = content::comment(&mut open.writer(), &post, "one", &[]).unwrap();
-    let reply = content::comment(&mut open.writer(), &post, "yes", &[first]).unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "words", &[]).unwrap();
+    let first = content::comment(&mut open.writer(), &post, "one", &[], &[]).unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "yes", &[first], &[]).unwrap();
     let page = read::comments(&open.store, &post, 0, u64::MAX).unwrap();
     let listed = page.comments.iter().find(|c| c.id == reply).unwrap();
     assert_eq!(listed.quotes, vec![first]);
@@ -197,7 +200,7 @@ fn the_app_can_write_to_a_journal_sync_holds() {
     let (dir, open, topic) = journal_with_topic();
     let mut local = as_local(open, dir.path(), true);
     let before = local.store.change_count();
-    let post = content::post(&mut writer_for(&mut local).unwrap(), &topic, "Hi", "x").unwrap();
+    let post = content::post(&mut writer_for(&mut local).unwrap(), &topic, "Hi", "x", &[]).unwrap();
     assert_eq!(read::post(&local.store, &post).unwrap().item.title, "Hi");
     assert!(local.store.change_count() > before, "the app gets an alert");
 }
@@ -223,11 +226,11 @@ fn you_see_your_own_role_and_stars() {
     );
     let stranger = read::you(&open.store, &Id::hash_of(b"someone"));
     assert_eq!((stranger.member, stranger.role), (false, None));
-    let post = content::post(&mut open.writer(), &topic, "Hi", "x").unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "x", &[]).unwrap();
     assert!(!read::starred(&open.store, &post, &me));
     content::star(&mut open.writer(), &post, true).unwrap();
     assert!(read::starred(&open.store, &post, &me));
-    let other = content::post(&mut open.writer(), &topic, "Two", "y").unwrap();
+    let other = content::post(&mut open.writer(), &topic, "Two", "y", &[]).unwrap();
     let both = read::starred_among(&open.store, &[other, post], &me);
     assert_eq!(both, [false, true]);
 }
@@ -235,7 +238,7 @@ fn you_see_your_own_role_and_stars() {
 #[test]
 fn mods_hide_pin_and_lock_and_undo_it() {
     let (_dir, mut open, topic) = journal_with_topic();
-    let post = content::post(&mut open.writer(), &topic, "Hi", "x").unwrap();
+    let post = content::post(&mut open.writer(), &topic, "Hi", "x", &[]).unwrap();
     let item = |open: &OpenJournal| read::post(&open.store, &post).unwrap().item;
 
     moderate::hide(&mut open.writer(), &post, ReasonCode::Spam).unwrap();
@@ -254,9 +257,53 @@ fn mods_hide_pin_and_lock_and_undo_it() {
 
     moderate::lock(&mut open.writer(), &post, Some(ReasonCode::OffTopic)).unwrap();
     assert!(item(&open).locked);
-    let blocked = content::comment(&mut open.writer(), &post, "late", &[]);
+    let blocked = content::comment(&mut open.writer(), &post, "late", &[], &[]);
     assert!(blocked.is_err(), "a locked post takes no comments");
     moderate::lock(&mut open.writer(), &post, None).unwrap();
     assert!(!item(&open).locked);
-    content::comment(&mut open.writer(), &post, "now", &[]).unwrap();
+    content::comment(&mut open.writer(), &post, "now", &[], &[]).unwrap();
+}
+
+#[test]
+fn mentions_are_written_and_read_back() {
+    let (_dir, mut open, topic) = journal_with_topic();
+    let (sam, jo) = (Id::hash_of(b"sam"), Id::hash_of(b"jo"));
+    let text = "thanks @[1], ask @[2]";
+    let post = content::post(&mut open.writer(), &topic, "Hi", text, &[sam, jo]).unwrap();
+    let detail = read::post(&open.store, &post).unwrap();
+    let ids: Vec<Id> = detail.mentions.iter().map(|m| m.id).collect();
+    assert_eq!(ids, [sam, jo]);
+    let html = detail.html.unwrap();
+    assert!(
+        html.contains(r#"<span class="mention" data-mention="2"></span>"#),
+        "{html}"
+    );
+    assert_eq!(
+        detail.words.as_deref(),
+        Some(text),
+        "words keep the placeholder"
+    );
+
+    let reply = content::comment(&mut open.writer(), &post, "@[1] yes", &[], &[jo]).unwrap();
+    let page = read::comments(&open.store, &post, 0, u64::MAX).unwrap();
+    assert_eq!(page.comments[0].id, reply);
+    assert_eq!(page.comments[0].mentions[0].id, jo);
+
+    content::edit(&mut open.writer(), &post, None, "only @[1] now", &[jo]).unwrap();
+    let edited = read::post(&open.store, &post).unwrap();
+    let ids: Vec<Id> = edited.mentions.iter().map(|m| m.id).collect();
+    assert_eq!(ids, [jo], "the latest edit's list goes with its words");
+}
+
+#[test]
+fn eleven_mentions_or_a_repeat_are_refused() {
+    let (_dir, mut open, topic) = journal_with_topic();
+    let eleven: Vec<Id> = (0..11u8).map(|n| Id::hash_of(&[n])).collect();
+    let before = entry_count(&open);
+    assert!(content::post(&mut open.writer(), &topic, "Hi", "x", &eleven).is_err());
+    let twice = [eleven[0], eleven[0]];
+    assert!(content::post(&mut open.writer(), &topic, "Hi", "x", &twice).is_err());
+    assert_eq!(entry_count(&open), before, "nothing went in");
+    let ok = content::post(&mut open.writer(), &topic, "Hi", "x", &eleven[..10]);
+    assert!(ok.is_ok(), "and you can still write: {ok:?}");
 }

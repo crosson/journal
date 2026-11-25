@@ -38,11 +38,12 @@ fn search_finds_posts_and_comments_with_their_place() {
         &topic,
         "Wiring help",
         "Which wire is ground?",
+        &[],
     )
     .unwrap();
     // A different claimed time, so newest-first has an order to show.
     std::thread::sleep(std::time::Duration::from_millis(5));
-    let reply = content::comment(&mut open.writer(), &post, "The black wire.", &[]).unwrap();
+    let reply = content::comment(&mut open.writer(), &post, "The black wire.", &[], &[]).unwrap();
     let page = read::search(&open.store, "wire", SearchOrder::Newest, 0, u64::MAX).unwrap();
     let ids: Vec<_> = page.results.iter().map(|r| r.id).collect();
     assert_eq!(ids, [reply, post], "newest first");

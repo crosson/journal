@@ -34,13 +34,15 @@ export const search = (text, order, start) => call("search", { text, order, star
 export const you = () => call("you");
 export const starred = (post) => call("starred", { post });
 
-// Writing. Each returns the new entry's ID.
-export const newPost = (topic, title, text) =>
-  call("new_post", { topic, title, text });
-export const addComment = (post, text, quotes) =>
-  call("add_comment", { post, text, quotes });
+// Writing. Each returns the new entry's ID. `mentions` are identity IDs;
+// `@[n]` in the text is the n-th (SPEC §12.1).
+export const newPost = (topic, title, text, mentions = []) =>
+  call("new_post", { topic, title, text, mentions });
+export const addComment = (post, text, quotes, mentions = []) =>
+  call("add_comment", { post, text, quotes, mentions });
 // `title` is null for comments.
-export const edit = (target, title, text) => call("edit", { target, title, text });
+export const edit = (target, title, text, mentions = []) =>
+  call("edit", { target, title, text, mentions });
 export const remove = (target) => call("delete", { target });
 export const star = (post, on) => call("star", { post, on });
 

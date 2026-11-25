@@ -25,7 +25,7 @@ fn a_new_journal_says_what_it_is_and_who_runs_it() {
     };
     let mut open = found(&home, &Seed::from_bytes([7; 32]), &plan).unwrap();
     let topic = read::topics(&open.store).unwrap()[0].id;
-    content::post(&mut open.writer(), &topic, "Hello", "First words").unwrap();
+    content::post(&mut open.writer(), &topic, "Hello", "First words", &[]).unwrap();
     let folder = journals::folder_for(&home, &open.store.id());
 
     let found = info(&open.store, &folder, now_ms()).unwrap();

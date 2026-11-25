@@ -23,11 +23,17 @@ pub async fn new_post(
     topic: String,
     title: String,
     text: String,
+    mentions: Vec<String>,
 ) -> Reply<String> {
     let topic = parse_id(&topic)?;
+    let mentions = parse_ids(&mentions)?;
     write(&state, |writer| {
-        content::post(writer, &topic, &title, &text)
+        content::post(writer, &topic, &title, &text, &mentions)
     })
+}
+
+fn parse_ids(ids: &[String]) -> Reply<Vec<Id>> {
+    ids.iter().map(|id| parse_id(id)).collect()
 }
 
 #[tauri::command]
@@ -36,14 +42,13 @@ pub async fn add_comment(
     post: String,
     text: String,
     quotes: Vec<String>,
+    mentions: Vec<String>,
 ) -> Reply<String> {
     let post = parse_id(&post)?;
-    let quotes = quotes
-        .iter()
-        .map(|quote| parse_id(quote))
-        .collect::<Reply<Vec<Id>>>()?;
+    let quotes = parse_ids(&quotes)?;
+    let mentions = parse_ids(&mentions)?;
     let id = write(&state, |writer| {
-        content::comment(writer, &post, &text, &quotes)
+        content::comment(writer, &post, &text, &quotes, &mentions)
     })?;
     remember_people(&state, &post, &quotes);
     Ok(id)
@@ -86,10 +91,12 @@ pub async fn edit(
     target: String,
     title: Option<String>,
     text: String,
+    mentions: Vec<String>,
 ) -> Reply<String> {
     let target = parse_id(&target)?;
+    let mentions = parse_ids(&mentions)?;
     write(&state, |writer| {
-        content::edit(writer, &target, title.as_deref(), &text)
+        content::edit(writer, &target, title.as_deref(), &text, &mentions)
     })
 }
 
