@@ -130,6 +130,12 @@ impl Journals {
         Ok(())
     }
 
+    /// Stop answering for this journal.
+    pub fn remove(&self, journal: &Id) -> Result<(), NetError> {
+        lock(&self.0)?.remove(journal);
+        Ok(())
+    }
+
     pub fn get(&self, journal: &Id) -> Option<Shared> {
         self.0.lock().ok()?.get(journal).cloned()
     }

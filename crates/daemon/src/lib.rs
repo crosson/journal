@@ -30,6 +30,7 @@ pub mod offline;
 pub mod peer;
 pub mod petnames;
 pub mod proposals;
+pub mod put_away;
 pub mod quorum;
 pub mod read;
 pub mod roles;
