@@ -15,6 +15,7 @@ pub mod home;
 pub mod info;
 pub mod journals;
 pub mod json;
+pub mod knobs;
 pub mod known_peers;
 pub mod links;
 pub mod markdown;
