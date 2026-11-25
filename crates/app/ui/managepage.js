@@ -6,6 +6,7 @@ import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
 import { adminsSection, approvalsNeeded, loadAdmins } from "./adminsection.js";
 import { personTools } from "./peopletools.js";
+import { shownName } from "./picker.js";
 import { resetSettings, settingsSection } from "./settingsform.js";
 import { loadVolumes, volumeSection } from "./volumesection.js";
 import { nameFor, person } from "./sigil.js";
@@ -47,7 +48,8 @@ export async function loadManage(journal) {
 export function drawManage(journal) {
   const view = el("div", "notice-page manage-page");
   view.append(button("link back", "← Back", () => hooks.closeManage()));
-  view.append(el("h1", "", `Manage ${journal.name}`));
+  view.append(el("h1", "", `Manage ${shownName({ ...journal, archived: info?.archived })}`));
+  if (info) view.append(el("p", "quiet hint", `Volume ${info.volume}`));
   if (isAdmin()) view.append(...topicsSection());
   if (isMod()) view.append(...peopleSection());
   if (isAdmin()) view.append(...adminsSection());

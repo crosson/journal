@@ -192,6 +192,8 @@ async function openJournal(id) {
 // An archived journal is read-only for good; say where it went (SPEC §7.2).
 async function noteIfArchived(info) {
   archivedNote.hidden = true;
+  currentJournal.archived = info.archived;
+  showCurrent(picker, currentJournal);
   if (!info.archived) return;
   archivedNote.replaceChildren("This journal is archived and read-only. ");
   if (info.continues_in) {

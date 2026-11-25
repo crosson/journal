@@ -19,7 +19,7 @@ export async function loadVolumes() {
 
 function form(journal) {
   if (!typed.has(journal.id)) {
-    typed.set(journal.id, { name: `${journal.name} Vol 2`, months: 12, successor: "", sure: false });
+    typed.set(journal.id, { name: journal.name, months: 12, successor: "", sure: false });
   }
   const mine = typed.get(journal.id);
   if (mine.successor === "" && volumes.length > 0) mine.successor = volumes[0].id;

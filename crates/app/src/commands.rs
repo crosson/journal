@@ -69,6 +69,8 @@ pub struct JournalItem {
     pub last: bool,
     /// Notices you haven't seen there.
     pub unseen: usize,
+    /// Read-only for good; shown as "<name> (Archived)" (SPEC §7.2).
+    pub archived: bool,
 }
 
 /// Every journal here, by name, with what's new in each.
@@ -81,6 +83,7 @@ pub async fn journals(state: State<'_, AppState>) -> Reply<Vec<JournalItem>> {
         .into_iter()
         .map(|j| JournalItem {
             unseen: unseen_in(&state, &j.id),
+            archived: archived_in(&state, &j.id),
             last: last == Some(j.id),
             journal: JournalEntry {
                 id: id_to_hex(&j.id),
@@ -112,6 +115,16 @@ fn unseen_in(state: &AppState, id: &Id) -> usize {
         .iter()
         .filter(|notice| !mine.is_seen(&notice.id, notice.time))
         .count()
+}
+
+/// Is this journal archived? False if it isn't served.
+fn archived_in(state: &AppState, id: &Id) -> bool {
+    let Some(local) = state.server().as_ref().and_then(|s| s.journal(id)) else {
+        return false;
+    };
+    local
+        .lock()
+        .is_ok_and(|local| local.store.viewer().archived().is_some())
 }
 
 const LAST_FILE: &str = "last-journal";

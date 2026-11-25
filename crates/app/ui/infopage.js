@@ -5,6 +5,7 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
+import { shownName } from "./picker.js";
 import { copyText } from "./setuppage.js";
 import { person } from "./sigil.js";
 import { canWrite, isMod } from "./state.js";
@@ -28,7 +29,7 @@ export function setUp(pageNode) {
 export async function loadInfo(journal) {
   const info = await api.journalInfo();
   const sync = await api.syncState().catch(() => null);
-  const names = new Map((await api.journals()).map((j) => [j.id, j.name]));
+  const names = new Map((await api.journals()).map((j) => [j.id, shownName(j)]));
   const invite = shown?.journal?.id === journal.id ? shown.invite : null;
   shown = { journal, info, sync, names, invite };
 }
@@ -38,7 +39,7 @@ export function drawInfo() {
   const { journal, info } = shown;
   const view = el("div", "notice-page info-page");
   view.append(button("link back", "← Back", () => hooks.closeInfo()));
-  view.append(el("h1", "", journal.name));
+  view.append(el("h1", "", shownName({ ...journal, archived: info.archived })));
   if (isMod()) view.append(button("link", "Manage this journal", () => hooks.openManage()));
   if (info.description) view.append(el("p", "bio", info.description));
   view.append(
@@ -71,6 +72,7 @@ function aboutSection(info) {
     : `New members need ${info.probation_posts} approved posts before their posts show right away.`;
   return section(
     "About",
+    line(`Volume ${info.volume}`),
     started,
     line(info.private ? "Private: only members can read it." : "Public: anyone with a link can read it."),
     line(JOINING[info.admission] ?? info.admission),

@@ -21,9 +21,14 @@ export function makePicker(open) {
   return name;
 }
 
+// An archived journal's name says so, so the live volume has the plain name.
+export function shownName(journal) {
+  return journal.archived ? `${journal.name} (Archived)` : journal.name;
+}
+
 // Show this journal on the button.
 export function showCurrent(name, journal) {
-  name.replaceChildren(sigil(journal.sigil), el("span", "", journal.name), el("span", "caret", "▾"));
+  name.replaceChildren(sigil(journal.sigil), el("span", "", shownName(journal)), el("span", "caret", "▾"));
   name.dataset.current = journal.id;
 }
 
@@ -39,7 +44,7 @@ async function toggle(name, open) {
       if (!here) act(open(journal.id));
     });
     row.setAttribute("role", "menuitem");
-    row.append(sigil(journal.sigil), el("span", "journal-name", journal.name));
+    row.append(sigil(journal.sigil), el("span", "journal-name", shownName(journal)));
     if (journal.unseen > 0) row.append(el("span", "journal-new", String(journal.unseen)));
     list.append(row);
   }
@@ -49,14 +54,14 @@ async function toggle(name, open) {
       close();
       hooks.openInfo();
     });
-    about.append(el("span", "journal-name", `About ${current.name}…`));
+    about.append(el("span", "journal-name", `About ${shownName(current)}…`));
     list.append(about);
     if (isMod()) {
       const manage = button("journal-row start", "", () => {
         close();
         hooks.openManage();
       });
-      manage.append(el("span", "journal-name", `Manage ${current.name}…`));
+      manage.append(el("span", "journal-name", `Manage ${shownName(current)}…`));
       list.append(manage);
     }
   }
@@ -77,7 +82,7 @@ async function toggle(name, open) {
       close();
       hooks.forkJournal(current);
     });
-    fork.append(el("span", "journal-name", `Fork ${current.name}…`));
+    fork.append(el("span", "journal-name", `Fork ${shownName(current)}…`));
     list.append(fork);
   }
   const bar = name.closest("header");
