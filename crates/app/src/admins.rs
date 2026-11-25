@@ -48,13 +48,14 @@ pub struct ProposalOut {
 pub struct VoteOut {
     #[serde(serialize_with = "json::id")]
     pub id: Id,
-    /// "add_admin" or "remove_admin".
+    /// "add_admin", "remove_admin", or "archive".
     pub kind: &'static str,
-    #[serde(serialize_with = "json::id")]
-    pub target: Id,
+    /// The person, or for an archive the volume it continues in, if any.
+    #[serde(serialize_with = "json::optional_id")]
+    pub target: Option<Id>,
     pub name: String,
-    #[serde(serialize_with = "json::sigil")]
-    pub sigil: Sigil,
+    #[serde(serialize_with = "json::optional_sigil")]
+    pub sigil: Option<Sigil>,
     pub reason: Option<&'static str>,
     #[serde(serialize_with = "json::id")]
     pub proposer: Id,
@@ -79,28 +80,33 @@ pub struct AdminsOut {
     pub proposals: Vec<ProposalOut>,
 }
 
-/// None for an action this page doesn't show, like an archive.
+/// None for an action this page doesn't show.
 fn vote_out(open: OpenProposal, me: Option<Id>) -> Option<VoteOut> {
     let (kind, target, reason) = match &open.action {
         JournalFacts::RoleGrant {
             target,
             role: Role::Admin,
             ..
-        } => ("add_admin", *target, None),
+        } => ("add_admin", Some(*target), None),
         JournalFacts::RoleRevoke {
             target,
             role: Role::Admin,
             reason,
             ..
-        } => ("remove_admin", *target, reason.map(|r| r.name())),
+        } => ("remove_admin", Some(*target), reason.map(|r| r.name())),
+        JournalFacts::Archive { successor, .. } => ("archive", *successor, None),
         _ => return None,
     };
+    let person = kind != "archive";
     Some(VoteOut {
         id: open.id,
         kind,
         target,
-        name: name_of(&target),
-        sigil: sigil(&target),
+        name: target
+            .filter(|_| person)
+            .map(|t| name_of(&t))
+            .unwrap_or_default(),
+        sigil: target.filter(|_| person).map(|t| sigil(&t)),
         reason,
         proposer: open.proposer,
         proposer_name: name_of(&open.proposer),

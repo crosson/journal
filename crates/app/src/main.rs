@@ -20,6 +20,7 @@ mod people;
 mod seed;
 mod state;
 mod status;
+mod volumes;
 mod writes;
 
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -113,6 +114,9 @@ fn main() {
             admins::approve_vote,
             admins::cancel_vote,
             admins::vote_to_block,
+            volumes::start_volume,
+            volumes::volumes,
+            volumes::archive_journal,
         ])
         .setup(|app| {
             open_window(app)?;

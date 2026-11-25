@@ -151,3 +151,9 @@ export const approveProposal = (block) => call("approve_proposal", { block });
 export const approveVote = (id) => call("approve_vote", { id });
 export const cancelVote = (id) => call("cancel_vote", { id });
 export const voteToBlock = (id) => call("vote_to_block", { id });
+
+// New volumes and archiving (SPEC §7.2). `archiveJournal` resolves to true
+// when done, false when other admins must agree first.
+export const startVolume = (name, months) => call("start_volume", { name, months });
+export const volumes = () => call("volumes");
+export const archiveJournal = (successor) => call("archive_journal", { successor });

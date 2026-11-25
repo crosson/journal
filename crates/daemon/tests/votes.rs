@@ -129,3 +129,15 @@ fn a_cancelled_proposal_closes() {
     assert!(late.is_err());
     assert!(!erin_is_admin(&store));
 }
+
+#[test]
+fn archiving_goes_through_a_proposal_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (journal, mut store) = store_with(&[ALICE, BOB], dir.path());
+    let action = journal_daemon::archive::archive_facts(&store, None).unwrap();
+    let proposal = act(&mut store, &journal, ALICE, |w| votes::propose(w, &action)).unwrap();
+    assert!(read::archived(&store).is_none());
+    let did = act(&mut store, &journal, BOB, |w| votes::approve(w, &proposal)).unwrap();
+    assert!(matches!(did, Approved::Done(_)));
+    assert!(read::archived(&store).is_some());
+}

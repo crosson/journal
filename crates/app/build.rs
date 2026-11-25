@@ -73,6 +73,9 @@ const COMMANDS: &[&str] = &[
     "approve_vote",
     "cancel_vote",
     "vote_to_block",
+    "start_volume",
+    "volumes",
+    "archive_journal",
 ];
 
 fn main() {
