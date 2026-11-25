@@ -292,6 +292,14 @@ pub enum JournalError {
     NotEnoughApprovals,
     ApproverIdentityMissing,
     Replayed,
+    /// A proposal names an action that takes no quorum, or has approvals in it.
+    NotAQuorumAction,
+    /// An approve or cancel names something that isn't a proposal it has seen.
+    NotAProposal,
+    ProposalCancelled,
+    NotProposer,
+    /// A proposal's or approve's own approval isn't by its signer, or doesn't verify.
+    BadOwnApproval,
     BadChain,
     PrevNotInPast,
     PrevVoid,
@@ -394,6 +402,15 @@ impl fmt::Display for JournalError {
                 "an approver's identity log has not arrived yet"
             }
             JournalError::Replayed => "this exact action was already done; it needs a new nonce",
+            JournalError::NotAQuorumAction => {
+                "a proposal must be an admin change or an archive, with no approvals"
+            }
+            JournalError::NotAProposal => "that is not a proposal this entry has seen",
+            JournalError::ProposalCancelled => "this proposal was cancelled",
+            JournalError::NotProposer => "only the admin who proposed it may cancel it",
+            JournalError::BadOwnApproval => {
+                "the approval must be signed by this entry's own signer"
+            }
             JournalError::BadChain => {
                 "sequence number does not follow this device's previous entry"
             }

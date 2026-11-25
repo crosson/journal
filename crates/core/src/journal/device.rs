@@ -115,6 +115,9 @@ fn action_for(state: &JournalState, facts: &JournalFacts, author: &Id) -> Option
         | JournalFacts::ModMove { .. }
         | JournalFacts::ModHide { .. }
         | JournalFacts::ModPrune { .. }
-        | JournalFacts::MemberRevoke { .. } => Some(Action::Moderate),
+        | JournalFacts::MemberRevoke { .. }
+        | JournalFacts::QuorumPropose { .. }
+        | JournalFacts::QuorumApprove { .. }
+        | JournalFacts::QuorumCancel { .. } => Some(Action::Moderate),
     }
 }

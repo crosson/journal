@@ -87,6 +87,10 @@ impl Viewer<'_> {
                 | JournalFacts::ModMove { .. }
                 | JournalFacts::ModHide { .. }
                 | JournalFacts::ModPrune { .. } => {}
+                // Proposals show on no page the index keeps.
+                JournalFacts::QuorumPropose { .. }
+                | JournalFacts::QuorumApprove { .. }
+                | JournalFacts::QuorumCancel { .. } => continue,
             }
             self.add_with_owners(*id, &mut entries);
         }

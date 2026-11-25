@@ -16,6 +16,9 @@ use crate::journal::member_rules::{
 };
 use crate::journal::mod_rules::{check_move, check_post_action};
 use crate::journal::past::Past;
+use crate::journal::proposals::{
+    check_approve as check_quorum_approve, check_cancel, check_propose,
+};
 use crate::journal::quorum::check_quorum;
 use crate::journal::roles::{check_role_grant, check_role_revoke};
 use crate::journal::settings::Settings;
@@ -106,6 +109,15 @@ pub fn check_entry(
             check_archive(state, past, final_heads)?;
             check_any_quorum(state, settings, identities, past, entry, facts)
         }
+        JournalFacts::QuorumPropose {
+            action,
+            facts,
+            approval,
+        } => check_propose(state, settings, entry, action, facts, approval),
+        JournalFacts::QuorumApprove { proposal, approval } => {
+            check_quorum_approve(state, settings, past, entry, proposal, approval)
+        }
+        JournalFacts::QuorumCancel { proposal } => check_cancel(state, past, entry, proposal),
     }
 }
 

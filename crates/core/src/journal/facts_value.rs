@@ -11,6 +11,9 @@ use crate::journal::member_facts::{
     member_leave_value, member_revoke_value,
 };
 use crate::journal::mod_facts::{hide_value, lock_value, move_value, pin_value, prune_value};
+use crate::journal::proposals::{
+    approve_value as quorum_approve_value, cancel_value, propose_value,
+};
 use crate::journal::role_facts::{role_grant_value, role_revoke_value};
 use crate::journal::snapshot::snapshot_value;
 use crate::registry::{
@@ -125,6 +128,15 @@ impl JournalFacts {
                 quorum,
             } => archive_value(successor, snapshot, final_heads, quorum),
             JournalFacts::Snapshot(part) => snapshot_value(part),
+            JournalFacts::QuorumPropose {
+                action,
+                facts,
+                approval,
+            } => propose_value(action, facts, approval),
+            JournalFacts::QuorumApprove { proposal, approval } => {
+                quorum_approve_value(proposal, approval)
+            }
+            JournalFacts::QuorumCancel { proposal } => cancel_value(proposal),
         }
     }
 }

@@ -69,6 +69,9 @@ pub(crate) fn points_at(facts: &JournalFacts) -> Option<Id> {
         | JournalFacts::ModLock { post, .. }
         | JournalFacts::ModMove { post, .. } => Some(*post),
         JournalFacts::TopicUpdate { topic, .. } => Some(*topic),
+        JournalFacts::QuorumApprove { proposal, .. } | JournalFacts::QuorumCancel { proposal } => {
+            Some(*proposal)
+        }
         JournalFacts::MemberAdmit {
             invite: Some(proof),
         } => Some(proof.invite),

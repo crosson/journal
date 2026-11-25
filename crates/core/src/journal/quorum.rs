@@ -7,6 +7,7 @@ use crate::id::Id;
 use crate::identity::{Action, check_device};
 use crate::journal::device::Identities;
 use crate::journal::past::Past;
+use crate::journal::proposals::is_cancelled;
 use crate::journal::role_facts::Quorum;
 use crate::journal::settings::Settings;
 use crate::journal::state::JournalState;
@@ -58,6 +59,9 @@ pub fn check_quorum(
         .any(|(id, earlier)| *earlier == digest && state.in_past(past, id));
     if replayed {
         return Err(JournalError::Replayed);
+    }
+    if is_cancelled(state, past, &digest) {
+        return Err(JournalError::ProposalCancelled);
     }
     let mut agreed = 1;
     for approval in &quorum.approvals {
