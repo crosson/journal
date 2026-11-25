@@ -16,9 +16,8 @@ pub async fn sync_state(state: State<'_, AppState>) -> Result<SyncStatus, String
         return Ok(SyncStatus::Off);
     };
     let slot = state.slot();
-    let Some(opened) = slot.as_ref() else {
-        return Ok(SyncStatus::Opening);
-    };
+    // The page says "Opening…" by itself while it opens one.
+    let opened = slot.as_ref().ok_or("no journal is open")?;
     let local = opened.local()?;
     Ok(sync_status(
         &local.activity,

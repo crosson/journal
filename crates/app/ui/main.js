@@ -176,6 +176,9 @@ async function openJournal(id) {
     window.scrollTo(0, 0);
     await waits.loadWaiting(waitingNode);
     drawYouButton();
+  } catch (error) {
+    drawCantOpen(error);
+    throw error;
   } finally {
     setOpening(false);
   }
@@ -370,6 +373,17 @@ function typingHere() {
   const active = document.activeElement;
   const typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
   return Boolean(typing) && page.contains(active) && !onTopics();
+}
+
+// The journal would not open: say so in the page, not only for a moment.
+function drawCantOpen(error) {
+  picker.replaceChildren(el("span", "", "Pick a journal"), el("span", "caret", "▾"));
+  delete picker.dataset.current;
+  const view = el("div", "setup-page");
+  view.append(el("h1", "", "This journal didn't open"));
+  view.append(el("p", "", String(error)));
+  view.append(el("p", "quiet", "If the testing tool or another copy of the app has it open, close that, then restart the app. Other journals may still open from the list at the top."));
+  page.replaceChildren(view);
 }
 
 // No journals yet: your keys are ready, and safe; say so.
