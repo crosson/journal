@@ -75,7 +75,7 @@ export function drawTopic(topicId) {
 }
 
 // A redraw makes new boxes; put the cursor back where you were typing.
-function keepFocus(draw) {
+export function keepFocus(draw) {
   const active = document.activeElement;
   const field = active?.dataset?.field;
   const start = active?.selectionStart;

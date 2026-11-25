@@ -89,6 +89,8 @@ body {
 .manage-row .form-buttons { flex-wrap: wrap; justify-content: flex-end; }
 .manage-form { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem 0; }
 .manage-form .title-box { max-width: 30rem; }
+.person-tools { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.person-tools .manage-form { width: 100%; }
 button:disabled { opacity: 0.35; cursor: default; }
 
 /* Your devices, and the You button in the bar. */

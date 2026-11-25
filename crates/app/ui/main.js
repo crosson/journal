@@ -77,7 +77,7 @@ async function start() {
   waits.setUp(page);
   about.setUp(page);
   manage.setUp(page);
-  hooks.openManage = openManage;
+  hooks.openManage = () => openManage().catch(report);
   hooks.refreshManage = () => manage.drawManage(currentJournal);
   hooks.closeManage = closePage;
   hooks.openInfo = () => openInfo().catch(report);
@@ -308,11 +308,12 @@ async function openInfo() {
 }
 
 // The page for running the journal, for admins and mods.
-function openManage() {
+async function openManage() {
   if (!currentJournal) return;
   leavePage();
   state.manageOpen = true;
   away.hidden = true;
+  await manage.loadManage();
   manage.drawManage(currentJournal);
   window.scrollTo(0, 0);
 }
@@ -342,7 +343,10 @@ async function drawCurrent() {
     waits.drawWaiting();
   } else if (state.manageOpen) {
     // What you type is kept, but a redraw would take the cursor away.
-    if (!typingHere()) manage.drawManage(currentJournal);
+    if (!typingHere()) {
+      await manage.loadManage();
+      manage.drawManage(currentJournal);
+    }
   } else if (state.infoOpen) {
     await about.loadInfo(currentJournal);
     about.drawInfo();

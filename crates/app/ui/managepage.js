@@ -4,16 +4,29 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
-import { isAdmin, state } from "./state.js";
+import { personTools } from "./peopletools.js";
+import { nameFor, person } from "./sigil.js";
+import { isAdmin, isMod, state } from "./state.js";
+import { keepFocus } from "./view.js";
 
 let page = null;
 // Topic ids being edited, and what you typed: id -> { title, description }.
 const editing = new Map();
 // The new topic form, as typed.
 const fresh = { title: "", description: "", modsOnly: false };
+// Everyone in the journal, admins and mods first, as last loaded.
+let members = [];
+// What you typed to find a member.
+let finding = "";
+// Plain members shown at once; type to find others.
+const SHOWN_MEMBERS = 20;
 
 export function setUp(pageNode) {
   page = pageNode;
+}
+
+export async function loadManage() {
+  members = await api.members();
 }
 
 export function drawManage(journal) {
@@ -21,7 +34,9 @@ export function drawManage(journal) {
   view.append(button("link back", "← Back", () => hooks.closeManage()));
   view.append(el("h1", "", `Manage ${journal.name}`));
   if (isAdmin()) view.append(...topicsSection());
-  page.replaceChildren(view);
+  if (isMod()) view.append(...peopleSection());
+  // Typing in "find a member" redraws; keep the cursor where it was.
+  keepFocus(() => page.replaceChildren(view));
 }
 
 // After a change, load the journal again and redraw this page.
@@ -128,6 +143,39 @@ function newTopicForm() {
   buttons.append(button("send", "Make topic", () => act(make())));
   form.append(title, description, label, buttons);
   return form;
+}
+
+function peopleSection() {
+  const redraw = () => hooks.refreshManage();
+  const admins = members.filter((m) => m.role === "admin").length;
+  const lines = [el("h2", "", "People")];
+  const staff = members.filter((m) => m.role !== null);
+  for (const member of staff) lines.push(personRow(member, admins, redraw));
+  const find = textInput("Find a member by name", finding, 64, (value) => {
+    finding = value;
+    hooks.refreshManage();
+  });
+  find.dataset.field = "manage:find";
+  lines.push(find);
+  const wanted = finding.trim().toLowerCase();
+  const plain = members
+    .filter((m) => m.role === null)
+    .filter((m) => !wanted || nameFor(m.id, m.name).toLowerCase().includes(wanted) || m.name.includes(wanted));
+  for (const member of plain.slice(0, SHOWN_MEMBERS)) lines.push(personRow(member, admins, redraw));
+  if (plain.length > SHOWN_MEMBERS) {
+    lines.push(el("p", "quiet hint", `${plain.length - SHOWN_MEMBERS} more. Type a name to find them.`));
+  }
+  return lines;
+}
+
+function personRow(member, admins, redraw) {
+  const row = el("div", "manage-row");
+  const words = el("div", "manage-words");
+  words.append(person(member.id, member.name, member.sigil));
+  if (member.role) words.append(el("span", "meta", ` · ${member.role}`));
+  const who = { id: member.id, name: nameFor(member.id, member.name), role: member.role, member: true };
+  row.append(words, personTools(who, admins, redraw));
+  return row;
 }
 
 function textInput(placeholder, value, max, onInput) {

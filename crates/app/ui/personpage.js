@@ -12,6 +12,7 @@ import { isMod, state } from "./state.js";
 import { ago } from "./time.js";
 import { letOffButton, probationText } from "./waitingpage.js";
 import { devicesBox, passphraseForm } from "./yourpage.js";
+import { personTools } from "./peopletools.js";
 
 let page = null;
 // What the page shows: { info, posts, more, fullPrint, offer, typed }.
@@ -26,10 +27,15 @@ export async function loadPerson(id) {
   const list = await api.postsBy(id, 0);
   const yours = Boolean(state.you) && state.you.id === id;
   const devices = yours ? await api.devices() : [];
+  // Stepping down warns the last admin, so count them.
+  const admins = yours && info.role === "admin"
+    ? (await api.members()).filter((m) => m.role === "admin").length
+    : 0;
   const same = shown && shown.info.id === id;
   shown = {
     info,
     devices,
+    admins,
     posts: list.posts,
     more: list.more,
     fullPrint: same && shown.fullPrint,
@@ -58,6 +64,10 @@ export function drawPerson() {
   if (bio) view.append(el("p", "bio", bio));
   view.append(fingerprint(info));
   if (info.probation) view.append(probationLine(info));
+  if (isMod() || (you && info.role)) {
+    const who = { id: info.id, name: nameFor(info.id, info.name), role: info.role, member: info.member };
+    view.append(personTools(who, shown.admins, drawPerson));
+  }
   // Petnames are for other people; your own page has your words instead.
   if (you) {
     view.append(
