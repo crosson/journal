@@ -65,7 +65,7 @@ pub fn fork(
         }),
     };
     let name = plan.name.trim();
-    let (genesis, body) = sign_genesis(&me, &facts, name)?;
+    let (genesis, body) = sign_genesis(&me, &facts, name, None)?;
     let folder = folder_for(home, &genesis.id);
     let owners = my_ids(home)?;
     let store = JournalStore::create_fork(&folder, &genesis, &body, parent, &identities, &owners)?;

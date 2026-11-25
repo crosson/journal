@@ -12,6 +12,7 @@ use journal_store::JournalStore;
 
 use crate::error::DaemonError;
 use crate::home::Home;
+use crate::info::volume_of;
 use crate::journals::{folder_for, my_ids, save_local_files, sign_genesis};
 use crate::me::MyIdentity;
 use crate::sign::{Draft, sign_draft};
@@ -51,7 +52,8 @@ pub fn start_successor(
             kind: ParentKind::Successor,
         }),
     };
-    let (genesis, body) = sign_genesis(me, &facts, name)?;
+    let volume = volume_of(old)?.saturating_add(1);
+    let (genesis, body) = sign_genesis(me, &facts, name, Some(volume))?;
     let signed_parts = sign_parts(me, &genesis, &parts)?;
     let folder = folder_for(home, &genesis.id);
     let owners = my_ids(home)?;

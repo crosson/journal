@@ -7,6 +7,7 @@ use journal_core::Seed;
 use journal_core::journal::Admission;
 use journal_daemon::archive::{archive_facts, successor_start};
 use journal_daemon::found::{Plan, Probation, Template, found};
+use journal_daemon::info::{info, volume_of};
 use journal_daemon::links::{read_link, volume_link};
 use journal_daemon::sign::now_ms;
 use journal_daemon::successor::start_successor;
@@ -74,4 +75,43 @@ fn a_journal_that_doesnt_continue_this_one_is_refused() {
         successor_start(&other.store, first.store.id()),
         Err(DaemonError::NotASuccessor)
     ));
+}
+
+#[test]
+fn each_new_volume_counts_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = Home::at(dir.path().to_path_buf());
+    home.make_folders().unwrap();
+    let first = found(&home, &Seed::from_bytes([7; 32]), &plan()).unwrap();
+    assert_eq!(
+        volume_of(&first.store).unwrap(),
+        1,
+        "no word means volume 1"
+    );
+
+    let second = start_successor(
+        &home,
+        &first.store,
+        &first.me,
+        &first.identities,
+        "RC Club",
+        12,
+        now_ms(),
+    )
+    .unwrap();
+    assert_eq!(volume_of(&second).unwrap(), 2);
+
+    let third = start_successor(
+        &home,
+        &second,
+        &first.me,
+        &first.identities,
+        "RC Club",
+        12,
+        now_ms(),
+    )
+    .unwrap();
+    assert_eq!(volume_of(&third).unwrap(), 3);
+    let folder = journal_daemon::journals::folder_for(&home, &third.id());
+    assert_eq!(info(&third, &folder, now_ms()).unwrap().volume, 3);
 }

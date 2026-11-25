@@ -20,6 +20,8 @@ use crate::read::{MemberItem, members, name_of};
 #[derive(Debug, Serialize)]
 pub struct JournalInfo {
     pub description: String,
+    /// What the genesis claims; 1 if it says nothing (SPEC §7.2).
+    pub volume: u64,
     /// When the founder's clock said it started.
     pub started: u64,
     #[serde(serialize_with = "json::id")]
@@ -63,12 +65,13 @@ pub fn info(store: &JournalStore, folder: &Path, now: u64) -> Result<JournalInfo
     let knobs = settings.knobs;
     let genesis = store.placed().iter().find(|e| e.id == store.id());
     let started = genesis.map_or(0, |e| e.envelope.ts);
-    let description = match genesis.and_then(|e| e.envelope.body_hash) {
-        Some(hash) => store
-            .body(&hash)?
-            .map(|b| description_in(&b))
-            .unwrap_or_default(),
-        None => String::new(),
+    let words = genesis_words(store)?;
+    let description = match words
+        .as_ref()
+        .map(|b| b.content.map_get(journal_words_key::DESCRIPTION))
+    {
+        Some(Some(Value::Text(text))) => text.clone(),
+        _ => String::new(),
     };
     let parent = match state.accepted.get(&store.id()).map(|a| &a.facts) {
         Some(JournalFacts::Genesis { parent, .. }) => parent.clone(),
@@ -85,6 +88,7 @@ pub fn info(store: &JournalStore, folder: &Path, now: u64) -> Result<JournalInfo
     let activity = store.index().activity(now)?;
     Ok(JournalInfo {
         description,
+        volume: volume_in(words.as_ref()),
         started,
         founder: state.founder,
         founder_name: name_of(&state.founder),
@@ -118,16 +122,25 @@ pub fn info(store: &JournalStore, folder: &Path, now: u64) -> Result<JournalInfo
     })
 }
 
-/// The description in a genesis body, or nothing.
-fn description_in(body: &[u8]) -> String {
-    let decoded = Body::decode(body).ok();
-    match decoded
-        .as_ref()
-        .and_then(|b| b.content.map_get(journal_words_key::DESCRIPTION))
-    {
-        Some(Value::Text(text)) => text.clone(),
-        _ => String::new(),
+/// The journal's volume number: 1 unless its genesis says more.
+pub fn volume_of(store: &JournalStore) -> Result<u64, DaemonError> {
+    Ok(volume_in(genesis_words(store)?.as_ref()))
+}
+
+fn volume_in(words: Option<&Body>) -> u64 {
+    match words.map(|b| b.content.map_get(journal_words_key::VOLUME)) {
+        Some(Some(Value::Uint(n))) if *n >= 2 => *n,
+        _ => 1,
     }
+}
+
+/// The genesis body, if we have it and it reads.
+fn genesis_words(store: &JournalStore) -> Result<Option<Body>, DaemonError> {
+    let genesis = store.placed().iter().find(|e| e.id == store.id());
+    let Some(hash) = genesis.and_then(|e| e.envelope.body_hash) else {
+        return Ok(None);
+    };
+    Ok(store.body(&hash)?.and_then(|b| Body::decode(&b).ok()))
 }
 
 /// Every file under `folder`, added up. Only a guide: a file we can't read
