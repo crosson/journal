@@ -3,38 +3,54 @@
 
 //! The peers we keep per journal (SPEC §14.2).
 
-use journal_sync::peers::{KnownPeer, KnownPeers, MAX_KNOWN, MAX_MISSES};
+use journal_sync::peers::{KnownPeer, KnownPeers, MAX_KNOWN};
 
 fn peer(n: u8) -> [u8; 32] {
     [n; 32]
 }
 
 #[test]
-fn a_full_list_keeps_who_it_has() {
+fn a_full_list_keeps_peers_it_reached() {
     let mut known = KnownPeers::new();
     for n in 0..MAX_KNOWN as u8 {
         assert!(known.add(peer(n), None));
     }
-    assert!(!known.add(peer(200), None), "no room");
+    assert!(!known.add(peer(200), None), "no room: everyone answered");
     assert_eq!(known.ids().len(), MAX_KNOWN);
     assert!(known.add(peer(3), None), "one we know is fine");
 }
 
 #[test]
-fn a_peer_we_keep_missing_is_forgotten() {
+fn a_new_peer_replaces_the_one_that_missed_most() {
+    let mut known = KnownPeers::new();
+    for n in 0..MAX_KNOWN as u8 {
+        known.add(peer(n), None);
+    }
+    known.missed(&peer(5));
+    known.missed(&peer(9));
+    known.missed(&peer(9));
+    assert!(known.add(peer(200), None));
+    assert!(!known.ids().contains(&peer(9)), "the most missed goes");
+    assert!(known.ids().contains(&peer(5)));
+    assert!(known.add(peer(201), None));
+    assert!(!known.ids().contains(&peer(5)));
+    assert!(!known.add(peer(202), None), "now everyone left answered");
+}
+
+#[test]
+fn a_peer_we_cant_reach_is_never_forgotten() {
     let mut known = KnownPeers::new();
     known.add(peer(1), None);
-    for _ in 1..MAX_MISSES {
-        known.missed(&peer(1));
+    for n in 1..=200u8 {
+        assert_eq!(known.missed(&peer(1)), n);
     }
+    assert_eq!(
+        known.ids(),
+        vec![peer(1)],
+        "an asleep laptop must be found again"
+    );
     known.reached(&peer(1));
-    for _ in 1..MAX_MISSES {
-        known.missed(&peer(1));
-    }
-    assert_eq!(known.ids(), vec![peer(1)], "a success resets the count");
-    known.missed(&peer(1));
-    assert!(known.ids().is_empty());
-    assert!(known.add(peer(9), None), "its slot is free again");
+    assert_eq!(known.all()[0].misses, 0, "a success resets the count");
 }
 
 #[test]
@@ -64,9 +80,9 @@ fn restored_peers_keep_their_misses() {
     known.restore(KnownPeer {
         id: peer(2),
         addr: None,
-        misses: MAX_MISSES,
+        misses: 50,
     });
-    assert_eq!(known.ids(), vec![peer(1)]);
-    known.missed(&peer(1));
-    assert!(known.ids().is_empty());
+    assert_eq!(known.ids(), vec![peer(1), peer(2)], "nobody is dropped");
+    assert_eq!(known.all()[1].misses, 50);
+    assert_eq!(known.missed(&peer(1)), 3);
 }

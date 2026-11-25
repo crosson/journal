@@ -69,6 +69,8 @@ impl Node {
             limits: Limits {
                 cooldown: Duration::from_millis(200),
                 block_for: Duration::from_secs(3600),
+                retry_after: Duration::from_millis(200),
+                max_wait: Duration::from_secs(1),
             },
             resync_every,
             tick: Duration::from_millis(100),
@@ -216,4 +218,38 @@ async fn a_peer_that_misbehaves_gets_blocked() {
     let live_b = b.live(&[evil_id], Duration::from_millis(300)).await;
     assert!(eventually(20, || live_b.is_blocked(&evil_id)).await);
     drop(live_b);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn known_peers_are_tried_at_the_start() {
+    let mut knobs = knobs();
+    knobs.visibility = Visibility::Private;
+    knobs.admission = Admission::Invite;
+    let mut journal = Journal::with_knobs(knobs);
+    let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    let post = journal.add_with_words(ALICE, &new_post(topic), &[topic], "while you were away");
+    let dir = tempfile::tempdir().unwrap();
+    let lookup = MemoryLookup::new();
+    let entries = &journal.entries;
+    let alice = run_by(
+        peer(&journal, &entries[1..], &EVERYONE, &dir.path().join("a")),
+        ALICE,
+    );
+    let bob = run_by(
+        peer(
+            &journal,
+            &entries[1..entries.len() - 1],
+            &EVERYONE,
+            &dir.path().join("b"),
+        ),
+        BOB,
+    );
+    let a = Node::start(alice, &lookup).await;
+    let b = Node::start(bob, &lookup).await;
+    let live_a = a.live(&[], AN_HOUR).await;
+    // No gossip and no timer for an hour: only the try at the start can
+    // bring Bob what Alice wrote while he was closed.
+    let live_b = b.live(&[a.id()], AN_HOUR).await;
+    assert!(eventually(20, || b.knows(&post)).await);
+    drop((live_a, live_b));
 }

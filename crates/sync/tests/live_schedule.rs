@@ -17,6 +17,8 @@ fn limits() -> Limits {
     Limits {
         cooldown: Duration::from_secs(10),
         block_for: Duration::from_secs(3600),
+        retry_after: Duration::from_secs(120),
+        max_wait: Duration::from_secs(3600),
     }
 }
 
@@ -128,4 +130,43 @@ fn a_forgotten_peer_is_no_longer_due() {
     schedule.set_peers(&[CAROL]);
     schedule.resync_all();
     assert_eq!(schedule.due(t), vec![CAROL]);
+}
+
+#[test]
+fn an_unreachable_peer_waits_longer_each_miss_up_to_an_hour() {
+    let mut schedule = Schedule::new(limits());
+    schedule.add_peer(BOB);
+    let start = Instant::now();
+    let mins = |n: u64| Duration::from_secs(n * 60);
+    let waits: Vec<Duration> = [1u8, 2, 3, 4, 5, 6, 7, 50, 255]
+        .iter()
+        .map(|misses| {
+            schedule.missed(BOB, *misses, start);
+            schedule.next_try(&BOB).unwrap() - start
+        })
+        .collect();
+    assert_eq!(
+        waits,
+        [2, 4, 8, 16, 32, 60, 60, 60, 60].map(mins),
+        "doubles from 2 minutes, never past an hour"
+    );
+}
+
+#[test]
+fn a_peer_in_its_wait_is_not_due_until_the_wait_ends() {
+    let mut schedule = Schedule::new(limits());
+    schedule.add_peer(BOB);
+    schedule.add_peer(CAROL);
+    let start = Instant::now();
+    schedule.missed(BOB, 1, start);
+    schedule.resync_all();
+    assert_eq!(schedule.due(start), vec![CAROL], "Bob waits");
+    schedule.finished(CAROL, &BTreeSet::new(), false, start);
+    let later = start + Duration::from_secs(121);
+    schedule.resync_all();
+    let due = schedule.due(later);
+    assert!(due.contains(&BOB), "his wait is over");
+    schedule.finished(BOB, &BTreeSet::new(), false, later);
+    schedule.reached(&BOB);
+    assert_eq!(schedule.next_try(&BOB), None, "reaching him ends the wait");
 }
