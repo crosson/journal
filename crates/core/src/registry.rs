@@ -320,6 +320,8 @@ pub mod mod_approve_key {
 pub mod journal_words_key {
     pub const NAME: u64 = 0;
     pub const DESCRIPTION: u64 = 1;
+    /// Successors only, 2 or more (SPEC §7.2).
+    pub const VOLUME: u64 = 2;
 }
 
 pub mod topic_words_key {

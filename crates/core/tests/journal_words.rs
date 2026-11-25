@@ -369,3 +369,54 @@ fn edit_words_rules() {
         Err(JournalError::Entry(EntryError::MissingField(1)))
     );
 }
+
+fn with_parent(kind: journal_core::journal::ParentKind) -> JournalFacts {
+    let JournalFacts::Genesis { admins, knobs, .. } = genesis() else {
+        unreachable!()
+    };
+    JournalFacts::Genesis {
+        admins,
+        knobs,
+        parent: Some(journal_core::journal::Parent {
+            journal: Id::hash_of(b"old"),
+            split: vec![Id::hash_of(b"tip")],
+            kind,
+        }),
+    }
+}
+
+#[test]
+fn volume_word_rules() {
+    use journal_core::journal::ParentKind;
+    let named = |volume: Value| {
+        body(vec![
+            (jw::NAME, text("RC")),
+            (jw::DESCRIPTION, text("")),
+            (jw::VOLUME, volume),
+        ])
+    };
+    let successor = with_parent(ParentKind::Successor);
+    assert_eq!(
+        check_journal_words(&successor, &named(Value::Uint(2))),
+        Ok(())
+    );
+    assert_eq!(
+        check_journal_words(&successor, &named(Value::Uint(200))),
+        Ok(())
+    );
+
+    let plain = body(vec![(jw::NAME, text("RC")), (jw::DESCRIPTION, text(""))]);
+    assert_eq!(check_journal_words(&successor, &plain), Ok(()));
+
+    let bad = Err(JournalError::BadVolume);
+    assert_eq!(check_journal_words(&successor, &named(Value::Uint(1))), bad);
+    assert_eq!(check_journal_words(&successor, &named(Value::Uint(0))), bad);
+    assert_eq!(check_journal_words(&genesis(), &named(Value::Uint(2))), bad);
+    let fork = with_parent(ParentKind::Fork);
+    assert_eq!(check_journal_words(&fork, &named(Value::Uint(2))), bad);
+
+    assert_eq!(
+        check_journal_words(&successor, &named(text("2"))),
+        Err(EntryError::WrongType(jw::VOLUME).into())
+    );
+}

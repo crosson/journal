@@ -5,6 +5,7 @@ use crate::cbor::Value;
 use crate::error::{EntryError, JournalError};
 use crate::fields::{get_id_list, optional_text, optional_uint};
 use crate::journal::facts::JournalFacts;
+use crate::journal::genesis::{Parent, ParentKind};
 use crate::limits::{
     MAX_DESCRIPTION_CHARS, MAX_ENTRY_BYTES, MAX_JOURNAL_NAME_CHARS, MAX_MENTIONS, MAX_NOTE_CHARS,
     MAX_POST_TITLE_CHARS, MAX_QUOTES, MAX_TOPIC_TITLE_CHARS,
@@ -27,7 +28,10 @@ enum Need {
 pub fn check_journal_words(facts: &JournalFacts, body: &Body) -> Result<(), JournalError> {
     let words = &body.content;
     match facts {
-        JournalFacts::Genesis { .. } => check_name_words(words, Need::Required),
+        JournalFacts::Genesis { parent, .. } => {
+            check_volume(words, parent.as_ref())?;
+            check_name_words(words, Need::Required)
+        }
         JournalFacts::Knobs(changes) => {
             let found = check_name_words(words, Need::Optional)?;
             nothing_changed(changes.is_empty() && !found)
@@ -132,6 +136,18 @@ fn check_name_words(words: &Value, need: Need) -> Result<bool, JournalError> {
         need,
     )?;
     Ok(name || description)
+}
+
+/// A volume number is only on a successor, and is 2 or more (SPEC §7.2).
+fn check_volume(words: &Value, parent: Option<&Parent>) -> Result<(), JournalError> {
+    let Some(volume) = optional_uint(words, journal_words_key::VOLUME)? else {
+        return Ok(());
+    };
+    let successor = parent.is_some_and(|p| p.kind == ParentKind::Successor);
+    match successor && volume >= 2 {
+        true => Ok(()),
+        false => Err(JournalError::BadVolume),
+    }
 }
 
 /// Topic title, description, and order. Returns true if any was there.
