@@ -135,3 +135,14 @@ export const revokeMember = (target, reason, sweep, branch) =>
 // Settings: { admission, inviteQuota, probationPosts, probationApproval,
 // postMaxBytes, archiveWarnBytes }. Leave out what stays the same.
 export const changeSettings = (changes) => call("change_settings", changes);
+
+// Admins (SPEC §6.9). `proposeAdmin` resolves to true when done at once,
+// false when other admins must approve first.
+export const admins = () => call("admins");
+export const proposeAdmin = (target, add, reason) =>
+  call("propose_admin", { target, add, reason });
+export const addApproval = (block, approval) => call("add_approval", { block, approval });
+export const finishProposal = (block) => call("finish_proposal", { block });
+export const cancelProposal = (block) => call("cancel_proposal", { block });
+export const readProposal = (block) => call("read_proposal", { block });
+export const approveProposal = (block) => call("approve_proposal", { block });

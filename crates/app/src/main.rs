@@ -5,6 +5,7 @@
 //! The desktop app: one window showing the page in `ui/`. The daemon runs
 //! inside it; the page reaches it only through `commands`.
 
+mod admins;
 mod approvals;
 mod commands;
 mod create;
@@ -102,6 +103,13 @@ fn main() {
             manage::step_down,
             manage::revoke_member,
             manage::change_settings,
+            admins::admins,
+            admins::propose_admin,
+            admins::add_approval,
+            admins::finish_proposal,
+            admins::cancel_proposal,
+            admins::read_proposal,
+            admins::approve_proposal,
         ])
         .setup(|app| {
             open_window(app)?;

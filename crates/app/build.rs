@@ -63,6 +63,13 @@ const COMMANDS: &[&str] = &[
     "step_down",
     "revoke_member",
     "change_settings",
+    "admins",
+    "propose_admin",
+    "add_approval",
+    "finish_proposal",
+    "cancel_proposal",
+    "read_proposal",
+    "approve_proposal",
 ];
 
 fn main() {
