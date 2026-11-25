@@ -7,6 +7,8 @@ export const hooks = {
   refresh: async () => {},
   // Redraw one topic in place.
   drawTopic: () => {},
+  // Close an open post from its bottom, keeping your place.
+  closePost: () => {},
   // Open a post and start editing it.
   editPost: async () => {},
   // Open a post and quote it in your comment.

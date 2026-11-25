@@ -35,6 +35,8 @@ export function postBody(post) {
     body.append(button("more", "Show more comments", next));
   }
   body.append(commentBox(item));
+  // At the bottom of a long thread, the title is far up; close from here.
+  body.append(button("link close-post", "▲ Close post", () => hooks.closePost(item)));
   return body;
 }
 

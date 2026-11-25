@@ -617,6 +617,19 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 }
 .post-body > .comments .comment:first-child { border-top: none; }
 
+/* A comment's words line up with the name above them, past the sigil. */
+.comment > .words,
+.comment > .quote,
+.comment > .composer {
+  margin-left: calc(15px + 0.35rem);
+}
+.comment > .meta { margin-bottom: 0.35rem; }
+
+/* An open post ends clearly, so the next post doesn't run into it. */
+.post.open { margin-bottom: 1.25rem; }
+.post.open > .post-body { border-bottom: 2px solid var(--open-line); }
+.close-post { display: block; margin: 0.9rem 0 0 1.5rem; font-size: 0.9rem; }
+
 /* Mentions (SPEC §12.1): the "@" picker under a text box, and names in
    posts. */
 .writer { position: relative; }
@@ -659,7 +672,17 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
   overflow-wrap: break-word;
   box-sizing: border-box;
 }
-.words .mention .person { white-space: nowrap; }
+/* A mention reads as "@Rita" on a faint tint, so a comment that starts
+   with one doesn't look like a second name line. */
+.words .mention .person {
+  white-space: nowrap;
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: rgb(122 162 200 / 0.14);
+}
+.words .mention .name,
+.words .mention .person.named .name { color: var(--accent); font-style: normal; }
+.words .mention .name::before { content: "@"; }
 
 /* "Open this link?" (SPEC §15): the real domain, big, then the address. */
 .link-ask {

@@ -27,6 +27,7 @@ export function setUp(pageNode) {
   page = pageNode;
   hooks.drawTopic = drawTopic;
   hooks.editPost = editPost;
+  hooks.closePost = (post) => act(closeKeepingPlace(post));
   hooks.quotePost = quotePost;
   hooks.showPost = showPost;
 }
@@ -176,6 +177,18 @@ function dot(unread) {
 
 function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+// Close a post from the bottom of its thread. Everything below it moves
+// up, so bring its title row back into view under the sticky headers.
+async function closeKeepingPlace(post) {
+  if (state.postOpen.has(post.id)) await togglePost(post);
+  const article = page.querySelector(`[data-post="${CSS.escape(post.id)}"]`);
+  const topicHead = article?.closest("[data-topic]")?.querySelector(".topic-head");
+  if (!article || !topicHead) return;
+  const below = topicHead.getBoundingClientRect().bottom;
+  const top = article.getBoundingClientRect().top;
+  if (top < below || top > window.innerHeight) window.scrollBy(0, top - below);
 }
 
 async function toggleTopic(topicId) {
