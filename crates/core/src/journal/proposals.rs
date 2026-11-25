@@ -52,6 +52,31 @@ pub fn read_cancel(facts: &Value) -> Result<JournalFacts, JournalError> {
     })
 }
 
+/// The action a proposal holds, as facts with no approvals yet.
+pub fn proposed_facts(action: &str, facts: &Value) -> Result<JournalFacts, JournalError> {
+    check_action(action, facts)?;
+    match action {
+        ROLE_GRANT => {
+            let (target, role, quorum) = read_role_grant(facts)?;
+            Ok(JournalFacts::RoleGrant {
+                target,
+                role,
+                quorum,
+            })
+        }
+        ROLE_REVOKE => {
+            let (target, role, reason, quorum) = read_role_revoke(facts, None)?;
+            Ok(JournalFacts::RoleRevoke {
+                target,
+                role,
+                reason,
+                quorum,
+            })
+        }
+        _ => read_archive(facts),
+    }
+}
+
 /// The facts must read as an admin change or an archive, with a nonce and
 /// no approvals yet.
 fn check_action(action: &str, facts: &Value) -> Result<(), JournalError> {

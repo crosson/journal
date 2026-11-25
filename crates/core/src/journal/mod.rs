@@ -51,7 +51,7 @@ pub use knobs::{Admission, KnobChanges, Knobs, Visibility};
 pub use member_facts::{InviteProof, LeaveCut};
 pub use members::{AdmitInfo, Member};
 pub use past::Past;
-pub use proposals::{OwnApproval, is_cancelled, proposal_digest};
+pub use proposals::{OwnApproval, is_cancelled, proposal_digest, proposed_facts};
 pub use quorum::quorum_digest;
 pub use reason::{ReasonCode, Sweep};
 pub use role_facts::{Approval, Quorum, Role};
