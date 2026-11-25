@@ -500,7 +500,8 @@ One admin quorum action (§6.9) produces:
 
 - **Archive without a successor** is allowed (a community winding down); it stays readable as long as anyone seeds it.
 - **An archived journal is fully frozen.** Nothing new counts after the archive, not even an author's delete: it is the community's finished record, and authors had the journal's whole life to delete. Deletes made before the archive still hold.
-- The successor is **displayed as the same community, as a new volume** ("RC Hobbyist Forum, Vol. 2"), linked to its archived predecessors.
+- The successor is **the same community, in a new volume**. It keeps the community's name; the client suggests the old name and admins may change it. The client shows an **archived** journal as *"<name> (Archived)"* in lists, so the live volume is the one with the plain name. This is display only: a genesis name is signed and never changes.
+- **Volume number:** a successor's genesis words may carry `volume` (≥ 2): the old journal's volume plus one, as the client founding it saw it. A journal with no `volume` is volume 1. Like any words it is a claim, for display only (info and Manage pages show *"Volume 200"*); no rule depends on it. It lets a member see the number without holding every older volume.
 - Naming: "journal" is the protocol/code term; the app UI may say "community" or "forum" where clearer.
 
 | | Fork | Archive and continue |
@@ -720,6 +721,16 @@ Validation needs only facts, which live in the envelope (§13.1). Words live in 
 
 **Mobile push: out of scope for v1.** (Future direction if needed: a content-free wake-up relay or UnifiedPush; the app builds notifications locally after syncing.)
 
+### 12.2 Journals on this computer
+
+Which journals a client keeps is **local** and never signed: removing one is not leaving it, and no peer hears about it. (Leaving is `member.leave`, §6.)
+
+From a journal's info page, at the bottom, a member may:
+1. **Put it away:** it leaves the journal list and stops syncing, but stays on disk, unchanged. A **"Put away journals…"** list (from the journal picker) shows these, each with **Bring back**: it returns to the list and syncs again, as before.
+2. **Delete it from this computer:** its folder goes (entries, bodies, index, local settings), and so does this computer's key for that journal's identity. The client asks first, and says plainly that it can't be undone here. The identity's log stays (it is shared with other journals and other people's copies). Coming back means joining again with an invite, as a new identity, like anyone new.
+
+The journal you have open can't be put away or deleted while it is open; the client opens another first. A journal that is the parent of a fork or new volume you hold may be put away; deleting it only stops you building new forks of it here.
+
 ---
 
 ## 13. Entry format & schema versioning
@@ -784,7 +795,7 @@ Body {                   // stored alongside the envelope, not inside it
 **Structure & governance**
 | Type | Facts | Words |
 |---|---|---|
-| `journal.genesis` | `admins: [Id]`, `knobs` (all of them), optional `parent: {journal, split: [Id], kind: fork \| successor}` | `name` (≤64), `description` (≤500) |
+| `journal.genesis` | `admins: [Id]`, `knobs` (all of them), optional `parent: {journal, split: [Id], kind: fork \| successor}` | `name` (≤64), `description` (≤500), `volume?` (successors only, ≥ 2; display only, §7.2) |
 | `journal.knobs` | partial `knobs` update (never `visibility`; `protocol` only as current + 1); must change something | `name?` (≤64), `description?` (≤500) |
 | `role.grant` | `target` (a member), `role: admin \| mod`; for `admin`: `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum (§6.9). Getting a role graduates you from probation | — |
 | `role.revoke` | `target`, `role`, `reason_code`; for `admin`: `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum (§6.9). Stepping down (target = own identity) needs no reason and no approvals. No `cut`: its own causal past is the cut (§9.4) | `note?` |
