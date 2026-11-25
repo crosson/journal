@@ -1,16 +1,19 @@
 // For mods: posts and comments waiting for approval, and who is on
-// probation (SPEC §6.4). The button in the bar shows how many wait.
+// probation (SPEC §6.4). Admins also see proposals waiting for their yes
+// (SPEC §6.9). The button in the bar shows how many wait.
 
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks, write } from "./hooks.js";
-import { isMod } from "./state.js";
+import { isAdmin, isMod } from "./state.js";
 import { person } from "./sigil.js";
 import { ago } from "./time.js";
 
 let page = null;
 // { items, more, probation } as last loaded.
 let shown = null;
+// Admin proposals still waiting for your yes (SPEC §6.9).
+let votes = [];
 
 export function setUp(pageNode) {
   page = pageNode;
@@ -30,7 +33,8 @@ export async function loadWaiting(node) {
     return;
   }
   shown = await api.waiting();
-  const count = shown.items.length;
+  votes = isAdmin() ? (await api.admins()).votes.filter((v) => !v.you_agreed) : [];
+  const count = shown.items.length + votes.length;
   node.textContent = `${shown.more ? `${count}+` : count} waiting`;
   node.hidden = count === 0;
 }
@@ -39,8 +43,12 @@ export function drawWaiting() {
   const view = el("div", "notice-page");
   view.append(button("link back", "← Back", () => hooks.closeWaiting()));
   view.append(el("h1", "", "Waiting for approval"));
+  if (votes.length > 0) {
+    view.append(el("h1", "", "Admins to agree"));
+    for (const vote of votes) view.append(voteRow(vote));
+  }
   const items = shown?.items ?? [];
-  if (items.length === 0) view.append(el("p", "quiet", "Nothing is waiting."));
+  if (items.length === 0 && votes.length === 0) view.append(el("p", "quiet", "Nothing is waiting."));
   for (const item of items) view.append(heldRow(item));
   if (shown?.more) view.append(el("p", "quiet", "More are waiting. Approve these to see them."));
   const probation = shown?.probation ?? [];
@@ -67,6 +75,18 @@ function heldRow(item) {
     button("link", "Open", () => act(open())),
   );
   row.append(buttons);
+  return row;
+}
+
+function voteRow(vote) {
+  const row = el("div", "held");
+  const meta = el("div", "meta");
+  meta.append(person(vote.proposer, vote.proposer_name, vote.proposer_sigil), ` proposes · ${ago(vote.time)}`);
+  const name = vote.name;
+  const words = vote.kind === "add_admin" ? `Make ${name} an admin` : `Remove ${name} as admin`;
+  const buttons = el("div", "form-buttons");
+  buttons.append(button("link", "Open on the Manage page", () => hooks.openManage()));
+  row.append(meta, el("div", "held-title", `${words} · ${vote.agreed} of ${vote.majority} agree`), buttons);
   return row;
 }
 
