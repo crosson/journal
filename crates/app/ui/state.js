@@ -31,6 +31,10 @@ export const state = {
   asking: new Map(),
   // ids being edited
   editing: new Set(),
+  // People you muted, by identity id (SPEC §9.5).
+  muted: new Set(),
+  // Comments from muted people you chose to see anyway.
+  unfolded: new Set(),
   // Your petnames: identity id -> name.
   petnames: {},
   // What people call themselves: identity id -> { display_name, bio }.
@@ -68,6 +72,7 @@ export function resetJournal() {
     "starred",
     "drafts",
     "asking",
+    "unfolded",
   ]) {
     state[key].clear();
   }
@@ -128,9 +133,10 @@ export async function loadList(topicId) {
   const want = before ? before.posts.length : 0;
   const list = await api.posts(topicId, 0);
   while (list.more && list.posts.length < want) {
-    const next = await api.posts(topicId, list.posts.length);
+    const next = await api.posts(topicId, list.next);
     list.posts.push(...next.posts);
     list.more = next.more;
+    list.next = next.next;
   }
   state.lists.set(topicId, list);
   for (const post of [...list.pinned, ...list.posts]) {
@@ -140,9 +146,10 @@ export async function loadList(topicId) {
 
 export async function loadMorePosts(topicId) {
   const list = state.lists.get(topicId);
-  const next = await api.posts(topicId, list.posts.length);
+  const next = await api.posts(topicId, list.next);
   list.posts.push(...next.posts);
   list.more = next.more;
+  list.next = next.next;
 }
 
 // Load an open post's words and comments, as many as were shown before.
@@ -176,6 +183,7 @@ export async function loadAll() {
   state.you = await api.you();
   state.petnames = await api.petnames();
   state.profiles = await api.profiles();
+  await loadMutes();
   await loadTopics();
   for (const topic of state.topics) {
     await loadList(topic.id);
@@ -184,6 +192,14 @@ export async function loadAll() {
     await loadDetail(postId);
     await markRead(postId);
   }
+}
+
+export async function loadMutes() {
+  state.muted = new Set((await api.mutes()).people.map((p) => p.id));
+}
+
+export function isMuted(id) {
+  return state.muted.has(id);
 }
 
 export function findPost(postId) {

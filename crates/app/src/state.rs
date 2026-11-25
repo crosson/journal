@@ -10,6 +10,7 @@ use journal_core::Id;
 use journal_daemon::Home;
 use journal_daemon::alerts::Alerts;
 use journal_daemon::home::default_home;
+use journal_daemon::mutes::{self, Muted, Mutes};
 use journal_daemon::petnames::{self, Petnames};
 use journal_daemon::server::Server;
 use journal_daemon::settings::{self, Settings};
@@ -48,12 +49,15 @@ pub struct AppState {
     open: Mutex<Option<Opened>>,
     /// Your names for people, across all journals.
     petnames: Mutex<Petnames>,
+    /// People you muted, across all journals (SPEC §9.5).
+    mutes: Mutex<Mutes>,
 }
 
 impl AppState {
     pub fn new(home: Home) -> AppState {
         // A petname file we can't read means none yet; never fail to start.
         let names = petnames::load(&home).unwrap_or_default();
+        let muted = mutes::load(&home).unwrap_or_default();
         AppState {
             home,
             alerts: Alerts::new(),
@@ -61,6 +65,7 @@ impl AppState {
             ready: watch::Sender::new(false),
             open: Mutex::new(None),
             petnames: Mutex::new(names),
+            mutes: Mutex::new(muted),
         }
     }
 
@@ -103,6 +108,22 @@ impl AppState {
         self.petnames
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// People you muted. Like petnames, a poisoned lock is still good.
+    pub fn mutes(&self) -> MutexGuard<'_, Mutes> {
+        self.mutes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// What to leave out in a journal: people you muted, and posts you
+    /// hid there.
+    pub fn muted(&self, opened: &Opened) -> Muted {
+        Muted {
+            people: self.mutes().people(),
+            posts: opened.settings.hidden(),
+        }
     }
 
     /// The open journal slot. It holds no half-done state, so a poisoned

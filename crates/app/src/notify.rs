@@ -32,7 +32,7 @@ pub struct NoticesOut {
 pub async fn notices(state: State<'_, AppState>) -> Reply<NoticesOut> {
     let slot = state.slot();
     let opened = slot.as_ref().ok_or("no journal is open")?;
-    let found = find(opened)?;
+    let found = find(&state, opened)?;
     let notices: Vec<NoticeOut> = found
         .into_iter()
         .map(|notice| NoticeOut {
@@ -53,7 +53,7 @@ pub async fn notices(state: State<'_, AppState>) -> Reply<NoticesOut> {
 pub async fn mark_notices_seen(state: State<'_, AppState>) -> Reply<()> {
     let mut slot = state.slot();
     let opened = slot.as_mut().ok_or("no journal is open")?;
-    for notice in find(opened)? {
+    for notice in find(&state, opened)? {
         opened.settings.mark_seen(&notice.id, notice.time);
     }
     opened.save_settings()
@@ -77,7 +77,7 @@ pub async fn set_notify_level(state: State<'_, AppState>, level: NotifyLevel) ->
     opened.save_settings()
 }
 
-fn find(opened: &Opened) -> Reply<Vec<Notice>> {
+fn find(state: &AppState, opened: &Opened) -> Reply<Vec<Notice>> {
     let local = opened.local()?;
     let me = local.me.as_ref().ok_or("you have no identity here")?;
     let watched = opened.settings.watched();
@@ -87,6 +87,7 @@ fn find(opened: &Opened) -> Reply<Vec<Notice>> {
         &me.identity,
         &watched,
         level,
+        &state.muted(opened),
         now_ms(),
     ))
 }

@@ -82,6 +82,9 @@ const COMMANDS: &[&str] = &[
     "bring_back_journal",
     "key_kept_for",
     "delete_journal",
+    "mutes",
+    "set_mute",
+    "set_hidden",
 ];
 
 fn main() {

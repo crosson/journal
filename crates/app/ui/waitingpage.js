@@ -5,7 +5,7 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks, write } from "./hooks.js";
-import { isAdmin, isMod } from "./state.js";
+import { isAdmin, isMod, isMuted } from "./state.js";
 import { person } from "./sigil.js";
 import { ago } from "./time.js";
 
@@ -65,6 +65,8 @@ function heldRow(item) {
   const meta = el("div", "meta");
   const where = item.is_comment ? `comment on “${item.title}”` : "post";
   meta.append(person(item.author, item.name, item.sigil), ` · ${ago(item.time)} · ${where}`);
+  // A mod still sees people they muted here, so no one is stuck waiting.
+  if (isMuted(item.author)) meta.append(" · (muted)");
   row.append(meta);
   if (!item.is_comment) row.append(el("div", "held-title", item.title));
   row.append(el("p", "held-words", item.words));

@@ -16,6 +16,7 @@ mod info;
 mod join;
 mod keeping;
 mod manage;
+mod muting;
 mod notify;
 mod people;
 mod seed;
@@ -115,6 +116,9 @@ fn main() {
             admins::approve_vote,
             admins::cancel_vote,
             admins::vote_to_block,
+            muting::mutes,
+            muting::set_mute,
+            muting::set_hidden,
             keeping::put_away_journal,
             keeping::put_away_journals,
             keeping::bring_back_journal,

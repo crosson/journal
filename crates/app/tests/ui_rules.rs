@@ -150,7 +150,8 @@ fn every_command_is_listed_allowed_and_handled() {
             || main.contains(&format!("manage::{command},"))
             || main.contains(&format!("admins::{command},"))
             || main.contains(&format!("volumes::{command},"))
-            || main.contains(&format!("keeping::{command},"));
+            || main.contains(&format!("keeping::{command},"))
+            || main.contains(&format!("muting::{command},"));
         assert!(handled, "{command} is not handled");
     }
     // Nothing else: only our commands and the two event calls.

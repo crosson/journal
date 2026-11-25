@@ -3,15 +3,15 @@
 
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
-import { act, hooks } from "./hooks.js";
+import { act, hooks, write } from "./hooks.js";
 import { secretBox, showToggle } from "./secret.js";
 import { noteLine } from "./notes.js";
 import { backupBox } from "./setuppage.js";
 import { nameFor, ownName, sigil } from "./sigil.js";
-import { isMod, state } from "./state.js";
+import { isMod, isMuted, state } from "./state.js";
 import { ago } from "./time.js";
 import { letOffButton, probationText } from "./waitingpage.js";
-import { devicesBox, passphraseForm } from "./yourpage.js";
+import { devicesBox, mutedBox, passphraseForm } from "./yourpage.js";
 import { personTools } from "./peopletools.js";
 
 let page = null;
@@ -27,6 +27,7 @@ export async function loadPerson(id) {
   const list = await api.postsBy(id, 0);
   const yours = Boolean(state.you) && state.you.id === id;
   const devices = yours ? await api.devices() : [];
+  const mutes = yours ? await api.mutes() : null;
   // Stepping down warns the last admin, so count them.
   const admins = yours && info.role === "admin"
     ? (await api.members()).filter((m) => m.role === "admin").length
@@ -35,6 +36,7 @@ export async function loadPerson(id) {
   shown = {
     info,
     devices,
+    mutes,
     admins,
     posts: list.posts,
     more: list.more,
@@ -75,12 +77,25 @@ export function drawPerson() {
       backupBox(drawPerson),
       passphraseForm(drawPerson),
       devicesBox(shown.devices, () => act(reloadPerson(info.id))),
+      mutedBox(shown.mutes),
     );
   } else {
-    view.append(petnameForm(info));
+    view.append(petnameForm(info), muteLine(info));
   }
   view.append(postList(info));
   page.replaceChildren(view);
+}
+
+// Mute is only on this computer; nobody is told (SPEC §9.5).
+function muteLine(info) {
+  const line = el("p", "quiet");
+  if (isMuted(info.id)) {
+    line.append("Muted · ", button("link", "Unmute", () => write(api.setMute(info.id, false))));
+  } else {
+    line.append(button("link", "Mute", () => write(api.setMute(info.id, true))));
+    line.append(" Leaves out their posts and notices, only on this computer.");
+  }
+  return line;
 }
 
 // New members' posts wait for a mod until enough are approved (SPEC §6.4).

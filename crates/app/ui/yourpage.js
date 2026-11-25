@@ -1,9 +1,11 @@
 // The parts of your own page that only you see: changing your
-// passphrase, and your devices in this journal (SPEC §4.4).
+// passphrase, your devices in this journal (SPEC §4.4), and who you
+// muted and what you hid (SPEC §9.5).
 
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
-import { act, hooks } from "./hooks.js";
+import { act, hooks, write } from "./hooks.js";
+import { person } from "./sigil.js";
 import { secretBox, showToggle } from "./secret.js";
 import { forgotLink } from "./setuppage.js";
 
@@ -36,6 +38,28 @@ export function passphraseForm(redraw) {
 
 // Each device that may sign as you here. Today that is this computer; a
 // browser you pair later shows here too.
+export function mutedBox(mutes) {
+  const box = el("div", "petname-form");
+  box.append(el("h2", "", "Muted and hidden"));
+  box.append(el("p", "quiet hint", "Only on this computer. Nobody is told."));
+  if (mutes.people.length === 0 && mutes.posts.length === 0) {
+    box.append(el("p", "quiet", "Nothing right now."));
+  }
+  for (const who of mutes.people) {
+    const row = el("div", "device");
+    row.append(person(who.id, who.name, who.sigil));
+    row.append(button("link", "Unmute", () => write(api.setMute(who.id, false))));
+    box.append(row);
+  }
+  for (const post of mutes.posts) {
+    const row = el("div", "device");
+    row.append(el("span", "", post.title || "A post you hid"));
+    row.append(button("link", "Show again", () => write(api.setHidden(post.id, false))));
+    box.append(row);
+  }
+  return box;
+}
+
 export function devicesBox(devices, redraw) {
   const box = el("div", "petname-form");
   box.append(el("h2", "", "Your devices here"));

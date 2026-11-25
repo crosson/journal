@@ -9,7 +9,7 @@ import { act, hooks, write } from "./hooks.js";
 import { openMenu } from "./menu.js";
 import { canReveal, noteLine, noteText } from "./notes.js";
 import { person } from "./sigil.js";
-import { canWrite, isMod, loadMoreComments, state } from "./state.js";
+import { canWrite, isMod, isMuted, loadMoreComments, state } from "./state.js";
 import { ago } from "./time.js";
 
 export function postBody(post) {
@@ -44,6 +44,7 @@ function commentBox(item) {
 }
 
 function commentItem(post, comment) {
+  if (isMuted(comment.author) && !state.unfolded.has(comment.id)) return foldedComment(post, comment);
   const item = el("li", "comment");
   item.dataset.comment = comment.id;
   item.addEventListener("contextmenu", (event) => {
@@ -63,6 +64,21 @@ function commentItem(post, comment) {
   } else {
     item.append(words(comment.id, comment.html, comment.note, post.topic));
   }
+  return item;
+}
+
+// A comment from someone you muted folds to one line, so the thread
+// keeps no holes (SPEC §9.5).
+function foldedComment(post, comment) {
+  const item = el("li", "comment");
+  item.dataset.comment = comment.id;
+  const line = el("p", "note");
+  const show = () => {
+    state.unfolded.add(comment.id);
+    hooks.drawTopic(post.topic);
+  };
+  line.append("A comment from someone you muted · ", button("link", "Show", show));
+  item.append(line);
   return item;
 }
 

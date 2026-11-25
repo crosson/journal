@@ -115,6 +115,11 @@ export const changePassphrase = (old, next) => call("change_passphrase", { old, 
 
 // The open journal's info page.
 export const journalInfo = () => call("journal_info");
+// Personal hide and mute, only on this computer (SPEC §9.5).
+// Resolves to { people: [{ id, name, sigil }], posts: [{ id, title }] }.
+export const mutes = () => call("mutes");
+export const setMute = (person, on) => call("set_mute", { person, on });
+export const setHidden = (post, on) => call("set_hidden", { post, on });
 // Journals on this computer (SPEC §12.2). Never the open one.
 export const putAwayJournal = (id) => call("put_away_journal", { id });
 export const putAwayJournals = () => call("put_away_journals");

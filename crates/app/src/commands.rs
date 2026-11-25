@@ -5,6 +5,7 @@
 use journal_core::Id;
 use journal_core::display::{Sigil, sigil};
 use journal_daemon::hex::{digest_hex, id_from_hex, id_to_hex};
+use journal_daemon::mutes::Muted;
 use journal_daemon::notices;
 use journal_daemon::read::{
     self, CommentItem, CommentPage, PostDetail, PostItem, PostList, Revealed, SearchPage, Sort,
@@ -58,6 +59,8 @@ pub struct PostListOut {
     pub pinned: Vec<PostOut>,
     pub posts: Vec<PostOut>,
     pub more: bool,
+    /// Where the next page starts.
+    pub next: usize,
 }
 
 /// A journal in the picker.
@@ -111,10 +114,21 @@ fn unseen_in(state: &AppState, id: &Id) -> usize {
         return 0;
     };
     let watched = mine.watched();
-    notices::notices(&local.store, &me.identity, &watched, mine.notify, now_ms())
-        .iter()
-        .filter(|notice| !mine.is_seen(&notice.id, notice.time))
-        .count()
+    let muted = Muted {
+        people: state.mutes().people(),
+        posts: mine.hidden(),
+    };
+    notices::notices(
+        &local.store,
+        &me.identity,
+        &watched,
+        mine.notify,
+        &muted,
+        now_ms(),
+    )
+    .iter()
+    .filter(|notice| !mine.is_seen(&notice.id, notice.time))
+    .count()
 }
 
 /// Is this journal archived? False if it isn't served.
@@ -213,7 +227,9 @@ pub async fn posts(
     let opened = opened(&slot)?;
     let sort = opened.settings.sort;
     let local = opened.local()?;
-    let list = read::posts(&local.store, topic.as_ref(), sort, start, now_ms()).map_err(text)?;
+    let muted = state.muted(opened);
+    let list =
+        read::posts(&local.store, topic.as_ref(), sort, start, &muted, now_ms()).map_err(text)?;
     Ok(marked(opened, &local, list))
 }
 
@@ -246,6 +262,7 @@ pub fn marked(opened: &Opened, local: &Local, list: PostList) -> PostListOut {
         pinned: with_marks(list.pinned),
         posts: with_marks(list.posts),
         more: list.more,
+        next: list.next,
     }
 }
 
