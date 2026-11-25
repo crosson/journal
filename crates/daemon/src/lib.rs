@@ -23,6 +23,7 @@ pub mod links;
 pub mod markdown;
 pub mod me;
 pub mod moderate;
+pub mod mutes;
 pub mod net_join;
 mod node;
 pub mod node_key;

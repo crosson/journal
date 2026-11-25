@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::DaemonError;
 use crate::json;
 use crate::markdown::to_html;
+use crate::mutes::Muted;
 
 /// Posts or comments per page.
 pub const PAGE_SIZE: usize = 50;
@@ -83,6 +84,8 @@ pub struct PostList {
     pub posts: Vec<PostItem>,
     /// True if another page follows.
     pub more: bool,
+    /// Where the next page starts. Posts left out still count.
+    pub next: usize,
 }
 
 /// An open post: its row, and its words if shown.
@@ -169,11 +172,13 @@ pub fn archived(store: &JournalStore) -> Option<ArchiveView> {
 }
 
 /// One page of posts, `start` posts in. `topic` None means every topic.
+/// Posts `muted` leaves out are skipped (SPEC §9.5).
 pub fn posts(
     store: &JournalStore,
     topic: Option<&Id>,
     sort: Sort,
     start: usize,
+    muted: &Muted,
     now: u64,
 ) -> Result<PostList, DaemonError> {
     let index = store.index();
@@ -181,17 +186,37 @@ pub fn posts(
         0 => index.pinned_rows(topic)?,
         _ => Vec::new(),
     };
-    let page = Page {
-        skip: start,
-        count: PAGE_SIZE + 1,
-    };
-    let mut rows = index.post_rows(topic, order_for(sort, now), now, page)?;
-    let more = rows.len() > PAGE_SIZE;
-    rows.truncate(PAGE_SIZE);
+    let pinned = pinned
+        .into_iter()
+        .filter(|row| !muted.hides_post(&row.id, &row.author))
+        .collect();
+    let order = order_for(sort, now);
+    let mut kept = Vec::new();
+    let mut next = start;
+    let mut more = true;
+    while more && kept.len() < PAGE_SIZE {
+        let page = Page {
+            skip: next,
+            count: PAGE_SIZE + 1,
+        };
+        let rows = index.post_rows(topic, order, now, page)?;
+        more = rows.len() > PAGE_SIZE;
+        for row in rows.into_iter().take(PAGE_SIZE) {
+            if kept.len() == PAGE_SIZE {
+                more = true;
+                break;
+            }
+            next += 1;
+            if !muted.hides_post(&row.id, &row.author) {
+                kept.push(row);
+            }
+        }
+    }
     Ok(PostList {
         pinned: post_items(store, pinned)?,
-        posts: post_items(store, rows)?,
+        posts: post_items(store, kept)?,
         more,
+        next,
     })
 }
 
@@ -436,10 +461,12 @@ pub fn posts_by(
     let mut rows = store.index().author_post_rows(author, now, page)?;
     let more = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
+    let next = start + rows.len();
     Ok(PostList {
         pinned: Vec::new(),
         posts: post_items(store, rows)?,
         more,
+        next,
     })
 }
 

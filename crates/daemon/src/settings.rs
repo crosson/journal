@@ -42,6 +42,8 @@ pub struct Settings {
     seen: BTreeMap<String, u64>,
     /// Notices from before this time count as seen.
     seen_before: u64,
+    /// Posts you hid just for yourself (SPEC §9.5), by ID.
+    hidden: BTreeSet<String>,
 }
 
 impl Settings {
@@ -90,6 +92,27 @@ impl Settings {
     /// The posts you watch.
     pub fn watched(&self) -> BTreeSet<Id> {
         self.watched
+            .iter()
+            .filter_map(|hex| id_from_hex(hex))
+            .collect()
+    }
+
+    pub fn is_hidden(&self, post: &Id) -> bool {
+        self.hidden.contains(&id_to_hex(post))
+    }
+
+    pub fn set_hidden(&mut self, post: &Id, on: bool) {
+        let key = id_to_hex(post);
+        if on {
+            self.hidden.insert(key);
+        } else {
+            self.hidden.remove(&key);
+        }
+    }
+
+    /// The posts you hid.
+    pub fn hidden(&self) -> BTreeSet<Id> {
+        self.hidden
             .iter()
             .filter_map(|hex| id_from_hex(hex))
             .collect()

@@ -7,6 +7,7 @@ mod common;
 
 use common::{journal, person};
 use journal_core::journal::Status;
+use journal_daemon::mutes::Muted;
 use journal_daemon::read::{self, Sort};
 use journal_daemon::sign::now_ms;
 use journal_daemon::{Home, journals};
@@ -31,12 +32,21 @@ fn the_demo_fills_a_journal_to_browse() {
         Some(&topics[1].id),
         Sort::LatestActivity,
         0,
+        &Muted::default(),
         now_ms(),
     );
     let general = general.unwrap();
     assert!(general.more, "General fills more than a page");
     assert_eq!(general.pinned.len(), 1);
-    let every = read::posts(store, None, Sort::LatestActivity, 0, now_ms()).unwrap();
+    let every = read::posts(
+        store,
+        None,
+        Sort::LatestActivity,
+        0,
+        &Muted::default(),
+        now_ms(),
+    )
+    .unwrap();
     let hidden = every.posts.iter().filter(|p| p.note.is_some()).count();
     assert!(hidden >= 1, "one post is hidden");
     assert!(every.posts.iter().any(|p| p.locked), "one post is locked");

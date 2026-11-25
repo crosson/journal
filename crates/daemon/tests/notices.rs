@@ -14,6 +14,7 @@ use common::journal::*;
 use journal_core::cbor::Value;
 use journal_core::journal::PostRights;
 use journal_core::{Id, SignedEnvelope};
+use journal_daemon::mutes::Muted;
 use journal_daemon::notices::{NotifyLevel, notices};
 use journal_store::JournalStore;
 
@@ -127,6 +128,7 @@ fn alice_hears_what_concerns_her() {
         &ALICE.id(),
         &none,
         NotifyLevel::RepliesAndMentions,
+        &Muted::default(),
         NOW,
     );
     let want = sorted(vec![
@@ -158,6 +160,7 @@ fn watching_a_post_brings_its_comments() {
         &ALICE.id(),
         &watched,
         NotifyLevel::RepliesAndMentions,
+        &Muted::default(),
         NOW,
     );
     let seen = found.iter().find(|n| n.id == story.on_watched).unwrap();
@@ -170,9 +173,23 @@ fn the_level_sets_how_much_you_hear() {
     let dir = tempfile::tempdir().unwrap();
     let store = store_from(&story.journal, &story.journal.entries[1..], dir.path());
     let none = BTreeSet::new();
-    let quiet = notices(&store, &ALICE.id(), &none, NotifyLevel::None, NOW);
+    let quiet = notices(
+        &store,
+        &ALICE.id(),
+        &none,
+        NotifyLevel::None,
+        &Muted::default(),
+        NOW,
+    );
     assert!(quiet.is_empty());
-    let all = notices(&store, &ALICE.id(), &none, NotifyLevel::All, NOW);
+    let all = notices(
+        &store,
+        &ALICE.id(),
+        &none,
+        NotifyLevel::All,
+        &Muted::default(),
+        NOW,
+    );
     let on_bob = all.iter().find(|n| n.id == story.on_watched).unwrap();
     assert_eq!(on_bob.kind, "activity");
     assert!(all.iter().all(|n| n.who != ALICE.id()), "never your own");
@@ -188,11 +205,52 @@ fn notices_are_the_same_in_any_arrival_order() {
         &story.journal.entries[1..],
         &dir.path().join("a"),
     );
-    let want = notices(&first, &ALICE.id(), &none, NotifyLevel::All, NOW);
+    let want = notices(
+        &first,
+        &ALICE.id(),
+        &none,
+        NotifyLevel::All,
+        &Muted::default(),
+        NOW,
+    );
     for seed in 0..4 {
         let order = shuffled(&story.journal.entries[1..], seed);
         let store = store_from(&story.journal, &order, &dir.path().join(format!("s{seed}")));
-        let got = notices(&store, &ALICE.id(), &none, NotifyLevel::All, NOW);
+        let got = notices(
+            &store,
+            &ALICE.id(),
+            &none,
+            NotifyLevel::All,
+            &Muted::default(),
+            NOW,
+        );
         assert_eq!(got, want, "seed {seed}");
     }
+}
+
+#[test]
+fn nothing_from_people_you_muted_or_posts_you_hid() {
+    let story = story();
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_from(&story.journal, &story.journal.entries[1..], dir.path());
+    let none = BTreeSet::new();
+    let level = NotifyLevel::All;
+    let all = notices(&store, &ALICE.id(), &none, level, &Muted::default(), NOW);
+    assert!(all.iter().any(|n| n.who == BOB.id()));
+    assert!(all.iter().any(|n| n.post == Some(story.alice_post)));
+
+    let no_bob = Muted {
+        people: BTreeSet::from([BOB.id()]),
+        posts: BTreeSet::new(),
+    };
+    let found = notices(&store, &ALICE.id(), &none, level, &no_bob, NOW);
+    assert!(found.iter().all(|n| n.who != BOB.id()));
+    assert!(found.len() < all.len());
+
+    let no_post = Muted {
+        people: BTreeSet::new(),
+        posts: BTreeSet::from([story.alice_post]),
+    };
+    let found = notices(&store, &ALICE.id(), &none, level, &no_post, NOW);
+    assert!(found.iter().all(|n| n.post != Some(story.alice_post)));
 }

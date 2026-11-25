@@ -9,6 +9,7 @@ use journal_core::journal::{JournalFacts, PostRights, Status};
 use journal_core::registry::topic_words_key;
 use journal_core::{Id, Seed};
 use journal_daemon::journals::{self, OpenJournal};
+use journal_daemon::mutes::Muted;
 use journal_daemon::write::{write_entry, writer_for};
 use journal_daemon::{DaemonError, Home, content, moderate, read};
 use journal_store::IdentityStore;
@@ -131,6 +132,7 @@ fn deleting_a_post_takes_it_off_the_list() {
         Some(&topic),
         read::Sort::NewestPost,
         0,
+        &Muted::default(),
         u64::MAX,
     );
     assert!(list.unwrap().posts.is_empty());
