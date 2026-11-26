@@ -37,9 +37,26 @@ impl Index {
             | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let conn = Connection::open_with_flags(path, flags)?;
         harden(&conn)?;
+        // Deleted rows are overwritten with zeros, not just marked free, so
+        // deleted and pruned words don't stay in the file (SPEC §9.5).
+        conn.pragma_update(None, "secure_delete", "ON")?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute_batch(schema::TABLES)?;
+        // The same for search: remove a row's words from the index at once,
+        // instead of keeping them under a "deleted" mark until a merge.
+        conn.execute(
+            "INSERT INTO search(search, rank) VALUES('secure-delete', 1)",
+            [],
+        )?;
         Ok(Index { conn })
+    }
+
+    /// Words were just deleted or pruned: copy the WAL into the main file
+    /// and cut the WAL to nothing, so its old page copies go too.
+    pub fn forget_old_pages(&self) -> Result<(), StoreError> {
+        self.conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
     }
 
     /// For tests and the fill code: the open connection.

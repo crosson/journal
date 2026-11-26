@@ -12,9 +12,12 @@ Ideas for a later release. Not part of the PLAN.md steps.
 
 ## Disk
 
-- Make sure deleted and pruned words (SPEC §9.5) are really gone from disk.
-  Check the SQLite index (free pages, the WAL, `secure_delete`), the body
-  store, and `journal.jrnl`.
+- Done: deleted and pruned words leave no trace in the journal folder's
+  files (index, its WAL, body store, journal file); a test scans every
+  file for them. Pruned words you wrote stay in `kept/`, as proof (SPEC
+  §9.5). Still possible: the file system or an SSD keeps old blocks until
+  they are reused. No program can promise more; full-disk encryption is
+  the answer there, and users choose that themselves.
 
 ## Try it by hand (done)
 
