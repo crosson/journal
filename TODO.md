@@ -4,13 +4,6 @@ Ideas for a later release. Not part of the PLAN.md steps.
 
 ## CLI
 
-- `journals` shows your role in each journal (member, on probation, mod,
-  admin, or not in it yet).
-- `JOURNAL leave`: sign a leave entry if the spec has one (check SPEC §6), then
-  delete the journal from this machine.
-- `JOURNAL delete-local` and `put-away` / `bring-back`: call
-  `delete_local` and `put_away` (SPEC §12.2), as the app does. Warn that
-  the device key is gone for good, unless another journal here keeps it.
 - Renew device certs that run out within 60 days whenever a command reads
   the seed, as the app does (`devices::renew_due`), and add
   `journal renew`.
