@@ -204,6 +204,10 @@ async fn run_syncs(
 ) {
     let mut tick = tokio::time::interval(config.tick);
     let mut last_resync = Instant::now();
+    // Try everyone once at the start, however often they missed before.
+    if let Ok(mut schedule) = schedule.lock() {
+        schedule.resync_all();
+    }
     loop {
         tick.tick().await;
         // The journal's known peers decide who we sync with.
@@ -238,16 +242,21 @@ async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedul
         result,
         Err(NetError::Wire(_) | NetError::Session(SessionError::Misbehaved(_)))
     );
-    if let Ok(mut local) = local.lock() {
-        if result.is_ok() {
+    let misses = match local.lock() {
+        Ok(mut local) if result.is_ok() => {
             local.peers.reached(&peer);
-        } else {
-            local.peers.missed(&peer);
+            0
         }
-    }
+        Ok(mut local) => local.peers.missed(&peer),
+        Err(_) => return,
+    };
     let Ok(mut schedule) = schedule.lock() else {
         return;
     };
+    match misses {
+        0 => schedule.reached(&peer),
+        n => schedule.missed(peer, n, Instant::now()),
+    }
     let waiting = schedule.waiting_on(&peer);
     let still_missing: BTreeSet<Id> = unknown(&local, &waiting)
         .unwrap_or_default()

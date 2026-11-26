@@ -23,11 +23,17 @@ pub async fn new_post(
     topic: String,
     title: String,
     text: String,
+    mentions: Vec<String>,
 ) -> Reply<String> {
     let topic = parse_id(&topic)?;
+    let mentions = parse_ids(&mentions)?;
     write(&state, |writer| {
-        content::post(writer, &topic, &title, &text)
+        content::post(writer, &topic, &title, &text, &mentions)
     })
+}
+
+fn parse_ids(ids: &[String]) -> Reply<Vec<Id>> {
+    ids.iter().map(|id| parse_id(id)).collect()
 }
 
 #[tauri::command]
@@ -36,14 +42,13 @@ pub async fn add_comment(
     post: String,
     text: String,
     quotes: Vec<String>,
+    mentions: Vec<String>,
 ) -> Reply<String> {
     let post = parse_id(&post)?;
-    let quotes = quotes
-        .iter()
-        .map(|quote| parse_id(quote))
-        .collect::<Reply<Vec<Id>>>()?;
+    let quotes = parse_ids(&quotes)?;
+    let mentions = parse_ids(&mentions)?;
     let id = write(&state, |writer| {
-        content::comment(writer, &post, &text, &quotes)
+        content::comment(writer, &post, &text, &quotes, &mentions)
     })?;
     remember_people(&state, &post, &quotes);
     Ok(id)
@@ -86,10 +91,12 @@ pub async fn edit(
     target: String,
     title: Option<String>,
     text: String,
+    mentions: Vec<String>,
 ) -> Reply<String> {
     let target = parse_id(&target)?;
+    let mentions = parse_ids(&mentions)?;
     write(&state, |writer| {
-        content::edit(writer, &target, title.as_deref(), &text)
+        content::edit(writer, &target, title.as_deref(), &text, &mentions)
     })
 }
 
@@ -103,6 +110,13 @@ pub async fn delete(state: State<'_, AppState>, target: String) -> Reply<String>
 pub async fn star(state: State<'_, AppState>, post: String, on: bool) -> Reply<String> {
     let post = parse_id(&post)?;
     write(&state, |writer| content::star(writer, &post, on))
+}
+
+/// Let a held post or comment show, or let a member off probation.
+#[tauri::command]
+pub async fn approve(state: State<'_, AppState>, target: String) -> Reply<String> {
+    let target = parse_id(&target)?;
+    write(&state, |writer| moderate::approve(writer, &target))
 }
 
 #[tauri::command]
@@ -143,7 +157,7 @@ pub async fn lock(
 }
 
 /// Sign as you in the open journal, through the lock sync shares.
-fn write(
+pub(crate) fn write(
     state: &AppState,
     action: impl FnOnce(&mut Writer<'_>) -> Result<Id, DaemonError>,
 ) -> Reply<String> {
@@ -155,6 +169,6 @@ fn write(
     Ok(id_to_hex(&id))
 }
 
-fn parse_reason(name: &str) -> Reply<ReasonCode> {
+pub(crate) fn parse_reason(name: &str) -> Reply<ReasonCode> {
     ReasonCode::from_name(name).map_err(|_| "pick a reason".to_string())
 }

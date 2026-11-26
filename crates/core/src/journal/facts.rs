@@ -16,6 +16,7 @@ use crate::journal::member_facts::{
     read_invite_revoke, read_member_leave, read_member_revoke, read_uses,
 };
 use crate::journal::mod_facts::{read_hide, read_lock, read_move, read_pin, read_prune};
+use crate::journal::proposals::{OwnApproval, read_approve, read_cancel, read_propose};
 use crate::journal::reason::{ReasonCode, Sweep};
 use crate::journal::role_facts::{Quorum, Role, read_role_grant, read_role_revoke};
 use crate::journal::snapshot::{SnapshotPart, read_snapshot};
@@ -23,9 +24,9 @@ use crate::keys::PublicKey;
 use crate::registry::{
     COMMENT_CREATE, CONTENT_DELETE, CONTENT_EDIT, INVITE_CREATE, INVITE_REVOKE, JOURNAL_ARCHIVE,
     JOURNAL_GENESIS, JOURNAL_KNOBS, JOURNAL_SNAPSHOT, MEMBER_ADMIT, MEMBER_LEAVE, MEMBER_REVOKE,
-    MOD_APPROVE, MOD_HIDE, MOD_LOCK, MOD_MOVE, MOD_PIN, MOD_PRUNE, POST_CREATE, ROLE_GRANT,
-    ROLE_REVOKE, STAR_SET, TOPIC_CREATE, TOPIC_UPDATE, genesis_key, journal_knobs_key,
-    topic_create_key, topic_update_key,
+    MOD_APPROVE, MOD_HIDE, MOD_LOCK, MOD_MOVE, MOD_PIN, MOD_PRUNE, POST_CREATE, QUORUM_APPROVE,
+    QUORUM_CANCEL, QUORUM_PROPOSE, ROLE_GRANT, ROLE_REVOKE, STAR_SET, TOPIC_CREATE, TOPIC_UPDATE,
+    genesis_key, journal_knobs_key, topic_create_key, topic_update_key,
 };
 
 /// The facts of one journal entry. More types come in later steps.
@@ -139,6 +140,21 @@ pub enum JournalFacts {
         final_heads: Vec<Id>,
         quorum: Quorum,
     },
+    /// An admin proposes a quorum action, approving it themself (SPEC §6.9).
+    QuorumPropose {
+        /// The action's entry type.
+        action: String,
+        /// The action's facts, with no approvals.
+        facts: Value,
+        approval: OwnApproval,
+    },
+    QuorumApprove {
+        proposal: Id,
+        approval: OwnApproval,
+    },
+    QuorumCancel {
+        proposal: Id,
+    },
 }
 
 impl JournalFacts {
@@ -168,6 +184,9 @@ impl JournalFacts {
             JournalFacts::RoleRevoke { .. } => ROLE_REVOKE,
             JournalFacts::Archive { .. } => JOURNAL_ARCHIVE,
             JournalFacts::Snapshot(_) => JOURNAL_SNAPSHOT,
+            JournalFacts::QuorumPropose { .. } => QUORUM_PROPOSE,
+            JournalFacts::QuorumApprove { .. } => QUORUM_APPROVE,
+            JournalFacts::QuorumCancel { .. } => QUORUM_CANCEL,
         }
     }
 }
@@ -297,6 +316,9 @@ pub fn read_journal_facts(envelope: &Envelope) -> Result<JournalFacts, JournalEr
         }
         JOURNAL_ARCHIVE => read_archive(facts)?,
         JOURNAL_SNAPSHOT => JournalFacts::Snapshot(read_snapshot(facts)?),
+        QUORUM_PROPOSE => read_propose(facts)?,
+        QUORUM_APPROVE => read_approve(facts)?,
+        QUORUM_CANCEL => read_cancel(facts)?,
         _ => return Err(JournalError::NotAJournalType),
     };
     check_body_presence(&read, envelope.body_hash.is_some())?;
@@ -340,6 +362,9 @@ fn check_body_presence(read: &JournalFacts, has_body: bool) -> Result<(), Journa
         | JournalFacts::RoleGrant { .. }
         | JournalFacts::Archive { .. }
         | JournalFacts::Snapshot(_)
+        | JournalFacts::QuorumPropose { .. }
+        | JournalFacts::QuorumApprove { .. }
+        | JournalFacts::QuorumCancel { .. }
         | JournalFacts::StarSet { .. }
         | JournalFacts::ContentDelete { .. } => {
             return match has_body {

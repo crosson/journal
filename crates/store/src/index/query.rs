@@ -327,10 +327,10 @@ fn id_bytes(id: &Id) -> Vec<u8> {
     id.to_bytes().to_vec()
 }
 
-fn as_i64(n: impl TryInto<i64>) -> i64 {
+pub(super) fn as_i64(n: impl TryInto<i64>) -> i64 {
     n.try_into().unwrap_or(i64::MAX)
 }
 
-fn as_u64(n: i64) -> u64 {
+pub(super) fn as_u64(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }

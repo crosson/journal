@@ -38,11 +38,22 @@ const TABLE_CELLS: [&str; 3] = ["tr", "th", "td"];
 
 /// Turn a post or comment's words into HTML that is safe to show.
 pub fn to_html(text: &str) -> String {
+    to_html_with_mentions(text, 0)
+}
+
+/// The same, where the entry lists `mentions` people: each `@[n]` with
+/// n from 1 to `mentions`, outside code, becomes an empty
+/// `<span class="mention" data-mention="n">` for the page to fill with a
+/// name and sigil (SPEC §12.1).
+pub fn to_html_with_mentions(text: &str, mentions: usize) -> String {
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
     let mut links = LinkStack::default();
-    let events = Parser::new_ext(text, options).flat_map(|event| links.make_safe(event));
+    let events: Vec<Event<'_>> = Parser::new_ext(text, options)
+        .flat_map(|event| links.make_safe(event))
+        .collect();
+    let events = mark_mentions(events, mentions);
     let mut raw = String::new();
-    html::push_html(&mut raw, events);
+    html::push_html(&mut raw, events.into_iter());
     clean(&raw)
 }
 
@@ -54,11 +65,68 @@ fn clean(raw: &str) -> String {
         .tags(tags)
         .add_tag_attributes("a", ["href"])
         .add_tag_attributes("ol", ["start"])
+        .add_tags(["span"])
+        .add_tag_attributes("span", ["data-mention"])
+        .add_allowed_classes("span", ["mention"])
         .url_schemes(HashSet::from(["http", "https"]))
         .url_relative(UrlRelative::Deny)
         .link_rel(Some("noopener noreferrer nofollow"))
         .clean(raw)
         .to_string()
+}
+
+/// Mark each `@[n]` in plain text. The parser may split text around `[`,
+/// so runs of text are joined first. Code is left alone.
+fn mark_mentions(events: Vec<Event<'_>>, mentions: usize) -> Vec<Event<'_>> {
+    if mentions == 0 {
+        return events;
+    }
+    let mut out = Vec::new();
+    let mut text = String::new();
+    let mut in_code = false;
+    for event in events {
+        if let Event::Text(part) = &event
+            && !in_code
+        {
+            text.push_str(part);
+            continue;
+        }
+        push_marked(&text, mentions, &mut out);
+        text.clear();
+        match &event {
+            Event::Start(Tag::CodeBlock(_)) => in_code = true,
+            Event::End(TagEnd::CodeBlock) => in_code = false,
+            _ => {}
+        }
+        out.push(event);
+    }
+    push_marked(&text, mentions, &mut out);
+    out
+}
+
+/// `text` as text events, with a marker for each `@[n]` in range.
+fn push_marked(text: &str, mentions: usize, out: &mut Vec<Event<'_>>) {
+    let mut rest = text;
+    while let Some(at) = rest.find("@[") {
+        let after = &rest[at + 2..];
+        let digits = after.chars().take_while(char::is_ascii_digit).count();
+        let n: usize = after[..digits].parse().unwrap_or(0);
+        let closed = after[digits..].starts_with(']');
+        if digits == 0 || digits > 2 || !closed || n == 0 || n > mentions {
+            out.push(Event::Text(CowStr::from(rest[..at + 2].to_string())));
+            rest = after;
+            continue;
+        }
+        if at > 0 {
+            out.push(Event::Text(CowStr::from(rest[..at].to_string())));
+        }
+        let marker = format!("<span class=\"mention\" data-mention=\"{n}\"></span>");
+        out.push(Event::InlineHtml(CowStr::from(marker)));
+        rest = &after[digits + 1..];
+    }
+    if !rest.is_empty() {
+        out.push(Event::Text(CowStr::from(rest.to_string())));
+    }
 }
 
 /// Remembers, for each open link or image, whether we kept it as a link.

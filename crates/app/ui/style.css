@@ -58,6 +58,72 @@ body {
 #status[data-state="up_to_date"]::before { background: #7cbf8a; }
 #status[data-state="offline"]::before { background: #d6a35c; }
 
+/* The journal's info page. */
+#status { cursor: pointer; }
+.info-page h2 { font-size: 1rem; margin: 1.5rem 0 0.4rem; }
+.info-line { margin: 0.2rem 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.invite-link {
+  display: block;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.7rem;
+  border-left: 2px solid var(--accent);
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* Running the journal. */
+.manage-page h2 { font-size: 1rem; margin: 1.5rem 0 0.4rem; }
+.manage-row {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.manage-words { flex: 1; min-width: 0; }
+.manage-title.muted { color: var(--quiet); }
+.manage-row .meta { font-size: 0.85rem; }
+.manage-row .form-buttons { flex-wrap: wrap; justify-content: flex-end; }
+.manage-form { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem 0; }
+.manage-form .title-box { max-width: 30rem; }
+.number-box { max-width: 8rem; }
+.manage-form .field .hint { font-size: 0.85rem; }
+.person-tools { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.person-tools .manage-form { width: 100%; }
+button:disabled { opacity: 0.35; cursor: default; }
+
+/* Your devices, and the You button in the bar. */
+.device { display: flex; gap: 1rem; align-items: baseline; padding: 0.3rem 0; }
+.device .meta { font-size: 0.85rem; }
+.renew { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.warning-text { color: #e3c06a; margin: 0; }
+.you-button { display: flex; align-items: center; padding: 0.25rem; }
+
+/* The mods' waiting page and its button in the bar. */
+.waiting { font-size: 0.9rem; white-space: nowrap; }
+.held { padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+.held .meta { font-size: 0.85rem; }
+.held-title { font-weight: 600; margin-top: 0.25rem; }
+.held-words { margin: 0.25rem 0 0.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Our own Show box replaces Edge's eye, which Windows hides for good
+   once you leave the box. */
+input::-ms-reveal,
+input::-ms-clear { display: none; }
+
+.show-secret {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--quiet);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
 /* While the first journal loads, the empty page says so. */
 .opening {
   margin: 30vh 0 0;
@@ -242,7 +308,7 @@ button:focus-visible, select:focus-visible {
   margin-right: 1.25rem;
 }
 
-.title-box, .text-box {
+.title-box, .text-box, .number-box {
   width: 100%;
   font: inherit;
   color: var(--text);
@@ -255,7 +321,7 @@ button:focus-visible, select:focus-visible {
 
 .title-box { font-weight: 600; }
 
-.title-box:focus, .text-box:focus {
+.title-box:focus, .text-box:focus, .number-box:focus {
   outline: none;
   border-bottom-color: var(--accent);
 }
@@ -461,7 +527,7 @@ button:focus-visible, select:focus-visible {
   user-select: all;
 }
 .field { display: flex; flex-direction: column; gap: 0.2rem; }
-#seed-warning {
+#seed-warning, #renew-warning, #admin-warning, #archived-note {
   margin: 0;
   padding: 0.5rem 1.25rem;
   border-bottom: 1px solid var(--line);
@@ -550,3 +616,91 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
   border-left: 2px solid var(--open-line);
 }
 .post-body > .comments .comment:first-child { border-top: none; }
+
+/* A comment's words line up with the name above them, past the sigil. */
+.comment > .words,
+.comment > .quote,
+.comment > .composer {
+  margin-left: calc(15px + 0.35rem);
+}
+.comment > .meta { margin-bottom: 0.35rem; }
+
+/* An open post ends clearly, so the next post doesn't run into it. */
+.post.open { margin-bottom: 1.25rem; }
+.post.open > .post-body { border-bottom: 2px solid var(--open-line); }
+.close-post { display: block; margin: 0.9rem 0 0 1.5rem; font-size: 0.9rem; }
+
+/* Mentions (SPEC §12.1): the "@" picker under a text box, and names in
+   posts. */
+.writer { position: relative; }
+.mention-list {
+  position: absolute;
+  z-index: 5;
+  min-width: 16rem;
+  max-width: calc(100% - 1rem);
+  margin: 0;
+  padding: 0.3rem 0;
+  list-style: none;
+  background: #20262e;
+  border: 1px solid var(--open-line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+.mention-list li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mention-list li.on { background: #2c3642; }
+.mention-list .why { color: var(--quiet); font-size: 0.8rem; margin-left: auto; padding-left: 1rem; }
+.mention-list .foot {
+  color: var(--quiet);
+  font-size: 0.78rem;
+  cursor: default;
+  border-top: 1px solid var(--line);
+  margin-top: 0.25rem;
+}
+.mention-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  box-sizing: border-box;
+}
+/* A mention reads as "@Rita" on a faint tint, so a comment that starts
+   with one doesn't look like a second name line. */
+.words .mention .person {
+  white-space: nowrap;
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: rgb(122 162 200 / 0.14);
+}
+.words .mention .name,
+.words .mention .person.named .name { color: var(--accent); font-style: normal; }
+.words .mention .name::before { content: "@"; }
+
+/* "Open this link?" (SPEC §15): the real domain, big, then the address. */
+.link-ask {
+  position: fixed;
+  z-index: 10;
+  left: 50%;
+  bottom: calc(var(--status-h) + 1rem);
+  transform: translateX(-50%);
+  width: min(32rem, calc(100% - 2rem));
+  padding: 1rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: #20262e;
+  border: 1px solid var(--open-line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+.link-ask p { margin: 0; }
+.link-host { font-size: 1.15rem; font-weight: 600; overflow-wrap: anywhere; }
+.link-url { color: var(--quiet); font: 0.85rem/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }

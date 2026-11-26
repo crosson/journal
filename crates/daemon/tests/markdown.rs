@@ -1,7 +1,7 @@
 //! Markdown to safe HTML (SPEC §8, §15.3). Fixed inputs and the exact
 //! HTML they must give, then a sweep of nasty inputs.
 
-use journal_daemon::markdown::to_html;
+use journal_daemon::markdown::{to_html, to_html_with_mentions};
 
 const REL: &str = "rel=\"noopener noreferrer nofollow\"";
 
@@ -188,5 +188,51 @@ fn only_listed_tags_and_attributes_get_through() {
                 assert!(ok, "{key}={value:?} for {input:?}: {out}");
             }
         }
+    }
+}
+
+fn marker(n: usize) -> String {
+    format!("<span class=\"mention\" data-mention=\"{n}\"></span>")
+}
+
+fn check_mentions(input: &str, mentions: usize, want: &str) {
+    assert_eq!(
+        to_html_with_mentions(input, mentions),
+        want,
+        "input: {input:?}"
+    );
+}
+
+#[test]
+fn mention_placeholders_become_markers() {
+    let (one, two) = (marker(1), marker(2));
+    check_mentions(
+        "thanks @[1], ask @[2]",
+        2,
+        &format!("<p>thanks {one}, ask {two}</p>\n"),
+    );
+    check_mentions("**@[1]**", 1, &format!("<p><strong>{one}</strong></p>\n"));
+    check_mentions("@[1]@[1]", 1, &format!("<p>{one}{one}</p>\n"));
+}
+
+#[test]
+fn mention_placeholders_out_of_range_or_in_code_stay_text() {
+    check_mentions("ask @[3]", 2, "<p>ask @[3]</p>\n");
+    check_mentions("ask @[0]", 2, "<p>ask @[0]</p>\n");
+    check_mentions("ask @[x] and @[", 2, "<p>ask @[x] and @[</p>\n");
+    check_mentions("`@[1]`", 2, "<p><code>@[1]</code></p>\n");
+    check_mentions("```\n@[1]\n```\n", 2, "<pre><code>@[1]\n</code></pre>\n");
+    check_mentions("no list @[1]", 0, "<p>no list @[1]</p>\n");
+    check("plain to_html @[1]", "<p>plain to_html @[1]</p>\n");
+}
+
+#[test]
+fn a_hand_made_mention_span_is_only_text() {
+    let out = to_html_with_mentions("<span class=\"mention\" data-mention=\"1\"></span>", 1);
+    assert!(!out.contains("<span"), "{out}");
+    for input in NASTY {
+        let out = to_html_with_mentions(&format!("{input} @[1]"), 1);
+        assert_eq!(out.matches("<span").count(), 1, "{input:?}: {out}");
+        assert!(out.contains(&marker(1)), "{input:?}: {out}");
     }
 }

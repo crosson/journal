@@ -15,22 +15,25 @@ pub fn post(
     topic: &Id,
     title: &str,
     text: &str,
+    mentions: &[Id],
 ) -> Result<Id, DaemonError> {
-    let words = Value::Map(vec![
+    let mut pairs = vec![
         text_pair(post_words_key::TITLE, title),
         text_pair(post_words_key::BODY, text),
-    ]);
+    ];
+    pairs.extend(mention_pair(post_words_key::MENTIONS, mentions));
     let facts = JournalFacts::PostCreate { topic: *topic };
-    write_as(writer, &facts, Some(words))
+    write_as(writer, &facts, Some(Value::Map(pairs)))
 }
 
 /// A comment on a post. It may quote other comments, or this post, by ID
-/// (SPEC §5).
+/// (SPEC §5), and mention people (SPEC §12.1).
 pub fn comment(
     writer: &mut Writer<'_>,
     post: &Id,
     text: &str,
     quotes: &[Id],
+    mentions: &[Id],
 ) -> Result<Id, DaemonError> {
     check_quotes(writer, post, quotes)?;
     let mut pairs = vec![text_pair(comment_words_key::BODY, text)];
@@ -38,6 +41,7 @@ pub fn comment(
         let ids = quotes.iter().map(id_value).collect();
         pairs.push((Value::Uint(comment_words_key::QUOTES), Value::Array(ids)));
     }
+    pairs.extend(mention_pair(comment_words_key::MENTIONS, mentions));
     let facts = JournalFacts::CommentCreate { post: *post };
     write_as(writer, &facts, Some(Value::Map(pairs)))
 }
@@ -48,13 +52,25 @@ pub fn edit(
     target: &Id,
     title: Option<&str>,
     text: &str,
+    mentions: &[Id],
 ) -> Result<Id, DaemonError> {
     let mut pairs = vec![text_pair(edit_words_key::BODY, text)];
     if let Some(title) = title {
         pairs.push(text_pair(edit_words_key::TITLE, title));
     }
+    pairs.extend(mention_pair(edit_words_key::MENTIONS, mentions));
     let facts = JournalFacts::ContentEdit { target: *target };
     write_as(writer, &facts, Some(Value::Map(pairs)))
+}
+
+/// Who the words mention, if anyone (SPEC §12.1). Core checks the count
+/// and repeats.
+fn mention_pair(key: u64, mentions: &[Id]) -> Option<(Value, Value)> {
+    if mentions.is_empty() {
+        return None;
+    }
+    let ids = mentions.iter().map(id_value).collect();
+    Some((Value::Uint(key), Value::Array(ids)))
 }
 
 pub fn delete(writer: &mut Writer<'_>, target: &Id) -> Result<Id, DaemonError> {

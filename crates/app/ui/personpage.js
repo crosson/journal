@@ -3,12 +3,16 @@
 
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
-import { act, hooks } from "./hooks.js";
+import { act, hooks, write } from "./hooks.js";
+import { secretBox, showToggle } from "./secret.js";
 import { noteLine } from "./notes.js";
 import { backupBox } from "./setuppage.js";
 import { nameFor, ownName, sigil } from "./sigil.js";
-import { state } from "./state.js";
+import { isMod, isMuted, loadProfiles, state } from "./state.js";
 import { ago } from "./time.js";
+import { letOffButton, probationText } from "./waitingpage.js";
+import { devicesBox, mutedBox, passphraseForm } from "./yourpage.js";
+import { personTools } from "./peopletools.js";
 
 let page = null;
 // What the page shows: { info, posts, more, fullPrint, offer, typed }.
@@ -21,9 +25,19 @@ export function setUp(pageNode) {
 export async function loadPerson(id) {
   const info = await api.person(id);
   const list = await api.postsBy(id, 0);
+  const yours = Boolean(state.you) && state.you.id === id;
+  const devices = yours ? await api.devices() : [];
+  const mutes = yours ? await api.mutes() : null;
+  // Stepping down warns the last admin, so count them.
+  const admins = yours && info.role === "admin"
+    ? (await api.members()).filter((m) => m.role === "admin").length
+    : 0;
   const same = shown && shown.info.id === id;
   shown = {
     info,
+    devices,
+    mutes,
+    admins,
     posts: list.posts,
     more: list.more,
     fullPrint: same && shown.fullPrint,
@@ -51,11 +65,50 @@ export function drawPerson() {
   const bio = state.profiles[info.id]?.bio;
   if (bio) view.append(el("p", "bio", bio));
   view.append(fingerprint(info));
+  if (info.probation) view.append(probationLine(info));
+  if (isMod() || (you && info.role)) {
+    const who = { id: info.id, name: nameFor(info.id, info.name), role: info.role, member: info.member };
+    view.append(personTools(who, shown.admins, drawPerson));
+  }
   // Petnames are for other people; your own page has your words instead.
-  if (you) view.append(nameForm(info), backupBox(drawPerson));
-  else view.append(petnameForm(info));
+  if (you) {
+    view.append(
+      nameForm(info),
+      backupBox(drawPerson),
+      passphraseForm(drawPerson),
+      devicesBox(shown.devices, () => act(reloadPerson(info.id))),
+      mutedBox(shown.mutes),
+    );
+  } else {
+    view.append(petnameForm(info), muteLine(info));
+  }
   view.append(postList(info));
   page.replaceChildren(view);
+}
+
+// Mute is only on this computer; nobody is told (SPEC §9.5).
+function muteLine(info) {
+  const line = el("p", "quiet");
+  if (isMuted(info.id)) {
+    line.append("Muted · ", button("link", "Unmute", () => write(api.setMute(info.id, false))));
+  } else {
+    line.append(button("link", "Mute", () => write(api.setMute(info.id, true))));
+    line.append(" Leaves out their posts and notices, only on this computer.");
+  }
+  return line;
+}
+
+// New members' posts wait for a mod until enough are approved (SPEC §6.4).
+function probationLine(info) {
+  const line = el("p", "quiet");
+  line.append(`On probation: ${probationText(info)}. `);
+  if (isMod()) line.append(letOffButton(info.id));
+  return line;
+}
+
+async function reloadPerson(id) {
+  await loadPerson(id);
+  drawPerson();
 }
 
 function roleText(info, you) {
@@ -153,19 +206,17 @@ function nameForm(info) {
   bio.addEventListener("input", () => {
     shown.mine.bio = bio.value;
   });
-  const secret = el("input", "title-box");
-  secret.type = "password";
-  secret.placeholder = "Your passphrase";
+  const secret = secretBox("Your passphrase");
   const save = async () => {
     if (!shown.mine.name.trim()) return hooks.report("Type a name first.");
     await api.setMyName(shown.mine.name, shown.mine.bio, secret.value);
-    state.profiles = await api.profiles();
+    await loadProfiles();
     shown.mine = null;
     hooks.report("Saved. Others see it once they sync.");
     drawPerson();
   };
   const row = el("div", "form-buttons");
-  row.append(secret, button("send", "Save", () => act(save())));
+  row.append(secret, showToggle([secret]), button("send", "Save", () => act(save())));
   box.append(name, bio, row);
   return box;
 }

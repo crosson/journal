@@ -20,6 +20,10 @@ pub struct Limits {
     pub cooldown: Duration,
     /// How long a misbehaving peer is ignored.
     pub block_for: Duration,
+    /// The wait after one miss. Each miss in a row doubles it.
+    pub retry_after: Duration,
+    /// The longest wait between tries of a peer we can't reach.
+    pub max_wait: Duration,
 }
 
 impl Default for Limits {
@@ -27,6 +31,8 @@ impl Default for Limits {
         Limits {
             cooldown: Duration::from_secs(10),
             block_for: Duration::from_secs(60 * 60),
+            retry_after: Duration::from_secs(2 * 60),
+            max_wait: Duration::from_secs(60 * 60),
         }
     }
 }
@@ -47,6 +53,8 @@ pub struct Schedule {
     busy: BTreeSet<Peer>,
     last: BTreeMap<Peer, Instant>,
     blocked: BTreeMap<Peer, Instant>,
+    /// Peers we couldn't reach, and when to try them next.
+    backoff: BTreeMap<Peer, Instant>,
 }
 
 impl Schedule {
@@ -96,7 +104,7 @@ impl Schedule {
             .wants
             .keys()
             .filter(|peer| !self.busy.contains(*peer) && !self.is_blocked(peer, now))
-            .filter(|peer| self.cooled_down(peer, now))
+            .filter(|peer| self.cooled_down(peer, now) && !self.backing_off(peer, now))
             .copied()
             .collect();
         for peer in &ready {
@@ -129,6 +137,32 @@ impl Schedule {
         if !want.ids.is_empty() && want.tries < MAX_TRIES {
             self.wants.insert(peer, want);
         }
+    }
+
+    /// We couldn't reach this peer `misses` times in a row: wait before the
+    /// next try, twice as long each time, up to `max_wait` (SPEC §14.2).
+    pub fn missed(&mut self, peer: Peer, misses: u8, now: Instant) {
+        let doublings = u32::from(misses.saturating_sub(1)).min(16);
+        let wait = self
+            .limits
+            .retry_after
+            .saturating_mul(1 << doublings)
+            .min(self.limits.max_wait);
+        self.backoff.insert(peer, now + wait);
+    }
+
+    /// We reached this peer: no more waiting.
+    pub fn reached(&mut self, peer: &Peer) {
+        self.backoff.remove(peer);
+    }
+
+    /// When we will try this peer next, if we are waiting on it.
+    pub fn next_try(&self, peer: &Peer) -> Option<Instant> {
+        self.backoff.get(peer).copied()
+    }
+
+    fn backing_off(&self, peer: &Peer, now: Instant) -> bool {
+        self.backoff.get(peer).is_some_and(|until| now < *until)
     }
 
     /// What this peer announced that we still wait for.

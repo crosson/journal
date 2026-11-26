@@ -64,6 +64,17 @@ pub enum DaemonError {
     BadSettings,
     /// A quote that is not a comment we have, nor this comment's post.
     NotAComment,
+    /// A change that changes nothing.
+    NothingToChange,
+    NoSuchTopic,
+    /// A pasted proposal or approval that can't be read.
+    BadBlock,
+    /// A new volume would need more snapshot parts than allowed.
+    TooMuchToCarry,
+    /// That journal doesn't continue this one.
+    NotASuccessor,
+    /// An approval, or a proposal, for some other action or journal.
+    NotThisProposal,
     Io(io::ErrorKind),
     Store(StoreError),
 }
@@ -135,6 +146,20 @@ impl fmt::Display for DaemonError {
             DaemonError::BadSettings => f.write_str("could not save your settings"),
             DaemonError::NoIdentity => f.write_str("you have no identity in this journal"),
             DaemonError::NotAComment => f.write_str("you can quote only comments or this post"),
+            DaemonError::NothingToChange => f.write_str("nothing changed"),
+            DaemonError::NoSuchTopic => f.write_str("there is no such topic"),
+            DaemonError::TooMuchToCarry => {
+                f.write_str("that is too much to carry; carry fewer months")
+            }
+            DaemonError::NotASuccessor => {
+                f.write_str("that journal is not a successor of this one")
+            }
+            DaemonError::BadBlock => {
+                f.write_str("that block can't be read; copy all of it and try again")
+            }
+            DaemonError::NotThisProposal => {
+                f.write_str("that is for some other proposal or journal")
+            }
             DaemonError::Io(kind) => write!(f, "file error: {kind}"),
             DaemonError::Store(error) => write!(f, "{error}"),
         }

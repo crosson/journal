@@ -8,6 +8,7 @@ use journal_core::Id;
 use journal_core::display::sigil;
 use journal_daemon::hex::id_to_hex;
 use journal_daemon::journals;
+use journal_daemon::links::read_link;
 use journal_daemon::net_join::join_online;
 use journal_daemon::offline;
 use journal_daemon::peer::parse_via;
@@ -16,6 +17,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::commands::JournalEntry;
+use crate::devices::renew_soon;
 use crate::state::AppState;
 
 type Reply<T> = Result<T, String>;
@@ -56,16 +58,23 @@ pub async fn join_journal(
                 .map(|v| parse_via(v.trim()))
                 .transpose()
                 .map_err(|e| e.to_string())?;
+            // A fork or new volume is built from a journal the app has open.
+            let parent_open = read_link(&link)
+                .ok()
+                .and_then(|l| l.from)
+                .and_then(|from| state.server().as_ref().and_then(|s| s.journal(&from)));
             let server = state
                 .take_server()
                 .ok_or("sync isn't running, so you can't join over the network")?;
-            let joined = join_online(&state.home, &seed, &link, via, server.node()).await;
+            let joined =
+                join_online(&state.home, &seed, &link, via, server.node(), parent_open).await;
             state.set_server(Some(server));
             let joined = joined.map_err(|e| e.to_string())?;
             (joined.journal, joined.member)
         }
     };
     serve(&state, &id).await?;
+    renew_soon(&state, &seed);
     Ok(JoinedOut {
         journal: JournalEntry {
             id: id_to_hex(&id),
@@ -77,7 +86,7 @@ pub async fn join_journal(
 }
 
 /// Start serving the new journal, so it syncs from now on.
-async fn serve(state: &AppState, id: &Id) -> Reply<()> {
+pub(crate) async fn serve(state: &AppState, id: &Id) -> Reply<()> {
     let Some(mut server) = state.take_server() else {
         return Ok(());
     };
@@ -86,7 +95,7 @@ async fn serve(state: &AppState, id: &Id) -> Reply<()> {
     added.map_err(|e| e.to_string())
 }
 
-fn name_of(state: &AppState, id: &Id) -> String {
+pub(crate) fn name_of(state: &AppState, id: &Id) -> String {
     journals::list(&state.home)
         .ok()
         .and_then(|all| all.into_iter().find(|j| j.id == *id))

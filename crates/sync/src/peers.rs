@@ -1,6 +1,8 @@
-//! The peers we know for one journal (SPEC §14.2): at most 64, and one we
-//! fail to reach a few times in a row is forgotten. When full, new peers
-//! wait for a free slot, so a flood of made-up IDs can't push out good ones.
+//! The peers we know for one journal (SPEC §14.2): at most 64. A peer we
+//! can't reach is kept, not forgotten: it may be a laptop that is asleep.
+//! The schedule tries it less often instead. When the list is full, a new
+//! peer takes the place of the one that missed most, but never of one we
+//! reached last time, so made-up IDs can't push out good peers.
 
 use std::net::SocketAddr;
 
@@ -8,9 +10,6 @@ use crate::live::Peer;
 
 /// Most peers kept per journal.
 pub const MAX_KNOWN: usize = 64;
-
-/// Misses in a row before a peer is forgotten.
-pub const MAX_MISSES: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KnownPeer {
@@ -40,7 +39,7 @@ impl KnownPeers {
             }
             return true;
         }
-        if self.list.len() >= MAX_KNOWN {
+        if self.list.len() >= MAX_KNOWN && !self.drop_most_missed() {
             return false;
         }
         self.list.push(KnownPeer {
@@ -58,12 +57,34 @@ impl KnownPeers {
         }
     }
 
-    /// We failed to reach this peer. It is forgotten after a few in a row.
-    pub fn missed(&mut self, id: &Peer) {
-        if let Some(known) = self.list.iter_mut().find(|p| p.id == *id) {
-            known.misses = known.misses.saturating_add(1);
+    /// We failed to reach this peer. Returns its misses in a row now.
+    pub fn missed(&mut self, id: &Peer) -> u8 {
+        match self.list.iter_mut().find(|p| p.id == *id) {
+            Some(known) => {
+                known.misses = known.misses.saturating_add(1);
+                known.misses
+            }
+            None => 0,
         }
-        self.list.retain(|p| p.misses < MAX_MISSES);
+    }
+
+    /// Make room by dropping the peer that missed most. False if every
+    /// peer was reached last time: those are never pushed out.
+    fn drop_most_missed(&mut self) -> bool {
+        let worst = self
+            .list
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.misses > 0)
+            .max_by_key(|(_, p)| p.misses)
+            .map(|(at, _)| at);
+        match worst {
+            Some(at) => {
+                self.list.remove(at);
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn all(&self) -> &[KnownPeer] {
@@ -76,8 +97,7 @@ impl KnownPeers {
 
     /// Put back one read from disk, misses and all.
     pub fn restore(&mut self, peer: KnownPeer) {
-        if peer.misses < MAX_MISSES
-            && self.add(peer.id, peer.addr)
+        if self.add(peer.id, peer.addr)
             && let Some(known) = self.list.iter_mut().find(|p| p.id == peer.id)
         {
             known.misses = peer.misses;

@@ -27,6 +27,7 @@ export function setUp(pageNode) {
   page = pageNode;
   hooks.drawTopic = drawTopic;
   hooks.editPost = editPost;
+  hooks.closePost = (post) => act(closeKeepingPlace(post));
   hooks.quotePost = quotePost;
   hooks.showPost = showPost;
 }
@@ -57,7 +58,7 @@ async function editPost(post) {
   if (!state.details.has(post.id)) await loadDetail(post.id);
   state.postOpen.add(post.id);
   const detail = state.details.get(post.id).detail;
-  forms.startEdit(post.id, detail.item.title, detail.words, post.topic);
+  forms.startEdit(post.id, detail.item.title, detail.words, post.topic, detail.mentions);
   await api.setDrawer(post.id, true);
 }
 
@@ -75,7 +76,7 @@ export function drawTopic(topicId) {
 }
 
 // A redraw makes new boxes; put the cursor back where you were typing.
-function keepFocus(draw) {
+export function keepFocus(draw) {
   const active = document.activeElement;
   const field = active?.dataset?.field;
   const start = active?.selectionStart;
@@ -176,6 +177,18 @@ function dot(unread) {
 
 function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+// Close a post from the bottom of its thread. Everything below it moves
+// up, so bring its title row back into view under the sticky headers.
+async function closeKeepingPlace(post) {
+  if (state.postOpen.has(post.id)) await togglePost(post);
+  const article = page.querySelector(`[data-post="${CSS.escape(post.id)}"]`);
+  const topicHead = article?.closest("[data-topic]")?.querySelector(".topic-head");
+  if (!article || !topicHead) return;
+  const below = topicHead.getBoundingClientRect().bottom;
+  const top = article.getBoundingClientRect().top;
+  if (top < below || top > window.innerHeight) window.scrollBy(0, top - below);
 }
 
 async function toggleTopic(topicId) {

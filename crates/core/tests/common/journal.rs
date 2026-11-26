@@ -643,7 +643,10 @@ fn needs_body(facts: &JournalFacts) -> bool {
         | JournalFacts::Archive { .. }
         | JournalFacts::Snapshot(_)
         | JournalFacts::RoleGrant { .. }
-        | JournalFacts::RoleRevoke { .. } => false,
+        | JournalFacts::RoleRevoke { .. }
+        | JournalFacts::QuorumPropose { .. }
+        | JournalFacts::QuorumApprove { .. }
+        | JournalFacts::QuorumCancel { .. } => false,
     }
 }
 

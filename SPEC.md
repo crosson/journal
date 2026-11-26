@@ -439,6 +439,13 @@ Effect: a thief with one admin key can't remove the real admins, can't add sock-
 | **3** | **2** | **Recommended** — survives one lost key *and* one stolen key |
 | 5 | 3 | Large communities |
 
+**Proposals in the journal.** Admins can gather approvals inside the journal instead of passing them by hand. Three entry types carry them. None of them changes the journal's state; they only hold signatures until an admin uses them.
+- **`quorum.propose { action, facts, approval }`**: an admin proposes a quorum action. `action` is its entry type (`role.grant`, `role.revoke`, or `journal.archive`), `facts` is its facts with `approvals` left out (so it includes the nonce), and `approval` is the proposer's own approval of it (`signer`, `sig`, as in `approvals`). Valid only if the author is an admin, the facts read as that action, and the approval's signer is the entry's signer and its signature is good.
+- **`quorum.approve { proposal, approval }`**: another admin agrees. `proposal` is a `quorum.propose` in its causal past. The same checks apply to `approval`.
+- **`quorum.cancel { proposal }`**: the proposer withdraws it. Signatures can't be taken back, so a cancel sticks this way: a quorum action is **invalid** if a cancel of a proposal with the same facts is in its causal past, and so is an approve of a cancelled proposal.
+- **Doing it:** when the approvals carried by a proposal and its approves reach a majority, any admin may publish the action itself, with those signatures copied into `approvals`. That entry is checked exactly as above. Clients offer this to the admin whose approval completes the majority, so one click both approves and publishes.
+- Proposals are **public to members**, like mod actions. Clients stop showing one once its action, or its cancel, is in their copy. Passing approval blocks by hand still works, for admins who can't sync with each other.
+
 **Stepping down:** any admin or mod may remove their own role alone — a `role.revoke` whose `target` is the signer's own identity needs no approvals and no reason code. A thief can only step down the key they stole, so this gains them nothing.
 
 **Missing admins:** there is no "remove inactive admins" rule. Inactivity can only be judged by time, and timestamps are claims anyone can fake (§11), so such a rule would let one stolen key skip quorum. Instead:
@@ -493,7 +500,8 @@ One admin quorum action (§6.9) produces:
 
 - **Archive without a successor** is allowed (a community winding down); it stays readable as long as anyone seeds it.
 - **An archived journal is fully frozen.** Nothing new counts after the archive, not even an author's delete: it is the community's finished record, and authors had the journal's whole life to delete. Deletes made before the archive still hold.
-- The successor is **displayed as the same community, as a new volume** ("RC Hobbyist Forum, Vol. 2"), linked to its archived predecessors.
+- The successor is **the same community, in a new volume**. It keeps the community's name; the client suggests the old name and admins may change it. The client shows an **archived** journal as *"<name> (Archived)"* in lists, so the live volume is the one with the plain name. This is display only: a genesis name is signed and never changes.
+- **Volume number:** a successor's genesis words may carry `volume` (≥ 2): the old journal's volume plus one, as the client founding it saw it. A journal with no `volume` is volume 1. Like any words it is a claim, for display only (info and Manage pages show *"Volume 200"*); no rule depends on it. It lets a member see the number without holding every older volume.
 - Naming: "journal" is the protocol/code term; the app UI may say "community" or "forum" where clearer.
 
 | | Fork | Archive and continue |
@@ -526,7 +534,7 @@ Rules:
 - **Joining by link:** a fork's link (`jrnl:<fork id>`) needs no invite: you're already a member through the parent. The client fetches the fork's genesis from a peer, builds the fork from its own copy of the parent, and syncs. Staying in both is fine.
 - **Lost-admin banner:** after **6 months** with no admin activity (display-only measure), clients show *"This journal has no active admins."* with a **Start a fork** button.
 - **Fork wizard:** name (defaults to parent's), admins (prompt for a second), keep mods (default off), knobs (copied), visibility (locked to private if parent is private). Topics always come along (§7.1); to start without them, make a new journal instead.
-- **Admin-count banner** (shown to admins) whenever a journal has fewer than 3 admins: *"This journal has N admins. Losing or leaking one key could lock you out or hand over control."*
+- **Admin-count warning** on the admins' page for running the journal, whenever it has fewer than 3 admins: *"This journal has N admins. Losing or leaking one key could lock you out or hand over control."* It is not a banner, so it doesn't follow admins everywhere.
 - Anyone can fork an archived journal (e.g., to revive a community).
 
 ---
@@ -569,6 +577,8 @@ Rules:
 | Genesis | Founder | First entry; defines knobs |
 | Rules update (knobs, rules posts) | Admin | |
 | Add/remove admin, archive journal | **Admin quorum** | Majority of current admins' signatures in one entry (§6.9) |
+| Quorum propose / approve | Admin | Carries the author's own approval (§6.9) |
+| Quorum cancel | The proposer | |
 | Snapshot | Fork/successor creator | Immediately after its genesis |
 | Topic create / edit / archive | Admin | |
 | Add/remove moderator | Admin | |
@@ -622,7 +632,11 @@ Rules:
 - **Authors keep proof.** When your content is pruned, your own client keeps your copy, marked "removed by an admin", and does not serve it to peers. The kept envelope (signed by you, holding `body_hash`) plus the signed prune entry let anyone check: *this exact text was in the journal, and this admin removed it, on this date, with this reason.* Neither side can fake it. The client can export this proof.
 - **Pruned content can return in a fork** whose history doesn't include the prune: the author supplies the body, and it's accepted because it matches `body_hash`.
 - **Local disk setting — "Don't keep bodies of hidden posts":** a user may drop bodies of hidden content from their own machine. This is a local storage choice, gives no one power over anyone else, and is **off by default** (desktop, seeds, gateways), so the network keeps the evidence needed to check for mod abuse.
-- **Personal hide / mute** (client-side only, no entry): any user can hide a post or mute an identity for themselves.
+- **Personal hide / mute** (client-side only, no entry; nobody is told): any user can hide a post or mute an identity for themselves. Like petnames, these give no one power over anyone else.
+  - **Hide a post** (just for me): it drops out of your topic lists and you get no notices about it. Kept in that journal's local settings.
+  - **Mute a person:** kept once per client, not per journal, since one identity is the same person everywhere. Their posts drop out of your lists; their comments fold to one line (*"A comment from someone you muted · Show"*) so threads keep no holes; no notices from them (§12).
+  - **Mods still see the queue:** posts waiting for approval show even from people you muted, marked *(muted)*, so muting never leaves someone stuck waiting.
+  - A person's page shows *Muted · Unmute*; your page lists what you muted and hid, to undo.
 - **No shadowbans.** Every mod action is a public signed entry; the affected person can always see they were hidden and why.
 - **Ban lists are per journal.** Each community manages its own members and approvals; one journal's bans never reach another.
 
@@ -698,6 +712,7 @@ Validation needs only facts, which live in the envelope (§13.1). Words live in 
 
 **Mentions** use a structured field, not text parsing (nicknames aren't unique; proquints are 32 bits):
 - Optional `mentions: [Id]` (full identity IDs) on posts, comments, and edits; the text carries a placeholder rendered as petname/nickname + sigil.
+- **The placeholder is `@[n]`**, where `n` counts from 1 into that entry's `mentions` list: in *"thanks @[1], ask @[2]"*, `@[1]` is the first ID listed. Each reader sees their own name for that person (petname, else the name they give themself, else their `~name`) with the sigil, linked to their page. `@[n]` with no `n`th entry, or inside code, shows as plain text. People never type or see the placeholder: the writer picks someone after typing `@`, and the box shows a readable label such as `@Sam`, which becomes `@[n]` on send. The label is never saved, since it may be the writer's private petname; editing turns placeholders back into labels. The list, not the text, decides who is notified.
 - Max **10** mentions per entry.
 - No notification from **muted** identities or **probation** members (until they graduate).
 - **Edits don't re-notify** existing mentions; only newly added mentions notify.
@@ -705,11 +720,22 @@ Validation needs only facts, which live in the envelope (§13.1). Words live in 
 **Delivery:**
 - Online with the app open: live iroh sync → notifications within seconds.
 - App closed: nothing until next sync; on launch, a catch-up summary (*"While you were away: 12 replies, 3 mentions, 1 mod action"*).
-- Desktop: optional system-tray background sync with native OS notifications.
+- v1 shows notifications only inside the app (the bell). OS pop-ups and background sync from the system tray are a v2 candidate.
 
 **Settings (local):** per-journal level — all activity / replies & mentions (default) / none; watch/unwatch posts (your own posts auto-watched); read state local (cross-device sync later).
 
 **Mobile push: out of scope for v1.** (Future direction if needed: a content-free wake-up relay or UnifiedPush; the app builds notifications locally after syncing.)
+
+### 12.2 Journals on this computer
+
+Which journals a client keeps is **local** and never signed: removing one is not leaving it, and no peer hears about it. (Leaving is `member.leave`, §6.)
+
+From a journal's info page, at the bottom, a member may:
+1. **Put it away:** it leaves the journal list and stops syncing, but stays on disk, unchanged. A **"Put away journals…"** list (from the journal picker) shows these, each with **Bring back**: it returns to the list and syncs again, as before.
+2. **Delete it from this computer:** its folder goes (entries, bodies, index, local settings), and so does this computer's key for that journal's identity. The client asks first, and says plainly that it can't be undone here. The identity's log stays (it is shared with other journals and other people's copies). Coming back means joining again with an invite, as a new identity, like anyone new.
+   - **A shared key stays.** A fork or new volume you joined uses the same identity as its parent, so one key can serve several journals here. The key is deleted only when no other journal on this computer (put away or not) uses that identity; the client says which journals keep it. A deleted key's seed branch is never used again, so a new identity is truly new.
+
+The journal you have open can't be put away or deleted while it is open; the client opens another first. A journal that is the parent of a fork or new volume you hold may be put away; deleting it only stops you building new forks of it here.
 
 ---
 
@@ -775,7 +801,7 @@ Body {                   // stored alongside the envelope, not inside it
 **Structure & governance**
 | Type | Facts | Words |
 |---|---|---|
-| `journal.genesis` | `admins: [Id]`, `knobs` (all of them), optional `parent: {journal, split: [Id], kind: fork \| successor}` | `name` (≤64), `description` (≤500) |
+| `journal.genesis` | `admins: [Id]`, `knobs` (all of them), optional `parent: {journal, split: [Id], kind: fork \| successor}` | `name` (≤64), `description` (≤500), `volume?` (successors only, ≥ 2; display only, §7.2) |
 | `journal.knobs` | partial `knobs` update (never `visibility`; `protocol` only as current + 1); must change something | `name?` (≤64), `description?` (≤500) |
 | `role.grant` | `target` (a member), `role: admin \| mod`; for `admin`: `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum (§6.9). Getting a role graduates you from probation | — |
 | `role.revoke` | `target`, `role`, `reason_code`; for `admin`: `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum (§6.9). Stepping down (target = own identity) needs no reason and no approvals. No `cut`: its own causal past is the cut (§9.4) | `note?` |
@@ -783,6 +809,9 @@ Body {                   // stored alongside the envelope, not inside it
 | `topic.update` | `topic`, `post_rights?`, `archived?` (an archived topic takes no new posts; its posts still take comments); must change something | `title?`, `description?`, `order?` |
 | `journal.snapshot` | `part`, `of`, any of `mods` / `members` / `pinned` / `carried` (§7.3) — successors only, by their creator, right after genesis | — |
 | `journal.archive` | `successor?`, `snapshot?` (with `successor`: its snapshot's last part), `final_heads: [Id]`, `nonce`, `approvals: [{admin, signer, sig}]` meeting quorum — freezes the journal (§7.2) | — |
+| `quorum.propose` | `action` (`role.grant`, `role.revoke`, or `journal.archive`), `facts` (that action's facts without `approvals`), `approval: {signer, sig}` by the entry's signer (§6.9). Changes no state | — |
+| `quorum.approve` | `proposal` (a `quorum.propose` in its causal past, not cancelled there), `approval: {signer, sig}` by the entry's signer. Changes no state | — |
+| `quorum.cancel` | `proposal`, by its proposer. Makes the action, and approves of it, invalid once in their causal past | — |
 
 One genesis format covers a **new journal**, a **fork** (`parent.kind = fork`), and an **archive successor** (`parent.kind = successor`).
 
@@ -938,7 +967,7 @@ SQLite and signature verification handle GB-scale journals easily on desktop (Ed
 
 ### 14.2 Peer discovery (in order)
 1. Peers listed in the journal link (bootstrap)
-2. **Peer exchange** — connected peers share known peers per journal (`PEERS`, only inside a subscribed session, so after the login for a private journal; at most 64 at a time). A client remembers at most 64 peers per journal and forgets one it fails to reach a few times, so fake node IDs can't keep it busy.
+2. **Peer exchange** — connected peers share known peers per journal (`PEERS`, only inside a subscribed session, so after the login for a private journal; at most 64 at a time). A client remembers at most 64 peers per journal. It never forgets a peer just for being unreachable (a laptop asleep overnight must be found again): each miss in a row doubles the wait before the next try, up to once an hour, and reaching the peer resets it. At startup it tries every known peer once. When the list is full, a new peer replaces the one with the most misses, but never one that answered last time; so fake node IDs cost at most one dial an hour each, and can't push out peers that answer.
 3. DHT topic keyed by journal ID
 4. Local-network discovery (iroh) — hostels, field days
 5. File import (USB etc.) — same validation pipeline
@@ -1090,6 +1119,7 @@ Out of scope for v1:
 - Media hosting.
 - Directories / discovery features (communities advertise themselves).
 - Mobile push notifications.
+- Desktop OS notification pop-ups and system-tray background sync (a v2 candidate, §12.1).
 - Protocol-level "mark as solution" or other per-community features.
 - Social recovery (guardians) — rejected as ripe for abuse; lost identities start over.
 - IP address masking (users handle this themselves).

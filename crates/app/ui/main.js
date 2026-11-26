@@ -17,8 +17,15 @@ import * as create from "./createpage.js";
 import * as joining from "./joinpage.js";
 import * as forking from "./forkpage.js";
 import * as finder from "./searchpage.js";
+import * as waits from "./waitingpage.js";
+import * as about from "./infopage.js";
+import * as manage from "./managepage.js";
+import * as putAway from "./putawaypage.js";
 import { searchButton } from "./bell.js";
 import { setOpening, startStatus } from "./statusbar.js";
+import { sigil } from "./sigil.js";
+import { needsRenewing } from "./yourpage.js";
+import { watchLinks } from "./links.js";
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");
@@ -28,6 +35,15 @@ const problem = document.getElementById("problem");
 const away = document.getElementById("away");
 const seedWarning = document.getElementById("seed-warning");
 const bell = makeBell();
+const waitingNode = waits.waitingButton();
+const renewWarning = document.getElementById("renew-warning");
+const adminWarning = document.getElementById("admin-warning");
+const archivedNote = document.getElementById("archived-note");
+const youButton = button("you-button", "", () => {
+  if (state.you) hooks.openPerson(state.you.id);
+});
+youButton.setAttribute("aria-label", "You");
+youButton.title = "You";
 
 // Wait this long after a change, so a burst of sync is one redraw.
 const SETTLE_MS = 300;
@@ -62,12 +78,27 @@ async function start() {
   joining.setUp(page);
   forking.setUp(page);
   finder.setUp(page);
+  waits.setUp(page);
+  about.setUp(page);
+  manage.setUp(page);
+  putAway.setUp(page);
+  hooks.openManage = () => openManage().catch(report);
+  hooks.refreshManage = () => manage.drawManage(currentJournal);
+  hooks.closeManage = closePage;
+  hooks.openInfo = () => openInfo().catch(report);
+  hooks.closeInfo = closePage;
+  hooks.openWaiting = () => openWaiting().catch(report);
+  hooks.closeWaiting = closePage;
   hooks.openSearch = openSearch;
   hooks.closeSearch = closePage;
   hooks.forkJournal = (parent) => forkJournal(parent).catch(report);
   hooks.startJournal = startJournal;
   hooks.joinJournal = joinJournal;
-  document.getElementById("bar-right").prepend(searchButton(), bell);
+  hooks.openJournal = openJournal;
+  hooks.openPutAway = () => openPutAway().catch(report);
+  hooks.closePutAway = closePage;
+  document.getElementById("bar-right").prepend(waitingNode, searchButton(), bell);
+  document.getElementById("bar-right").append(youButton);
   await begin();
 }
 
@@ -90,6 +121,9 @@ async function begin() {
   await openJournal(start.id);
 }
 
+// The journal open now: { id, name, sigil }.
+let currentJournal = null;
+
 let wired = false;
 
 // The first time a journal opens: the picker, sort, and change alerts.
@@ -99,7 +133,7 @@ async function wireUp() {
   setUpSort();
   name.replaceChildren(picker);
   await api.onJournalChanged(redrawSoon);
-  stopLinks();
+  watchLinks(page);
 }
 
 // Start a journal; open it when done, or go back if you cancel.
@@ -138,6 +172,7 @@ async function openJournal(id) {
   try {
     await wireUp();
     const open = await api.openJournal(id);
+    currentJournal = open;
     resetJournal();
     finder.clearSearch();
     away.hidden = true;
@@ -147,10 +182,75 @@ async function openJournal(id) {
     await loadAll();
     drawAll();
     window.scrollTo(0, 0);
+    await waits.loadWaiting(waitingNode);
+    drawYouButton();
+  } catch (error) {
+    drawCantOpen(error);
+    throw error;
   } finally {
     setOpening(false);
   }
   await showAway();
+  await warnIfRenewing();
+  await warnIfNoAdmins();
+}
+
+// An archived journal is read-only for good; say where it went (SPEC §7.2).
+async function noteIfArchived(info) {
+  archivedNote.hidden = true;
+  currentJournal.archived = info.archived;
+  showCurrent(picker, currentJournal);
+  if (!info.archived) return;
+  archivedNote.replaceChildren("This journal is archived and read-only. ");
+  if (info.continues_in) {
+    const here = (await api.journals()).find((j) => j.id === info.continues_in);
+    if (here) {
+      archivedNote.append(button("link", `Go to ${here.name}`, () => openJournal(here.id).catch(report)));
+    } else {
+      archivedNote.append("It continues in a new volume. ");
+      const join = async () => {
+        const joined = await api.joinVolume();
+        await openJournal(joined.id);
+      };
+      archivedNote.append(button("link", "Join the new volume", () => join().catch(report)));
+    }
+  }
+  archivedNote.hidden = false;
+}
+
+// After 6 months with nothing from any admin, say so, with a way out
+// (SPEC §7.4). Times are claims, so this only ever shows a note.
+const NO_ADMINS_MS = 182 * 24 * 60 * 60 * 1000;
+
+async function warnIfNoAdmins() {
+  adminWarning.hidden = true;
+  const info = await api.journalInfo();
+  await noteIfArchived(info);
+  const admins = info.staff.filter((m) => m.role === "admin").length;
+  const quiet = info.last_admin_activity === null
+    || Date.now() - info.last_admin_activity > NO_ADMINS_MS;
+  if (info.archived || (admins > 0 && !quiet)) return;
+  adminWarning.replaceChildren("This journal has no active admins. ");
+  adminWarning.append(button("link", "Start a fork", () => hooks.forkJournal(currentJournal)));
+  adminWarning.hidden = false;
+}
+
+// Your sigil in the bar opens your own page.
+function drawYouButton() {
+  youButton.replaceChildren();
+  youButton.hidden = !state.you;
+  if (state.you) youButton.append(sigil(state.you.sigil));
+}
+
+// This computer's cert here runs out soon (SPEC §4.4): say so once.
+async function warnIfRenewing() {
+  renewWarning.hidden = true;
+  if (!state.you || !state.you.member) return;
+  const devices = await api.devices();
+  if (!needsRenewing(devices)) return;
+  renewWarning.replaceChildren("This computer's key for this journal runs out soon. ");
+  renewWarning.append(button("link", "Renew it", () => hooks.openPerson(state.you.id)));
+  renewWarning.hidden = false;
 }
 
 function setUpSort() {
@@ -187,25 +287,40 @@ function redrawSoon() {
 let topicsScroll = 0;
 
 function onTopics() {
-  return state.personId === null && !state.noticesOpen && !state.searchOpen;
+  return (
+    state.personId === null &&
+    !state.noticesOpen &&
+    !state.searchOpen &&
+    !state.waitingOpen &&
+    !state.infoOpen &&
+    !state.putAwayOpen &&
+    !state.manageOpen
+  );
+}
+
+// Leave whatever page is showing, keeping your place in the topics.
+function leavePage() {
+  if (onTopics()) topicsScroll = window.scrollY;
+  state.setupOpen = false;
+  state.searchOpen = false;
+  state.personId = null;
+  state.noticesOpen = false;
+  state.waitingOpen = false;
+  state.infoOpen = false;
+  state.manageOpen = false;
+  state.putAwayOpen = false;
 }
 
 // Show the search page; your last search is still there.
 function openSearch() {
-  if (onTopics()) topicsScroll = window.scrollY;
-  state.personId = null;
-  state.noticesOpen = false;
-  state.setupOpen = false;
+  leavePage();
   state.searchOpen = true;
   finder.drawSearch();
   window.scrollTo(0, 0);
 }
 
 async function openPerson(id) {
-  if (onTopics()) topicsScroll = window.scrollY;
-  state.setupOpen = false;
-  state.searchOpen = false;
-  state.noticesOpen = false;
+  leavePage();
   state.personId = id;
   await people.loadPerson(id);
   people.drawPerson();
@@ -215,10 +330,7 @@ async function openPerson(id) {
 // Show your notices. Looking at them marks them seen; the new ones keep
 // their dot until you leave.
 async function openNotices() {
-  if (onTopics()) topicsScroll = window.scrollY;
-  state.setupOpen = false;
-  state.searchOpen = false;
-  state.personId = null;
+  leavePage();
   state.noticesOpen = true;
   away.hidden = true;
   await bells.loadNotices();
@@ -228,6 +340,48 @@ async function openNotices() {
   setCount(bell, 0);
 }
 
+// Show what waits for a mod.
+async function openWaiting() {
+  leavePage();
+  state.waitingOpen = true;
+  away.hidden = true;
+  await waits.loadWaiting(waitingNode);
+  waits.drawWaiting();
+  window.scrollTo(0, 0);
+}
+
+// The open journal's info page.
+async function openInfo() {
+  if (!currentJournal) return;
+  leavePage();
+  state.infoOpen = true;
+  away.hidden = true;
+  await about.loadInfo(currentJournal);
+  about.drawInfo();
+  window.scrollTo(0, 0);
+}
+
+// The journals you put away, each with a way to bring it back.
+async function openPutAway() {
+  leavePage();
+  state.putAwayOpen = true;
+  away.hidden = true;
+  await putAway.loadPutAway();
+  putAway.drawPutAway();
+  window.scrollTo(0, 0);
+}
+
+// The page for running the journal, for admins and mods.
+async function openManage() {
+  if (!currentJournal) return;
+  leavePage();
+  state.manageOpen = true;
+  away.hidden = true;
+  await manage.loadManage(currentJournal);
+  manage.drawManage(currentJournal);
+  window.scrollTo(0, 0);
+}
+
 // Back to the topics from a person's page or your notices.
 function closePage() {
   setup.hideWords();
@@ -235,6 +389,10 @@ function closePage() {
   state.personId = null;
   state.noticesOpen = false;
   state.searchOpen = false;
+  state.waitingOpen = false;
+  state.infoOpen = false;
+  state.manageOpen = false;
+  state.putAwayOpen = false;
   drawAll();
   window.scrollTo(0, topicsScroll);
 }
@@ -243,8 +401,23 @@ function closePage() {
 async function drawCurrent() {
   const found = await api.notices();
   setCount(bell, state.noticesOpen ? 0 : found.unseen);
+  await waits.loadWaiting(waitingNode);
   if (state.setupOpen || state.searchOpen) {
     // Leave a setup or search page alone; it redraws itself.
+  } else if (state.waitingOpen) {
+    waits.drawWaiting();
+  } else if (state.manageOpen) {
+    // What you type is kept, but a redraw would take the cursor away.
+    if (!typingHere()) {
+      await manage.loadManage(currentJournal);
+      manage.drawManage(currentJournal);
+    }
+  } else if (state.infoOpen) {
+    await about.loadInfo(currentJournal);
+    about.drawInfo();
+  } else if (state.putAwayOpen) {
+    await putAway.loadPutAway();
+    putAway.drawPutAway();
   } else if (state.noticesOpen) {
     await bells.loadNotices();
     bells.drawNotices();
@@ -265,6 +438,17 @@ function typingHere() {
   const active = document.activeElement;
   const typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
   return Boolean(typing) && page.contains(active) && !onTopics();
+}
+
+// The journal would not open: say so in the page, not only for a moment.
+function drawCantOpen(error) {
+  picker.replaceChildren(el("span", "", "Pick a journal"), el("span", "caret", "▾"));
+  delete picker.dataset.current;
+  const view = el("div", "setup-page");
+  view.append(el("h1", "", "This journal didn't open"));
+  view.append(el("p", "", String(error)));
+  view.append(el("p", "quiet", "If the testing tool or another copy of the app has it open, close that, then restart the app. Other journals may still open from the list at the top."));
+  page.replaceChildren(view);
 }
 
 // No journals yet: your keys are ready, and safe; say so.
@@ -333,11 +517,6 @@ async function redraw() {
 
 // Links in posts never open inside the app (SPEC §8). Hover shows where
 // they go. Opening them in your browser comes later.
-function stopLinks() {
-  page.addEventListener("click", (event) => {
-    if (event.target.closest("a")) event.preventDefault();
-  });
-}
 
 start().catch((error) => {
   setOpening(false);

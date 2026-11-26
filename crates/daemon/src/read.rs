@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::DaemonError;
 use crate::json;
-use crate::markdown::to_html;
+use crate::markdown::to_html_with_mentions;
+use crate::mutes::Muted;
 
 /// Posts or comments per page.
 pub const PAGE_SIZE: usize = 50;
@@ -83,6 +84,8 @@ pub struct PostList {
     pub posts: Vec<PostItem>,
     /// True if another page follows.
     pub more: bool,
+    /// Where the next page starts. Posts left out still count.
+    pub next: usize,
 }
 
 /// An open post: its row, and its words if shown.
@@ -93,6 +96,28 @@ pub struct PostDetail {
     pub words: Option<String>,
     /// The words as safe HTML, for showing (SPEC §8).
     pub html: Option<String>,
+    /// Who the shown words mention.
+    pub mentions: Vec<MentionItem>,
+}
+
+/// Someone an entry mentions. `@[n]` in its words is the n-th of these.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MentionItem {
+    #[serde(serialize_with = "json::id")]
+    pub id: Id,
+    pub name: String,
+    #[serde(serialize_with = "json::sigil")]
+    pub sigil: Sigil,
+}
+
+fn mention_items(ids: Vec<Id>) -> Vec<MentionItem> {
+    ids.into_iter()
+        .map(|id| MentionItem {
+            id,
+            name: name_of(&id),
+            sigil: sigil(&id),
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -112,6 +137,8 @@ pub struct CommentItem {
     /// Comments this one quotes, if shown. Fetch each with `comment`.
     #[serde(serialize_with = "json::ids")]
     pub quotes: Vec<Id>,
+    /// Who the shown words mention.
+    pub mentions: Vec<MentionItem>,
     pub note: Option<Note>,
 }
 
@@ -131,6 +158,7 @@ pub struct Revealed {
     /// Comments a comment quotes.
     #[serde(serialize_with = "json::ids")]
     pub quotes: Vec<Id>,
+    pub mentions: Vec<MentionItem>,
 }
 
 /// A topic as listed.
@@ -169,11 +197,13 @@ pub fn archived(store: &JournalStore) -> Option<ArchiveView> {
 }
 
 /// One page of posts, `start` posts in. `topic` None means every topic.
+/// Posts `muted` leaves out are skipped (SPEC §9.5).
 pub fn posts(
     store: &JournalStore,
     topic: Option<&Id>,
     sort: Sort,
     start: usize,
+    muted: &Muted,
     now: u64,
 ) -> Result<PostList, DaemonError> {
     let index = store.index();
@@ -181,17 +211,37 @@ pub fn posts(
         0 => index.pinned_rows(topic)?,
         _ => Vec::new(),
     };
-    let page = Page {
-        skip: start,
-        count: PAGE_SIZE + 1,
-    };
-    let mut rows = index.post_rows(topic, order_for(sort, now), now, page)?;
-    let more = rows.len() > PAGE_SIZE;
-    rows.truncate(PAGE_SIZE);
+    let pinned = pinned
+        .into_iter()
+        .filter(|row| !muted.hides_post(&row.id, &row.author))
+        .collect();
+    let order = order_for(sort, now);
+    let mut kept = Vec::new();
+    let mut next = start;
+    let mut more = true;
+    while more && kept.len() < PAGE_SIZE {
+        let page = Page {
+            skip: next,
+            count: PAGE_SIZE + 1,
+        };
+        let rows = index.post_rows(topic, order, now, page)?;
+        more = rows.len() > PAGE_SIZE;
+        for row in rows.into_iter().take(PAGE_SIZE) {
+            if kept.len() == PAGE_SIZE {
+                more = true;
+                break;
+            }
+            next += 1;
+            if !muted.hides_post(&row.id, &row.author) {
+                kept.push(row);
+            }
+        }
+    }
     Ok(PostList {
         pinned: post_items(store, pinned)?,
-        posts: post_items(store, rows)?,
+        posts: post_items(store, kept)?,
         more,
+        next,
     })
 }
 
@@ -199,12 +249,24 @@ pub fn posts(
 pub fn post(store: &JournalStore, id: &Id) -> Result<PostDetail, DaemonError> {
     let row = store.index().post_row(id)?.ok_or(DaemonError::NoSuchPost)?;
     let item = post_item(store, row)?;
+    let viewer = store.viewer();
     let words = match item.note {
-        None => store.viewer().post(id).map(|post| post.words),
+        None => viewer.post(id).map(|post| post.words),
         Some(_) => None,
     };
-    let html = words.as_deref().map(to_html);
-    Ok(PostDetail { item, words, html })
+    let ids = match words {
+        Some(_) => viewer.shown_mentions(id),
+        None => Vec::new(),
+    };
+    let html = words
+        .as_deref()
+        .map(|w| to_html_with_mentions(w, ids.len()));
+    Ok(PostDetail {
+        item,
+        words,
+        html,
+        mentions: mention_items(ids),
+    })
 }
 
 /// One page of a post's comments, oldest first, `start` comments in.
@@ -251,20 +313,23 @@ pub fn comment(store: &JournalStore, id: &Id) -> Result<Option<CommentItem>, Dae
 /// (SPEC §9.5). Removed and deleted words are gone, so None.
 pub fn reveal(store: &JournalStore, id: &Id) -> Option<Revealed> {
     let viewer = store.viewer();
+    let ids = viewer.shown_mentions(id);
     if let Some(post) = viewer.post(id) {
         return can_reveal(post.status).then(|| Revealed {
             title: Some(post.title),
-            html: to_html(&post.words),
+            html: to_html_with_mentions(&post.words, ids.len()),
             words: post.words,
             quotes: Vec::new(),
+            mentions: mention_items(ids),
         });
     }
     let comment = viewer.comment(id)?;
     can_reveal(comment.status).then(|| Revealed {
         title: None,
-        html: to_html(&comment.words),
+        html: to_html_with_mentions(&comment.words, ids.len()),
         words: comment.words,
         quotes: comment.quotes,
+        mentions: mention_items(ids),
     })
 }
 
@@ -333,9 +398,13 @@ fn comment_item(
         None => viewer.comment(&row.id),
         Some(_) => None,
     };
-    let (words, quotes) = match shown {
-        Some(view) => (Some(view.words), view.quotes),
-        None => (None, Vec::new()),
+    let (words, quotes, ids) = match shown {
+        Some(view) => (
+            Some(view.words),
+            view.quotes,
+            viewer.shown_mentions(&row.id),
+        ),
+        None => (None, Vec::new(), Vec::new()),
     };
     Ok(CommentItem {
         id: row.id,
@@ -343,9 +412,12 @@ fn comment_item(
         author_name: name_of(&row.author),
         author_sigil: sigil(&row.author),
         time: row.time,
-        html: words.as_deref().map(to_html),
+        html: words
+            .as_deref()
+            .map(|w| to_html_with_mentions(w, ids.len())),
         words,
         quotes,
+        mentions: mention_items(ids),
         note,
     })
 }
@@ -395,6 +467,10 @@ pub struct PersonInfo {
     pub full_fingerprint: String,
     pub member: bool,
     pub role: Option<&'static str>,
+    pub probation: bool,
+    /// On probation: posts that count so far, and how many they need.
+    pub counted_posts: usize,
+    pub bar: u16,
 }
 
 pub fn person(store: &JournalStore, id: &Id) -> PersonInfo {
@@ -410,7 +486,10 @@ pub fn person(store: &JournalStore, id: &Id) -> PersonInfo {
         short_fingerprint: short_fingerprint(id),
         full_fingerprint: full_fingerprint(id),
         member: found.is_some(),
-        role: found.and_then(|m| m.role).map(|role| role.name()),
+        role: found.as_ref().and_then(|m| m.role).map(|role| role.name()),
+        probation: found.as_ref().is_some_and(|m| m.probation),
+        counted_posts: found.as_ref().map_or(0, |m| m.counted_posts),
+        bar: found.as_ref().map_or(0, |m| m.bar),
     }
 }
 
@@ -429,10 +508,12 @@ pub fn posts_by(
     let mut rows = store.index().author_post_rows(author, now, page)?;
     let more = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
+    let next = start + rows.len();
     Ok(PostList {
         pinned: Vec::new(),
         posts: post_items(store, rows)?,
         more,
+        next,
     })
 }
 

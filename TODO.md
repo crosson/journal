@@ -8,9 +8,12 @@ Ideas for a later release. Not part of the PLAN.md steps.
   admin, or not in it yet).
 - `JOURNAL leave`: sign a leave entry if the spec has one (check SPEC §6), then
   delete the journal from this machine.
-- `JOURNAL delete-local` (or `leave --keep-membership`): delete the journal
-  from this machine only: its folder, its identity in `me/`, and that
-  identity's log. Warn that the device key is gone for good.
+- `JOURNAL delete-local` and `put-away` / `bring-back`: call
+  `delete_local` and `put_away` (SPEC §12.2), as the app does. Warn that
+  the device key is gone for good, unless another journal here keeps it.
+- Renew device certs that run out within 60 days whenever a command reads
+  the seed, as the app does (`devices::renew_due`), and add
+  `journal renew`.
 - `serve` prints one line per sync, like `synced Club with 2276a3…: 2 new entries`.
 
 ## Secrets in memory
@@ -25,15 +28,10 @@ Ideas for a later release. Not part of the PLAN.md steps.
   Check the SQLite index (free pages, the WAL, `secure_delete`), the body
   store, and `journal.jrnl`.
 
-## Try it by hand (once the desktop app is built)
+## Try it by hand (done)
 
-- Sync the app between two machines (the user has one Linux desktop for
-  now). Plan: after step 8, make a Windows build, then test sync between
-  Linux and Windows, both live and after time offline.
-
-- Fork a journal on one machine and join the fork from the second, as an
-  old member (`JOURNAL link`) and as a newcomer (`JOURNAL invite`). Add a
-  fork section to TRY.md for this.
+- Done: the app synced between two machines on the same network, and
+  after time offline (the peer back-off fix came out of this).
 
 ## Desktop app
 

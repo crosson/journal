@@ -6,6 +6,7 @@
 use journal_core::Seed;
 use journal_core::journal::{Admission, Visibility};
 use journal_daemon::found::{Plan, Probation, Template, found};
+use journal_daemon::mutes::Muted;
 use journal_daemon::{DaemonError, Home, journals, read};
 
 fn home() -> (tempfile::TempDir, Home) {
@@ -37,7 +38,15 @@ fn a_classic_journal_has_its_topics_and_rules() {
         .map(|t| t.title)
         .collect();
     assert_eq!(titles, ["Admin", "General"]);
-    let list = read::posts(&open.store, None, read::Sort::LatestActivity, 0, u64::MAX).unwrap();
+    let list = read::posts(
+        &open.store,
+        None,
+        read::Sort::LatestActivity,
+        0,
+        &Muted::default(),
+        u64::MAX,
+    )
+    .unwrap();
     let rules = &list.pinned[0];
     assert_eq!((rules.title.as_str(), rules.locked), ("Rules", true));
     let knobs = open.store.state().genesis_knobs;

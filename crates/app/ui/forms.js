@@ -4,6 +4,7 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { hooks, write } from "./hooks.js";
+import { attachPicker, toEditable, toSaved } from "./mentions.js";
 import { draft, state } from "./state.js";
 
 // Post titles, as the spec allows (SPEC §13.8).
@@ -23,7 +24,10 @@ function titleBox(key) {
   return box;
 }
 
-function textBox(key, placeholder) {
+// The text box, with the "@" picker under it. `postId` is the post the
+// words go on, if any, so people in it come first.
+function textBox(key, placeholder, postId) {
+  const holder = el("div", "writer");
   const box = el("textarea", "text-box");
   box.rows = 4;
   box.placeholder = placeholder;
@@ -32,7 +36,14 @@ function textBox(key, placeholder) {
   box.addEventListener("input", () => {
     draft(key).text = box.value;
   });
-  return box;
+  holder.append(box, attachPicker(box, key, postId));
+  return holder;
+}
+
+// The words and mentions to send (SPEC §12.1).
+function saved(key) {
+  const { text, picks } = draft(key);
+  return toSaved(text, picks ?? {});
 }
 
 function buttons(sendLabel, send, cancel) {
@@ -57,8 +68,9 @@ export function newPost(topic) {
     const { title, text } = draft(key);
     if (!title.trim()) return hooks.report("Give your post a title.");
     if (!text.trim()) return hooks.report("Write something first.");
+    const out = saved(key);
     write(
-      api.newPost(topic.id, title.trim(), text).then(() => {
+      api.newPost(topic.id, title.trim(), out.text, out.mentions).then(() => {
         state.drafts.delete(key);
         state.composing.delete(topic.id);
       }),
@@ -81,13 +93,14 @@ export function comment(post) {
   const send = () => {
     const { text, quotes } = draft(key);
     if (!text.trim()) return hooks.report("Write something first.");
+    const out = saved(key);
     write(
-      api.addComment(post.id, text, quotes).then(() => {
+      api.addComment(post.id, out.text, quotes, out.mentions).then(() => {
         state.drafts.delete(key);
       }),
     );
   };
-  form.append(textBox(key, "Write a comment…"), buttons("Comment", send, null));
+  form.append(textBox(key, "Write a comment…", post.id), buttons("Comment", send, null));
   return form;
 }
 
@@ -125,20 +138,22 @@ function quoteChip(post, key, quoteId) {
   return chip;
 }
 
-// Start editing your post or comment, with its words filled in.
-export function startEdit(id, title, words, topicId) {
-  state.drafts.set(`edit:${id}`, { title: title ?? "", text: words ?? "", quotes: [] });
+// Start editing your post or comment, with its words filled in. Each
+// "@[n]" shows as a label again, like "@Sam".
+export function startEdit(id, title, words, topicId, mentions) {
+  const { text, picks } = toEditable(words, mentions);
+  state.drafts.set(`edit:${id}`, { title: title ?? "", text, quotes: [], picks });
   state.editing.add(id);
   state.menus.delete(id);
   hooks.drawTopic(topicId);
 }
 
 // The edit form, in place of the words. Posts also edit their title.
-export function edit(id, isPost, topicId) {
+export function edit(id, isPost, topicId, postId) {
   const key = `edit:${id}`;
   const form = el("div", "composer");
   if (isPost) form.append(titleBox(key));
-  form.append(textBox(key, "Write…"));
+  form.append(textBox(key, "Write…", postId));
   const stop = () => {
     state.editing.delete(id);
     state.drafts.delete(key);
@@ -147,7 +162,8 @@ export function edit(id, isPost, topicId) {
     const { title, text } = draft(key);
     if (isPost && !title.trim()) return hooks.report("Give your post a title.");
     if (!text.trim()) return hooks.report("Write something first.");
-    write(api.edit(id, isPost ? title.trim() : null, text).then(stop));
+    const out = saved(key);
+    write(api.edit(id, isPost ? title.trim() : null, out.text, out.mentions).then(stop));
   };
   const cancel = () => {
     stop();

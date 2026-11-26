@@ -119,6 +119,45 @@ Done when:
 - A Windows build runs, and syncs with the Linux app on another machine
   on the same network.
 
+## Step 8b: Fill out the app
+
+Do what people need in the app, so they never need the CLI. This also
+shows what the web client will need.
+
+Done when:
+- A passphrase can be shown, both boxes at once, on Windows and Linux.
+- Mods see posts and comments waiting for approval and approve them, and
+  can let a member off probation.
+- Your sigil at the top right opens your page: name and bio, your role,
+  backup words, changing your passphrase, and your devices in this
+  journal.
+- App device certs get renewed before they expire (SPEC §4.4): quietly
+  whenever you type your passphrase, by a Renew button, and with a
+  warning 30 days before.
+- Anyone can open a journal's info page: admins and mods, members, your
+  role, sync status with counts of peers (known, reached lately), where
+  it was forked from or continues in, and an invite if you may make one.
+  It also shows when the journal started and who founded it, its
+  settings, counts of posts, comments, and members, recent activity, and
+  its size next to the archive warning size.
+- Admins manage the journal in the app: topics, roles (mods, admins with
+  approvals, stepping down), removing members, knobs, archive and
+  successor, and the missing-admin warnings (SPEC §7.4). With two or more
+  admins, proposals and approvals travel inside the journal (SPEC §6.9);
+  copy and paste stays as a fallback.
+
+- A new volume keeps the community's name, and the old one shows as
+  "<name> (Archived)". The info and Manage pages show the volume number
+  (SPEC §7.2).
+- From a journal's info page you can put it away (off the list, no sync,
+  kept on disk) or delete it from this computer, and bring put-away
+  journals back from the picker (SPEC §12.2).
+
+Adding a second desktop as the same person comes in step 9, with the
+same pairing a browser uses. So does "I lost this device" (SPEC §4.5):
+pairing records which cert in each journal belongs to which machine, so
+one click can revoke a lost machine everywhere.
+
 ## Step 9: Web client (SPEC §3, §4.4)
 
 Browser access with 30-day web keys.

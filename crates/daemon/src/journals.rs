@@ -70,7 +70,7 @@ pub fn create_with(
         knobs,
         parent: None,
     };
-    let (genesis, body) = sign_genesis_at(&me, &facts, name, description, time)?;
+    let (genesis, body) = sign_genesis_at(&me, &facts, name, description, None, time)?;
     let identities = IdentityStore::open(&home.identities_dir())?.load_all()?;
     let folder = folder_for(home, &genesis.id);
     let owners = my_ids(home)?;
@@ -83,13 +83,15 @@ pub fn create_with(
     })
 }
 
-/// Sign a genesis as you, named `name`. Returns it and its body.
+/// Sign a genesis as you, named `name`. A new volume also says its
+/// `volume` number. Returns it and its body.
 pub fn sign_genesis(
     me: &MyIdentity,
     facts: &JournalFacts,
     name: &str,
+    volume: Option<u64>,
 ) -> Result<(SignedEnvelope, Vec<u8>), DaemonError> {
-    sign_genesis_at(me, facts, name, "", None)
+    sign_genesis_at(me, facts, name, "", volume, None)
 }
 
 fn sign_genesis_at(
@@ -97,9 +99,10 @@ fn sign_genesis_at(
     facts: &JournalFacts,
     name: &str,
     description: &str,
+    volume: Option<u64>,
     time: Option<u64>,
 ) -> Result<(SignedEnvelope, Vec<u8>), DaemonError> {
-    let words = Value::Map(vec![
+    let mut words = vec![
         (
             Value::Uint(journal_words_key::NAME),
             Value::Text(name.to_string()),
@@ -108,7 +111,11 @@ fn sign_genesis_at(
             Value::Uint(journal_words_key::DESCRIPTION),
             Value::Text(description.to_string()),
         ),
-    ]);
+    ];
+    if let Some(volume) = volume {
+        words.push((Value::Uint(journal_words_key::VOLUME), Value::Uint(volume)));
+    }
+    let words = Value::Map(words);
     let draft = Draft {
         log: None,
         author: Some(me.id),
@@ -157,15 +164,20 @@ pub fn open_timed(home: &Home, which: &str, laps: &mut Laps) -> Result<OpenJourn
 
 /// The identity of yours that you use in this journal.
 pub fn me_in(home: &Home, journal: &Id) -> Result<MyIdentity, DaemonError> {
-    let branch_text = fs::read_to_string(folder_for(home, journal).join("me"))?;
-    let branch: u32 = branch_text
-        .trim()
-        .parse()
-        .map_err(|_| DaemonError::NotYours(digest_hex(journal)))?;
+    let branch = branch_in(home, journal)?;
     me::list(home)?
         .into_iter()
         .find(|m| m.branch == branch)
         .ok_or(DaemonError::NotYours(digest_hex(journal)))
+}
+
+/// The seed branch of the identity you use in this journal.
+pub fn branch_in(home: &Home, journal: &Id) -> Result<u32, DaemonError> {
+    let branch_text = fs::read_to_string(folder_for(home, journal).join("me"))?;
+    branch_text
+        .trim()
+        .parse()
+        .map_err(|_| DaemonError::NotYours(digest_hex(journal)))
 }
 
 /// Hand an open journal over to be shared by sync and the app. Your

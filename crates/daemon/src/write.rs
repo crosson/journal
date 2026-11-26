@@ -3,7 +3,9 @@
 use std::collections::BTreeSet;
 
 use journal_core::cbor::Value;
-use journal_core::journal::{Identities, JournalFacts, JournalState};
+use journal_core::journal::{
+    Bodies, BodyFault, Identities, JournalFacts, JournalState, body_verdict,
+};
 use journal_core::limits::MAX_PARENTS;
 use journal_core::{Id, SecretKey, SignedEnvelope};
 use journal_store::{JournalStore, Verdict};
@@ -101,6 +103,7 @@ pub fn write_at(
     };
     let signed = sign_draft(draft, writer.device)?;
     let id = signed.entry.id;
+    refuse_bad_body(writer, &signed.entry, facts, signed.body.as_deref())?;
     let bodies: Vec<Vec<u8>> = signed.body.into_iter().collect();
     let batch = writer
         .store
@@ -109,6 +112,24 @@ pub fn write_at(
         Some(Verdict::Accepted) => Ok(id),
         Some(Verdict::Refused(error)) => Err(DaemonError::Refused(*error)),
         _ => Err(DaemonError::NotAccepted),
+    }
+}
+
+/// Check the words before the entry goes in. A bad body would still leave
+/// the signed entry in our chain, and every later write would fail.
+fn refuse_bad_body(
+    writer: &Writer<'_>,
+    entry: &SignedEnvelope,
+    facts: &JournalFacts,
+    body: Option<&[u8]>,
+) -> Result<(), DaemonError> {
+    let (Some(hash), Some(bytes)) = (entry.envelope.body_hash, body) else {
+        return Ok(());
+    };
+    let bodies = Bodies::from([(hash, bytes.to_vec())]);
+    match body_verdict(writer.store.state(), entry, facts, &bodies) {
+        Err(BodyFault::Bad(error)) => Err(DaemonError::Refused(error)),
+        _ => Ok(()),
     }
 }
 

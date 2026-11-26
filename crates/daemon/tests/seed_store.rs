@@ -202,3 +202,20 @@ fn with_no_identities_yet_any_seed_will_do() {
     let back = seed_store::unseal(&home, "a brand new passphrase").unwrap();
     assert_eq!(back.to_words(), other);
 }
+
+#[test]
+fn you_can_change_your_passphrase() {
+    let (_dir, home) = home();
+    seed_store::seal_with(&home, &seed(), "old passphrase", QUICK).unwrap();
+    let wrong = seed_store::change_passphrase_with(&home, "not it at all", "new passphrase", QUICK);
+    assert!(wrong.is_err());
+    assert!(
+        seed_store::unseal(&home, "old passphrase").is_ok(),
+        "nothing changed"
+    );
+
+    seed_store::change_passphrase_with(&home, "old passphrase", "new passphrase", QUICK).unwrap();
+    assert!(seed_store::unseal(&home, "old passphrase").is_err());
+    let opened = seed_store::unseal(&home, "new passphrase").unwrap();
+    assert_eq!(opened.to_words(), seed().to_words());
+}

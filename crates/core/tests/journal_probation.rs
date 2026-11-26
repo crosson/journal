@@ -216,3 +216,23 @@ fn approve_targets() {
         Some(JournalError::UnknownTarget)
     );
 }
+
+#[test]
+fn the_view_shows_how_far_along_probation_is() {
+    let (mut journal, topic, carol) = forum();
+    let one = approved_posts(&mut journal, topic, carol, 1);
+    journal.add(CAROL, &new_post(topic), &[one]);
+    let state = assert_same_in_any_order(&journal);
+    let view = journal_core::journal::view_journal(&state, &journal.entries, &journal.bodies);
+    let row = view
+        .members
+        .iter()
+        .find(|m| m.identity == CAROL.id())
+        .unwrap();
+    assert!(row.probation);
+    assert_eq!(
+        (row.counted_posts, row.bar),
+        (1, 3),
+        "the held post doesn't count"
+    );
+}

@@ -85,10 +85,16 @@ impl Viewer<'_> {
         } else {
             None
         };
+        let counted_posts = match member.graduated {
+            true => 0,
+            false => self.state.counted_posts(member, &self.all),
+        };
         MemberView {
             identity: *identity,
             role,
             probation: !member.graduated,
+            counted_posts,
+            bar: member.bar,
         }
     }
 

@@ -6,6 +6,7 @@ use journal_core::Id;
 use journal_core::display::proquint_name;
 use journal_core::journal::Status;
 use journal_daemon::DaemonError;
+use journal_daemon::mutes::Muted;
 use journal_daemon::read::{self, CommentItem, Note, PostItem, Sort};
 use journal_daemon::sign::now_ms;
 
@@ -59,12 +60,13 @@ pub fn list(open: &OpenJournal, topic: Option<Id>, out: &mut impl Write) -> Resu
 /// Every page of posts, pinned first.
 fn all_posts(open: &OpenJournal, topic: Option<&Id>) -> Result<Vec<PostItem>, CliError> {
     let now = now_ms();
-    let first = read::posts(&open.store, topic, Sort::LatestActivity, 0, now)?;
-    let mut more = first.more;
+    let all = Muted::default();
+    let first = read::posts(&open.store, topic, Sort::LatestActivity, 0, &all, now)?;
+    let (mut more, mut next) = (first.more, first.next);
     let mut sorted = first.posts;
     while more {
-        let page = read::posts(&open.store, topic, Sort::LatestActivity, sorted.len(), now)?;
-        more = page.more;
+        let page = read::posts(&open.store, topic, Sort::LatestActivity, next, &all, now)?;
+        (more, next) = (page.more, page.next);
         sorted.extend(page.posts);
     }
     let mut found = first.pinned;

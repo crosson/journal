@@ -1,12 +1,16 @@
 // The line along the bottom: what the app is doing with the open journal.
 
 import * as api from "./api.js";
+import { hooks } from "./hooks.js";
 import { ago } from "./time.js";
 
 // How often to ask the daemon.
 const LOOK_EVERY_MS = 2000;
 
 const bar = document.getElementById("status");
+// Clicking the line opens the journal's info page, where sync says more.
+bar.addEventListener("click", () => hooks.openInfo());
+bar.title = "About this journal";
 let opening = true;
 let asking = false;
 

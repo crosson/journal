@@ -16,6 +16,7 @@ use crate::journals;
 use crate::known_peers;
 use crate::node::{Network, Node, PeerAddr};
 use crate::node_key::node_key;
+use crate::put_away;
 
 /// One journal being served.
 pub struct Served {
@@ -51,7 +52,7 @@ impl Server {
             problems: Vec::new(),
             started: Instant::now(),
         };
-        for info in journals::list(home)? {
+        for info in put_away::shown(home)? {
             if let Err(error) = server.add(home, &info.id, &info.name).await {
                 server.problems.push(format!("{}: {error}", info.name));
             }
@@ -82,6 +83,19 @@ impl Server {
         Ok(())
     }
 
+    /// Stop serving a journal, saving who we met there first.
+    pub fn remove(&mut self, home: &Home, id: &Id) -> Result<(), DaemonError> {
+        let Some(at) = self.served.iter().position(|s| s.id == *id) else {
+            return Ok(());
+        };
+        save_peers_of(home, &self.served[at])?;
+        self.node
+            .unserve(id)
+            .map_err(|e| DaemonError::Network(e.to_string()))?;
+        self.served.remove(at);
+        Ok(())
+    }
+
     pub fn served(&self) -> &[Served] {
         &self.served
     }
@@ -101,11 +115,7 @@ impl Server {
     /// Remember who we met, for next time.
     pub fn save_peers(&self, home: &Home) -> Result<(), DaemonError> {
         for served in &self.served {
-            let local = served
-                .local
-                .lock()
-                .map_err(|_| DaemonError::Network("a sync crashed".to_string()))?;
-            known_peers::save(home, &served.id, &local.peers)?;
+            save_peers_of(home, served)?;
         }
         Ok(())
     }
@@ -116,6 +126,14 @@ impl Server {
         self.node.close().await;
         saved
     }
+}
+
+fn save_peers_of(home: &Home, served: &Served) -> Result<(), DaemonError> {
+    let local = served
+        .local
+        .lock()
+        .map_err(|_| DaemonError::Network("a sync crashed".to_string()))?;
+    known_peers::save(home, &served.id, &local.peers)
 }
 
 /// The peers a journal knows, as the node dials them.

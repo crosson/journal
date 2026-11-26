@@ -5,16 +5,26 @@
 //! The desktop app: one window showing the page in `ui/`. The daemon runs
 //! inside it; the page reaches it only through `commands`.
 
+mod admins;
+mod approvals;
 mod commands;
 mod create;
+mod devices;
 mod forking;
 mod guard;
+mod info;
 mod join;
+mod keeping;
+mod links;
+mod manage;
+mod mentions;
+mod muting;
 mod notify;
 mod people;
 mod seed;
 mod state;
 mod status;
+mod volumes;
 mod writes;
 
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -57,6 +67,7 @@ fn main() {
             writes::edit,
             writes::delete,
             writes::star,
+            writes::approve,
             writes::hide,
             writes::unhide,
             writes::pin,
@@ -83,6 +94,45 @@ fn main() {
             forking::members,
             forking::fork_journal,
             status::sync_state,
+            approvals::waiting,
+            devices::devices,
+            devices::renew_device,
+            devices::change_passphrase,
+            info::journal_info,
+            info::make_invite,
+            manage::create_topic,
+            manage::update_topic,
+            manage::move_topic,
+            manage::grant_mod,
+            manage::remove_mod,
+            manage::step_down,
+            manage::revoke_member,
+            manage::change_settings,
+            admins::admins,
+            admins::propose_admin,
+            admins::add_approval,
+            admins::finish_proposal,
+            admins::cancel_proposal,
+            admins::read_proposal,
+            admins::approve_proposal,
+            admins::approve_vote,
+            admins::cancel_vote,
+            admins::vote_to_block,
+            mentions::find_members,
+            links::check_link,
+            links::open_link,
+            muting::mutes,
+            muting::set_mute,
+            muting::set_hidden,
+            keeping::put_away_journal,
+            keeping::put_away_journals,
+            keeping::bring_back_journal,
+            keeping::key_kept_for,
+            keeping::delete_journal,
+            volumes::start_volume,
+            volumes::volumes,
+            volumes::archive_journal,
+            volumes::join_volume,
         ])
         .setup(|app| {
             open_window(app)?;

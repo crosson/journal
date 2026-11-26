@@ -11,6 +11,7 @@ use journal_store::JournalStore;
 use serde::{Deserialize, Serialize};
 
 use crate::json;
+use crate::mutes::Muted;
 use crate::read::name_of;
 
 /// The most notices shown at once, newest first.
@@ -74,6 +75,7 @@ pub fn notices(
     me: &Id,
     watched: &BTreeSet<Id>,
     level: NotifyLevel,
+    muted: &Muted,
     now: u64,
 ) -> Vec<Notice> {
     if level == NotifyLevel::None {
@@ -91,7 +93,9 @@ pub fn notices(
         .accepted
         .iter()
         .filter(|(_, entry)| entry.author != *me)
+        .filter(|(_, entry)| !muted.people.contains(&entry.author))
         .filter_map(|(id, entry)| look.notice(id, entry.author, &entry.facts))
+        .filter(|notice| notice.post.is_none_or(|post| !muted.posts.contains(&post)))
         .collect();
     found.sort_by(|a, b| b.time.min(now).cmp(&a.time.min(now)).then(a.id.cmp(&b.id)));
     found.truncate(MAX_NOTICES);

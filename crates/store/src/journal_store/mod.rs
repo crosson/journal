@@ -51,6 +51,8 @@ pub struct JournalStore {
     members: Vec<MemberView>,
     /// Goes up each time something a reader can see changes.
     change_count: u64,
+    /// Goes up each time a display name or bio comes or changes.
+    profile_count: u64,
 }
 
 const JOURNAL_FILE: &str = "journal.jrnl";
@@ -123,6 +125,7 @@ impl JournalStore {
             index,
             members: Vec::new(),
             change_count: 0,
+            profile_count: 0,
         };
         if store.drop_removed_bodies(None)? {
             store.check_all(identities)?;
@@ -187,6 +190,7 @@ impl JournalStore {
             index: Index::create(&dir.join(INDEX_FILE))?,
             members: Vec::new(),
             change_count: 0,
+            profile_count: 0,
         };
         laps.lap("open index");
         if store.drop_removed_bodies(None)? {
@@ -425,6 +429,13 @@ impl JournalStore {
     /// so this counts as a change.
     pub fn profile_changed(&mut self) {
         self.change_count += 1;
+        self.profile_count += 1;
+    }
+
+    /// Goes up only when a display name or bio comes or changes, so the
+    /// app can keep names without reading every profile again.
+    pub fn profile_count(&self) -> u64 {
+        self.profile_count
     }
 
     /// Bring the index up to date, redoing only the rows that changed.

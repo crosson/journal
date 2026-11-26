@@ -15,9 +15,11 @@ mod query;
 
 pub use query::{CommentRow, Page, PostOrder, PostRow, TopicRow};
 pub use search::{MATCH_END, MATCH_START, SearchOrder, SearchRow};
+pub use stats::Activity;
 mod rows;
 mod schema;
 mod search;
+mod stats;
 
 #[derive(Debug)]
 pub struct Index {

@@ -55,6 +55,9 @@ pub const ROLE_GRANT: &str = "role.grant";
 pub const ROLE_REVOKE: &str = "role.revoke";
 pub const JOURNAL_ARCHIVE: &str = "journal.archive";
 pub const JOURNAL_SNAPSHOT: &str = "journal.snapshot";
+pub const QUORUM_PROPOSE: &str = "quorum.propose";
+pub const QUORUM_APPROVE: &str = "quorum.approve";
+pub const QUORUM_CANCEL: &str = "quorum.cancel";
 
 /// Highest journal feature level this code knows (SPEC §13.4, §13.5).
 pub const PROTOCOL_LEVEL: u16 = 1;
@@ -292,6 +295,22 @@ pub mod approval_key {
     pub const SIG: u64 = 2;
 }
 
+pub mod quorum_propose_key {
+    pub const ACTION: u64 = 0;
+    pub const FACTS: u64 = 1;
+    /// The proposer's own approval: `signer` and `sig` (approval_key).
+    pub const APPROVAL: u64 = 2;
+}
+
+pub mod quorum_approve_key {
+    pub const PROPOSAL: u64 = 0;
+    pub const APPROVAL: u64 = 1;
+}
+
+pub mod quorum_cancel_key {
+    pub const PROPOSAL: u64 = 0;
+}
+
 pub mod mod_approve_key {
     pub const TARGET: u64 = 0;
 }
@@ -301,6 +320,8 @@ pub mod mod_approve_key {
 pub mod journal_words_key {
     pub const NAME: u64 = 0;
     pub const DESCRIPTION: u64 = 1;
+    /// Successors only, 2 or more (SPEC §7.2).
+    pub const VOLUME: u64 = 2;
 }
 
 pub mod topic_words_key {

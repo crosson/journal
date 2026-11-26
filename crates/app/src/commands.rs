@@ -5,6 +5,7 @@
 use journal_core::Id;
 use journal_core::display::{Sigil, sigil};
 use journal_daemon::hex::{digest_hex, id_from_hex, id_to_hex};
+use journal_daemon::mutes::Muted;
 use journal_daemon::notices;
 use journal_daemon::read::{
     self, CommentItem, CommentPage, PostDetail, PostItem, PostList, Revealed, SearchPage, Sort,
@@ -12,7 +13,7 @@ use journal_daemon::read::{
 };
 use journal_daemon::settings;
 use journal_daemon::sign::now_ms;
-use journal_daemon::{journals, json};
+use journal_daemon::{journals, json, put_away};
 use journal_store::SearchOrder;
 use journal_sync::net::Shared;
 use journal_sync::peers::KnownPeers;
@@ -58,6 +59,8 @@ pub struct PostListOut {
     pub pinned: Vec<PostOut>,
     pub posts: Vec<PostOut>,
     pub more: bool,
+    /// Where the next page starts.
+    pub next: usize,
 }
 
 /// A journal in the picker.
@@ -69,18 +72,21 @@ pub struct JournalItem {
     pub last: bool,
     /// Notices you haven't seen there.
     pub unseen: usize,
+    /// Read-only for good; shown as "<name> (Archived)" (SPEC §7.2).
+    pub archived: bool,
 }
 
 /// Every journal here, by name, with what's new in each.
 #[tauri::command]
 pub async fn journals(state: State<'_, AppState>) -> Reply<Vec<JournalItem>> {
     state.wait_ready().await;
-    let found = journals::list(&state.home).map_err(text)?;
+    let found = put_away::shown(&state.home).map_err(text)?;
     let last = last_journal(&state);
     Ok(found
         .into_iter()
         .map(|j| JournalItem {
             unseen: unseen_in(&state, &j.id),
+            archived: archived_in(&state, &j.id),
             last: last == Some(j.id),
             journal: JournalEntry {
                 id: id_to_hex(&j.id),
@@ -108,10 +114,31 @@ fn unseen_in(state: &AppState, id: &Id) -> usize {
         return 0;
     };
     let watched = mine.watched();
-    notices::notices(&local.store, &me.identity, &watched, mine.notify, now_ms())
-        .iter()
-        .filter(|notice| !mine.is_seen(&notice.id, notice.time))
-        .count()
+    let muted = Muted {
+        people: state.mutes().people(),
+        posts: mine.hidden(),
+    };
+    notices::notices(
+        &local.store,
+        &me.identity,
+        &watched,
+        mine.notify,
+        &muted,
+        now_ms(),
+    )
+    .iter()
+    .filter(|notice| !mine.is_seen(&notice.id, notice.time))
+    .count()
+}
+
+/// Is this journal archived? False if it isn't served.
+fn archived_in(state: &AppState, id: &Id) -> bool {
+    let Some(local) = state.server().as_ref().and_then(|s| s.journal(id)) else {
+        return false;
+    };
+    local
+        .lock()
+        .is_ok_and(|local| local.store.viewer().archived().is_some())
 }
 
 const LAST_FILE: &str = "last-journal";
@@ -152,6 +179,7 @@ pub async fn open_journal(state: State<'_, AppState>, id: String) -> Reply<Journ
         folder,
         local,
         settings,
+        people: None,
     });
     Ok(JournalEntry {
         id: id_to_hex(&id),
@@ -200,7 +228,9 @@ pub async fn posts(
     let opened = opened(&slot)?;
     let sort = opened.settings.sort;
     let local = opened.local()?;
-    let list = read::posts(&local.store, topic.as_ref(), sort, start, now_ms()).map_err(text)?;
+    let muted = state.muted(opened);
+    let list =
+        read::posts(&local.store, topic.as_ref(), sort, start, &muted, now_ms()).map_err(text)?;
     Ok(marked(opened, &local, list))
 }
 
@@ -233,6 +263,7 @@ pub fn marked(opened: &Opened, local: &Local, list: PostList) -> PostListOut {
         pinned: with_marks(list.pinned),
         posts: with_marks(list.posts),
         more: list.more,
+        next: list.next,
     }
 }
 

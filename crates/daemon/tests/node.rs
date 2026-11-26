@@ -77,3 +77,39 @@ async fn the_node_key_sets_the_node_id() {
     again.close().await;
     other.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_journal_no_longer_served_is_not_shared() {
+    let journal = mixed_forum(12, 40);
+    let dir = tempfile::tempdir().unwrap();
+    let full: Shared = Arc::new(Mutex::new(peer(
+        &journal,
+        &journal.entries[1..],
+        &EVERYONE,
+        &dir.path().join("a"),
+    )));
+    let empty: Shared = Arc::new(Mutex::new(peer(
+        &journal,
+        &[],
+        &EVERYONE,
+        &dir.path().join("b"),
+    )));
+    let mut a = Node::start([1; 32], Network::Lan { port: 0 })
+        .await
+        .unwrap();
+    a.serve(full.clone(), &[], LiveConfig::default())
+        .await
+        .unwrap();
+    let id = full.lock().unwrap().store.id();
+    a.unserve(&id).unwrap();
+    let b = Node::start([2; 32], Network::Lan { port: 0 })
+        .await
+        .unwrap();
+
+    let ending = b.sync_once(&empty, &here(&a)).await.unwrap();
+    assert_eq!(ending, Ending::Closed, "the node turned us away");
+    let placed = |s: &Shared| s.lock().unwrap().store.placed().len();
+    assert!(placed(&empty) < placed(&full), "nothing came over");
+    a.close().await;
+    b.close().await;
+}

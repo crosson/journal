@@ -15,6 +15,7 @@ use journal_core::cbor::Value;
 use journal_core::journal::{PostRights, Status};
 use journal_core::registry::comment_words_key;
 use journal_core::{Id, SignedEnvelope};
+use journal_daemon::mutes::Muted;
 use journal_daemon::read::{self, PAGE_SIZE, Sort, StarWindow};
 use journal_store::JournalStore;
 
@@ -86,7 +87,15 @@ fn lists_leave_out_deleted_posts_and_hide_hidden_titles() {
     let forum = forum();
     let dir = tempfile::tempdir().unwrap();
     let store = store_of(&forum.journal, dir.path());
-    let list = read::posts(&store, Some(&forum.topic), Sort::LatestActivity, 0, NOW).unwrap();
+    let list = read::posts(
+        &store,
+        Some(&forum.topic),
+        Sort::LatestActivity,
+        0,
+        &Muted::default(),
+        NOW,
+    )
+    .unwrap();
     let ids: BTreeSet<Id> = list.posts.iter().map(|p| p.id).collect();
     assert_eq!(ids, BTreeSet::from([forum.plain, forum.hidden]));
     assert!(!ids.contains(&forum.deleted));
@@ -191,13 +200,29 @@ fn pinned_posts_come_first_and_only_on_the_first_page() {
     let (journal, topic, pinned) = long_topic(PAGE_SIZE + 5);
     let dir = tempfile::tempdir().unwrap();
     let store = store_of(&journal, dir.path());
-    let first = read::posts(&store, Some(&topic), Sort::LatestActivity, 0, NOW).unwrap();
+    let first = read::posts(
+        &store,
+        Some(&topic),
+        Sort::LatestActivity,
+        0,
+        &Muted::default(),
+        NOW,
+    )
+    .unwrap();
     assert_eq!(first.pinned.len(), 1);
     assert_eq!(first.pinned[0].id, pinned);
     assert!(first.pinned[0].pinned);
     assert_eq!(first.posts.len(), PAGE_SIZE);
     assert!(first.more);
-    let second = read::posts(&store, Some(&topic), Sort::LatestActivity, PAGE_SIZE, NOW).unwrap();
+    let second = read::posts(
+        &store,
+        Some(&topic),
+        Sort::LatestActivity,
+        PAGE_SIZE,
+        &Muted::default(),
+        NOW,
+    )
+    .unwrap();
     assert!(second.pinned.is_empty());
     assert_eq!(second.posts.len(), 4);
     assert!(!second.more);
@@ -221,7 +246,8 @@ fn every_sort_lists_the_same_posts() {
         Sort::MostStars(StarWindow::Week),
     ];
     for sort in sorts {
-        let list = read::posts(&store, Some(&forum.topic), sort, 0, NOW).unwrap();
+        let list =
+            read::posts(&store, Some(&forum.topic), sort, 0, &Muted::default(), NOW).unwrap();
         assert_eq!(list.posts.len(), 2, "{sort:?}");
     }
 }
@@ -231,13 +257,29 @@ fn reads_are_the_same_in_any_arrival_order() {
     let forum = forum();
     let dir = tempfile::tempdir().unwrap();
     let store = store_of(&forum.journal, &dir.path().join("in_order"));
-    let want = read::posts(&store, None, Sort::LatestActivity, 0, NOW).unwrap();
+    let want = read::posts(
+        &store,
+        None,
+        Sort::LatestActivity,
+        0,
+        &Muted::default(),
+        NOW,
+    )
+    .unwrap();
     let want_comments = read::comments(&store, &forum.plain, 0, NOW).unwrap();
     for seed in 0..5 {
         let order = shuffled(&forum.journal.entries[1..], seed);
         let place = dir.path().join(format!("shuffled_{seed}"));
         let store = store_from(&forum.journal, &order, &place);
-        let got = read::posts(&store, None, Sort::LatestActivity, 0, NOW).unwrap();
+        let got = read::posts(
+            &store,
+            None,
+            Sort::LatestActivity,
+            0,
+            &Muted::default(),
+            NOW,
+        )
+        .unwrap();
         assert_eq!(got, want, "seed {seed}");
         let comments = read::comments(&store, &forum.plain, 0, NOW).unwrap();
         assert_eq!(comments, want_comments, "seed {seed}");
@@ -276,7 +318,15 @@ fn read_results_go_out_as_plain_json() {
     let dir = tempfile::tempdir().unwrap();
     let store = store_of(&forum.journal, dir.path());
     let hex = |id: &Id| journal_daemon::hex::id_to_hex(id);
-    let list = read::posts(&store, Some(&forum.topic), Sort::LatestActivity, 0, NOW).unwrap();
+    let list = read::posts(
+        &store,
+        Some(&forum.topic),
+        Sort::LatestActivity,
+        0,
+        &Muted::default(),
+        NOW,
+    )
+    .unwrap();
     let json = serde_json::to_value(&list).unwrap();
     let hidden = json["posts"]
         .as_array()
@@ -350,4 +400,55 @@ fn a_reply_names_the_post_author_and_the_quoted_once() {
     // As Alice, she is left out.
     let people = read::replied_to(&store, &forum.plain, &quotes, &ALICE.id());
     assert_eq!(people, [BOB.id()]);
+}
+
+/// Every post you'd see, page by page, following `next`.
+fn every_page(store: &journal_store::JournalStore, topic: &Id, muted: &Muted) -> Vec<Id> {
+    let mut seen = Vec::new();
+    let mut start = 0;
+    loop {
+        let list = read::posts(store, Some(topic), Sort::NewestPost, start, muted, NOW).unwrap();
+        assert!(list.posts.len() <= PAGE_SIZE);
+        seen.extend(list.pinned.iter().chain(&list.posts).map(|p| p.id));
+        if !list.more {
+            return seen;
+        }
+        assert!(list.next > start, "paging moves on");
+        start = list.next;
+    }
+}
+
+#[test]
+fn posts_you_hid_or_muted_are_left_out_and_paging_still_works() {
+    let (journal, topic, pinned) = long_topic(PAGE_SIZE * 2 + 3);
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_of(&journal, dir.path());
+    let all = every_page(&store, &topic, &Muted::default());
+    assert_eq!(all.len(), PAGE_SIZE * 2 + 3, "each post once");
+
+    let hidden: std::collections::BTreeSet<Id> = all.iter().skip(1).step_by(2).copied().collect();
+    let muted = Muted {
+        people: Default::default(),
+        posts: hidden.clone(),
+    };
+    let shown = every_page(&store, &topic, &muted);
+    assert!(shown.iter().all(|id| !hidden.contains(id)));
+    let mut want: Vec<Id> = all
+        .iter()
+        .filter(|id| !hidden.contains(id))
+        .copied()
+        .collect();
+    want.sort();
+    want.dedup();
+    let mut got = shown.clone();
+    got.sort();
+    got.dedup();
+    assert_eq!(got, want, "nothing else is lost between pages");
+
+    let alice = Muted {
+        people: [ALICE.id()].into(),
+        posts: Default::default(),
+    };
+    assert!(every_page(&store, &topic, &alice).is_empty());
+    assert!(all.contains(&pinned));
 }

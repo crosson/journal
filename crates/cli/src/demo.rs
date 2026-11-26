@@ -16,6 +16,7 @@ use journal_daemon::sign::{now_ms, random_32};
 use journal_daemon::write::{Writer, write_at};
 use journal_store::IdentityStore;
 
+use crate::demo_debate::{self, Reply};
 use crate::demo_text::{BODIES, COMMENTS, NAMES, RULES, TITLES, TOPICS};
 use crate::error::CliError;
 
@@ -130,9 +131,81 @@ pub fn make(home: &Home, seed: &Seed, name: &str) -> Result<Made, CliError> {
             &mut open, &people, &topics, &mut posts, &mut made, &mut dice, timed,
         )?;
     }
+    if let Some(general) = topics.first() {
+        let start = end.saturating_sub(2 * DAY);
+        made.comments += debate(&mut open, &people, general, start)?;
+        made.posts += 1;
+    }
     finish(&mut open, &people, &posts, end)?;
     first_look(home, &made.journal, topics.first(), end)?;
     Ok(made)
+}
+
+/// A long, marked-up thread with links, quotes, and mentions, over the
+/// last two days. Returns how many comments it has.
+fn debate(
+    open: &mut OpenJournal,
+    people: &[Person],
+    topic: &Id,
+    start: u64,
+) -> Result<usize, CliError> {
+    let mentions = ids_of(open, people, demo_debate::MENTIONS);
+    let mut words = post_words(demo_debate::TITLE, demo_debate::BODY);
+    if let Value::Map(pairs) = &mut words {
+        pairs.push(id_list(post_words_key::MENTIONS, &mentions));
+    }
+    let facts = JournalFacts::PostCreate { topic: *topic };
+    let post = write(
+        open,
+        people,
+        demo_debate::AUTHOR,
+        &facts,
+        Some(words),
+        start,
+    )?;
+    let mut time = start;
+    let mut last: Option<Id> = None;
+    for (n, reply) in demo_debate::REPLIES.iter().enumerate() {
+        time += 2 * HOUR + u64::try_from(n % 3).unwrap_or(0) * HOUR;
+        let id = debate_reply(open, people, post, reply, last, time)?;
+        last = Some(id);
+    }
+    Ok(demo_debate::REPLIES.len())
+}
+
+fn debate_reply(
+    open: &mut OpenJournal,
+    people: &[Person],
+    post: Id,
+    reply: &Reply,
+    last: Option<Id>,
+    time: u64,
+) -> Result<Id, CliError> {
+    let quotes: Vec<Id> = last.filter(|_| reply.quote_last).into_iter().collect();
+    let mut words = comment_words(reply.text, &quotes);
+    let mentions = ids_of(open, people, reply.mentions);
+    if let Value::Map(pairs) = &mut words
+        && !mentions.is_empty()
+    {
+        pairs.push(id_list(comment_words_key::MENTIONS, &mentions));
+    }
+    let facts = JournalFacts::CommentCreate { post };
+    write(open, people, reply.author, &facts, Some(words), time)
+}
+
+/// Identity IDs for people by number: 0 is you.
+fn ids_of(open: &OpenJournal, people: &[Person], who: &[usize]) -> Vec<Id> {
+    who.iter()
+        .filter_map(|n| match n.checked_sub(1) {
+            None => Some(open.me.id),
+            Some(i) => people.get(i).map(|p| p.id),
+        })
+        .collect()
+}
+
+fn id_list(key: u64, ids: &[Id]) -> (Value, Value) {
+    let ids = ids.iter().map(id_value).collect();
+    (Value::Uint(key), Value::Array(ids))
 }
 
 /// Your settings for a first look: the last few days unread, so dots

@@ -5,6 +5,7 @@
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
+import { secretBox, showToggle } from "./secret.js";
 import { state } from "./state.js";
 
 let page = null;
@@ -124,12 +125,8 @@ function restore() {
 
 // Two boxes for a passphrase; `save(passphrase)` runs when they match.
 function passphraseFields(save, label) {
-  const first = el("input", "title-box");
-  first.type = "password";
-  first.placeholder = "Passphrase";
-  const second = el("input", "title-box");
-  second.type = "password";
-  second.placeholder = "The same again";
+  const first = secretBox("Passphrase");
+  const second = secretBox("The same again");
   const send = () => {
     if (first.value.length < MIN_PASSPHRASE) {
       return hooks.report(`Use at least ${MIN_PASSPHRASE} characters. A few words work well.`);
@@ -140,7 +137,7 @@ function passphraseFields(save, label) {
   second.addEventListener("keydown", (event) => {
     if (event.key === "Enter") send();
   });
-  return [first, second, buttonRow([[label, send, "send"]])];
+  return [first, second, showToggle([first, second]), buttonRow([[label, send, "send"]])];
 }
 
 function passphrase() {
@@ -237,9 +234,7 @@ export function backupBox(redraw) {
   }
   box.append(el("p", "quiet hint", "They bring back everything on a new computer. Type your passphrase to see them."));
   const row = el("div", "form-buttons");
-  const secret = el("input", "title-box");
-  secret.type = "password";
-  secret.placeholder = "Passphrase";
+  const secret = secretBox("Passphrase");
   const reveal = async () => {
     revealed = await api.seedWords(secret.value);
     redraw();
@@ -247,7 +242,7 @@ export function backupBox(redraw) {
   secret.addEventListener("keydown", (event) => {
     if (event.key === "Enter") act(reveal());
   });
-  row.append(secret, button("link", "Show my 24 words", () => act(reveal())));
+  row.append(secret, showToggle([secret]), button("link", "Show my 24 words", () => act(reveal())));
   box.append(row, forgotLink(redraw));
   return box;
 }

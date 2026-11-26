@@ -4,12 +4,13 @@
 import * as api from "./api.js";
 import { commentActions, commentChoices, postActions } from "./actions.js";
 import { button, el, setSafeHtml } from "./dom.js";
+import { fillMentions } from "./mentions.js";
 import * as forms from "./forms.js";
-import { act, hooks } from "./hooks.js";
+import { act, hooks, write } from "./hooks.js";
 import { openMenu } from "./menu.js";
 import { canReveal, noteLine, noteText } from "./notes.js";
 import { person } from "./sigil.js";
-import { canWrite, loadMoreComments, state } from "./state.js";
+import { canWrite, isMod, isMuted, loadMoreComments, state } from "./state.js";
 import { ago } from "./time.js";
 
 export function postBody(post) {
@@ -19,9 +20,9 @@ export function postBody(post) {
   const { detail, comments, more } = found;
   const item = detail.item;
   if (state.editing.has(item.id)) {
-    body.append(forms.edit(item.id, true, item.topic));
+    body.append(forms.edit(item.id, true, item.topic, item.id));
   } else {
-    body.append(words(item.id, detail.html, item.note, item.topic));
+    body.append(words(item.id, detail.html, item.note, item.topic, detail.mentions));
   }
   body.append(postActions(item));
   if (comments.length > 0) {
@@ -34,6 +35,8 @@ export function postBody(post) {
     body.append(button("more", "Show more comments", next));
   }
   body.append(commentBox(item));
+  // At the bottom of a long thread, the title is far up; close from here.
+  body.append(button("link close-post", "▲ Close post", () => hooks.closePost(item)));
   return body;
 }
 
@@ -44,6 +47,7 @@ function commentBox(item) {
 }
 
 function commentItem(post, comment) {
+  if (isMuted(comment.author) && !state.unfolded.has(comment.id)) return foldedComment(post, comment);
   const item = el("li", "comment");
   item.dataset.comment = comment.id;
   item.addEventListener("contextmenu", (event) => {
@@ -59,10 +63,25 @@ function commentItem(post, comment) {
   item.append(meta);
   for (const quoteId of comment.quotes) item.append(quote(quoteId));
   if (state.editing.has(comment.id)) {
-    item.append(forms.edit(comment.id, false, post.topic));
+    item.append(forms.edit(comment.id, false, post.topic, post.id));
   } else {
-    item.append(words(comment.id, comment.html, comment.note, post.topic));
+    item.append(words(comment.id, comment.html, comment.note, post.topic, comment.mentions));
   }
+  return item;
+}
+
+// A comment from someone you muted folds to one line, so the thread
+// keeps no holes (SPEC §9.5).
+function foldedComment(post, comment) {
+  const item = el("li", "comment");
+  item.dataset.comment = comment.id;
+  const line = el("p", "note");
+  const show = () => {
+    state.unfolded.add(comment.id);
+    hooks.drawTopic(post.topic);
+  };
+  line.append("A comment from someone you muted · ", button("link", "Show", show));
+  item.append(line);
   return item;
 }
 
@@ -74,19 +93,24 @@ function keepBrowserMenu(event) {
 }
 
 // Shown words, or the note in their place with a way to see them anyway.
-function words(id, html, note, topicId) {
+function words(id, html, note, topicId, mentions) {
   const box = el("div", "words");
   if (html !== null) {
     setSafeHtml(box, html);
+    fillMentions(box, mentions);
     return box;
   }
   const revealed = state.revealed.get(id);
   const line = el("p", "note");
   line.append(noteLine(note, ""));
+  if (note.status === "held" && isMod()) {
+    line.append(" ", button("link", "Approve", () => write(api.approve(id))));
+  }
   box.append(line);
   if (revealed) {
     const shown = el("div", "revealed");
     setSafeHtml(shown, revealed.html);
+    fillMentions(shown, revealed.mentions);
     box.append(shown);
   } else if (canReveal(note)) {
     const show = async () => {
@@ -115,6 +139,7 @@ function quote(quoteId) {
       box.append(meta);
       const text = el("div", "words");
       setSafeHtml(text, found.html);
+      fillMentions(text, found.mentions);
       box.append(text);
     }
   };
@@ -143,6 +168,7 @@ async function loadQuote(quoteId) {
       author_sigil: item.author_sigil,
       html: post.html,
       note: item.note,
+      mentions: post.mentions,
     };
   } catch {
     return null;

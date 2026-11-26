@@ -12,12 +12,12 @@ use journal_daemon::journals::OpenJournal;
 
 pub fn post(open: &mut OpenJournal, topic: &str, title: &str, text: &str) -> Result<Id, CliError> {
     let topic = find_topic(open, topic)?;
-    Ok(content::post(&mut open.writer(), &topic, title, text)?)
+    Ok(content::post(&mut open.writer(), &topic, title, text, &[])?)
 }
 
 pub fn comment(open: &mut OpenJournal, post: &str, text: &str) -> Result<Id, CliError> {
     let post = find_entry(open, post)?;
-    Ok(content::comment(&mut open.writer(), &post, text, &[])?)
+    Ok(content::comment(&mut open.writer(), &post, text, &[], &[])?)
 }
 
 /// A new version of your post or comment. Only posts may change the title.
@@ -28,7 +28,13 @@ pub fn edit(
     text: &str,
 ) -> Result<Id, CliError> {
     let target = find_entry(open, target)?;
-    Ok(content::edit(&mut open.writer(), &target, title, text)?)
+    Ok(content::edit(
+        &mut open.writer(),
+        &target,
+        title,
+        text,
+        &[],
+    )?)
 }
 
 pub fn delete(open: &mut OpenJournal, target: &str) -> Result<Id, CliError> {

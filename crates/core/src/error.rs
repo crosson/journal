@@ -248,6 +248,7 @@ pub enum JournalError {
     WrongLog,
     BadText(u64, TextError),
     BadOrder,
+    BadVolume,
     BadUses,
     InviteHalfMissing,
     NotMember,
@@ -292,6 +293,14 @@ pub enum JournalError {
     NotEnoughApprovals,
     ApproverIdentityMissing,
     Replayed,
+    /// A proposal names an action that takes no quorum, or has approvals in it.
+    NotAQuorumAction,
+    /// An approve or cancel names something that isn't a proposal it has seen.
+    NotAProposal,
+    ProposalCancelled,
+    NotProposer,
+    /// A proposal's or approve's own approval isn't by its signer, or doesn't verify.
+    BadOwnApproval,
     BadChain,
     PrevNotInPast,
     PrevVoid,
@@ -347,6 +356,7 @@ impl fmt::Display for JournalError {
             JournalError::NeedsNewerProtocol => "this journal needs a newer version",
             JournalError::NoGenesis => "the journal's genesis is missing",
             JournalError::BadOrder => "topic order must be a small number",
+            JournalError::BadVolume => "volume must be 2 or more, and only on a new volume",
             JournalError::BadUses => "invite uses must be 1 to 65535",
             JournalError::InviteHalfMissing => "invite and invite signature go together",
             JournalError::NotMember => "only a member may do this",
@@ -394,6 +404,15 @@ impl fmt::Display for JournalError {
                 "an approver's identity log has not arrived yet"
             }
             JournalError::Replayed => "this exact action was already done; it needs a new nonce",
+            JournalError::NotAQuorumAction => {
+                "a proposal must be an admin change or an archive, with no approvals"
+            }
+            JournalError::NotAProposal => "that is not a proposal this entry has seen",
+            JournalError::ProposalCancelled => "this proposal was cancelled",
+            JournalError::NotProposer => "only the admin who proposed it may cancel it",
+            JournalError::BadOwnApproval => {
+                "the approval must be signed by this entry's own signer"
+            }
             JournalError::BadChain => {
                 "sequence number does not follow this device's previous entry"
             }

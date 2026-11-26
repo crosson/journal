@@ -68,7 +68,8 @@ pub struct Node {
     /// Addresses we were told, so peers can be reached without lookup.
     addresses: MemoryLookup,
     journals: Journals,
-    lives: Vec<Live>,
+    /// Each journal's live sync, by journal ID.
+    lives: Vec<(Id, Live)>,
 }
 
 impl Node {
@@ -147,10 +148,22 @@ impl Node {
         for peer in peers {
             self.learn(peer)?;
         }
+        let journal = local
+            .lock()
+            .map_err(|_| NodeError::Net(NetError::Poisoned))?
+            .store
+            .id();
         self.journals.add(local.clone())?;
         let ids: Vec<Peer> = peers.iter().map(|p| p.id).collect();
         let live = Live::start(self.endpoint.clone(), &self.gossip, local, &ids, config).await?;
-        self.lives.push(live);
+        self.lives.push((journal, live));
+        Ok(())
+    }
+
+    /// Stop serving this journal and stop its live sync.
+    pub fn unserve(&mut self, journal: &Id) -> Result<(), NodeError> {
+        self.journals.remove(journal)?;
+        self.lives.retain(|(id, _)| id != journal);
         Ok(())
     }
 

@@ -331,4 +331,26 @@ fn mentions_are_read_from_the_words() {
     assert_eq!(viewer.mentions(&p), vec![BOB.id(), CAROL.id()]);
     assert_eq!(viewer.mentions(&plain), Vec::<Id>::new());
     assert_eq!(viewer.status(&p), Status::Shown);
+    assert_eq!(viewer.shown_mentions(&p), vec![BOB.id(), CAROL.id()]);
+}
+
+#[test]
+fn shown_mentions_follow_the_latest_edit() {
+    let (mut journal, topic, carol) = forum(Journal::without_probation());
+    let only_bob = Value::Array(vec![Value::Bytes(BOB.id().to_bytes().to_vec())]);
+    let p = journal.add(ALICE, &new_post(topic), &[carol]);
+    let words = Value::Map(vec![
+        (Value::Uint(1), Value::Text("ask @[1]".into())),
+        (Value::Uint(2), only_bob),
+    ]);
+    journal.add_with_content(ALICE, &edit(p), &[p], words);
+    let state = assert_same_in_any_order(&journal);
+    let by_id = journal.entries.iter().map(|e| (e.id, e.clone())).collect();
+    let viewer = Viewer::new(&state, &by_id, &journal.bodies);
+    assert_eq!(
+        viewer.mentions(&p),
+        Vec::<Id>::new(),
+        "the original had none"
+    );
+    assert_eq!(viewer.shown_mentions(&p), vec![BOB.id()]);
 }
