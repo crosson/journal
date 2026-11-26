@@ -1,6 +1,7 @@
 //! The seed phrase: 24 words that back up every key a person has (SPEC §4.1).
 
 use bip39::{Language, Mnemonic};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::SeedError;
 
@@ -29,23 +30,34 @@ impl Seed {
         &self.0
     }
 
-    /// Read the 24 words back. Case and extra spaces don't matter.
+    /// Read the 24 words back. Case and extra spaces don't matter. The
+    /// copies made on the way are wiped.
     pub fn from_words(text: &str) -> Result<Seed, SeedError> {
-        let text = text.to_lowercase();
+        let text = Zeroizing::new(text.to_lowercase());
         let count = text.split_whitespace().count();
         if count != SEED_WORDS {
             return Err(SeedError::WrongWordCount(count));
         }
         let words: Vec<&str> = text.split_whitespace().collect();
-        let mnemonic = Mnemonic::parse_in_normalized(Language::English, &words.join(" "))
-            .map_err(seed_error)?;
+        let joined = Zeroizing::new(words.join(" "));
+        let mnemonic =
+            Mnemonic::parse_in_normalized(Language::English, &joined).map_err(seed_error)?;
         let (entropy, len) = mnemonic.to_entropy_array();
+        let mut entropy = Zeroizing::new(entropy);
         if len != SEED_LEN {
             return Err(SeedError::WrongWordCount(count));
         }
-        let mut bytes = [0u8; SEED_LEN];
-        bytes.copy_from_slice(&entropy[..SEED_LEN]);
-        Ok(Seed(bytes))
+        let mut seed = Seed([0u8; SEED_LEN]);
+        seed.0.copy_from_slice(&entropy[..SEED_LEN]);
+        entropy.zeroize();
+        Ok(seed)
+    }
+}
+
+/// The seed is wiped from memory when it is dropped.
+impl Drop for Seed {
+    fn drop(&mut self) {
+        self.0.zeroize();
     }
 }
 
@@ -68,5 +80,15 @@ mod tests {
         let words = Seed::from_bytes(bytes).to_words();
         let back = Seed::from_words(&words).unwrap();
         assert_eq!(back.0, bytes);
+    }
+
+    #[test]
+    fn a_seed_wipes_itself_when_dropped() {
+        // Reading freed memory needs `unsafe`, which we forbid; at least
+        // make sure the wiping `Drop` stays.
+        assert!(std::mem::needs_drop::<Seed>());
+        let mut seed = Seed::from_bytes([7; SEED_LEN]);
+        seed.0.zeroize();
+        assert_eq!(seed.0, [0; SEED_LEN], "zeroize clears the bytes");
     }
 }

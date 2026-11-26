@@ -209,11 +209,19 @@ async fn counted(
     send: &mut SendStream,
     recv: &mut RecvStream,
 ) -> Result<Ending, NetError> {
-    lock(local)?.activity.began();
+    let before = {
+        let mut held = lock(local)?;
+        held.activity.began();
+        held.store.placed().len()
+    };
     let ending = pump(session, local, send, recv).await;
     if let Ok(mut held) = local.lock() {
-        held.activity
-            .ended(ending.is_ok() || session.caught_up(), Instant::now());
+        let worked = ending.is_ok() || session.caught_up();
+        held.activity.ended(worked, Instant::now());
+        if worked {
+            let new_entries = held.store.placed().len().saturating_sub(before);
+            held.activity.record(session.their_node(), new_entries);
+        }
     }
     ending
 }

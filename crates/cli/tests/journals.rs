@@ -8,6 +8,7 @@ use journal_cli::CliError;
 use journal_cli::topics::list_topics;
 use journal_daemon::hex::digest_hex;
 use journal_daemon::journals;
+use journal_daemon::put_away;
 use journal_daemon::{DaemonError, me};
 
 /// Every entry we wrote was accepted, and nothing waits.
@@ -146,6 +147,13 @@ fn journals_are_found_by_name_or_id_start() {
     assert_eq!(journals::open(&home, &start).unwrap().store.id(), id);
     let listed = journal(&path, &["journals"]).unwrap();
     assert!(listed.contains("Club") && listed.contains(&start));
+    assert!(
+        listed.contains("Club  (admin)"),
+        "your role shows: {listed}"
+    );
+    put_away::put_away(&home, &id).unwrap();
+    let listed = journal(&path, &["journals"]).unwrap();
+    assert!(listed.contains("Club  (admin, put away)"), "{listed}");
 
     assert!(matches!(
         journals::open(&home, "Nope"),
@@ -180,4 +188,59 @@ fn bad_words_get_a_clear_message() {
         journal(&path, &["Club", "topic", "create", "X", "--description"]),
         Err(CliError::Usage(_))
     ));
+}
+
+#[test]
+fn put_away_bring_back_and_delete_from_this_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, home) = person(&dir, "alice");
+    journal(&path, &["create", "Club", "--blank"]).unwrap();
+    let id = journals::open(&home, "Club").unwrap().store.id();
+
+    journal(&path, &["Club", "put-away"]).unwrap();
+    assert!(put_away::ids(&home).unwrap().contains(&id));
+    journal(&path, &["Club", "bring-back"]).unwrap();
+    assert!(put_away::ids(&home).unwrap().is_empty());
+
+    let asked = journal(&path, &["Club", "delete-local"]).unwrap();
+    assert!(
+        asked.contains("--sure") && asked.contains("goes too"),
+        "{asked}"
+    );
+    assert!(journals::open(&home, "Club").is_ok(), "nothing gone yet");
+
+    let done = journal(&path, &["Club", "delete-local", "--sure"]).unwrap();
+    assert!(done.contains("Deleted Club"), "{done}");
+    assert!(journals::list(&home).unwrap().is_empty());
+    assert!(
+        journal_daemon::me::list(&home).unwrap().is_empty(),
+        "key gone"
+    );
+}
+
+#[test]
+fn renew_adds_a_fresh_cert_and_other_commands_renew_only_when_due() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, home) = person(&dir, "alice");
+    journal(&path, &["create", "Club", "--blank"]).unwrap();
+    let mine = &me::list(&home).unwrap()[0];
+    let log_len = || {
+        journal_store::IdentityStore::open(&home.identities_dir())
+            .unwrap()
+            .entries(&mine.id)
+            .unwrap()
+            .len()
+    };
+    let before = log_len();
+    journal(&path, &["journals"]).unwrap();
+    assert_eq!(log_len(), before, "a year left: nothing to renew");
+
+    let said = journal(&path, &["renew"]).unwrap();
+    assert!(said.contains("Renewed 1"), "{said}");
+    assert_eq!(log_len(), before + 1, "one new cert");
+    let expires = journal_daemon::devices::expires(&home, mine)
+        .unwrap()
+        .unwrap();
+    let year = 365 * 24 * 60 * 60 * 1000;
+    assert!(expires > journal_daemon::sign::now_ms() + year - 60_000);
 }

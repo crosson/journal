@@ -349,7 +349,8 @@ impl JournalStore {
         self.checker
             .add(&fresh, &new_bodies, &self.bodies, identities)
             .map_err(StoreError::Journal)?;
-        if self.drop_removed_bodies(Some(&new))? {
+        let dropped_words = self.drop_removed_bodies(Some(&new))?;
+        if dropped_words {
             self.check_all(identities)?;
         }
         let dropped = self.drop_extra_orphans(&new);
@@ -361,6 +362,9 @@ impl JournalStore {
         }
         self.settle()?;
         self.refresh_index()?;
+        if dropped_words {
+            self.index.forget_old_pages()?;
+        }
         Ok(Batch {
             entries: entry_verdicts,
             bodies: body_verdicts,
@@ -412,11 +416,16 @@ impl JournalStore {
     /// Judge again after identity logs change.
     pub fn recheck(&mut self, identities: &Identities) -> Result<(), StoreError> {
         self.check_all(identities)?;
-        if self.drop_removed_bodies(None)? {
+        let dropped_words = self.drop_removed_bodies(None)?;
+        if dropped_words {
             self.check_all(identities)?;
         }
         self.settle()?;
-        self.refresh_index()
+        self.refresh_index()?;
+        if dropped_words {
+            self.index.forget_old_pages()?;
+        }
+        Ok(())
     }
 
     /// Goes up each time something a reader can see changes, so the app

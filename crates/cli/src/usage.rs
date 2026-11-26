@@ -8,6 +8,7 @@ pub const TOP: &[(&str, &str, Option<Hint>)] = &[
     ("whoami", "whoami", None),
     ("identity", "identity new", None),
     ("journals", "journals", None),
+    ("renew", "renew", None),
     ("create", "create NAME [--blank] [--private]", None),
     (
         "join",
@@ -70,6 +71,10 @@ pub const IN_JOURNAL: &[(&str, &str, Option<Hint>)] = &[
     ("grant-mod", "grant-mod MEMBER", Some(Hint::Member)),
     ("members", "members", None),
     ("modlog", "modlog", None),
+    ("put-away", "put-away", None),
+    ("bring-back", "bring-back", None),
+    ("leave", "leave --sure [--delete-my-words] [--lan]", None),
+    ("delete-local", "delete-local --sure", None),
 ];
 
 /// The one placeholder worth explaining for a command.

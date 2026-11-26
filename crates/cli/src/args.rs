@@ -16,6 +16,8 @@ pub enum Command {
         private: bool,
     },
     ListJournals,
+    /// Renew this computer's device certs now, for a year (SPEC §4.4).
+    Renew,
     Demo {
         name: String,
     },
@@ -161,6 +163,25 @@ pub enum Command {
     ModLog {
         journal: String,
     },
+    /// Off the list and no sync, but kept (SPEC §12.2).
+    PutAway {
+        journal: String,
+    },
+    BringBack {
+        journal: String,
+    },
+    /// Sign a leave, sync it, then delete from this computer (SPEC §6).
+    Leave {
+        journal: String,
+        delete_words: bool,
+        sure: bool,
+        lan: bool,
+    },
+    /// Delete from this computer; `sure` must be given.
+    DeleteLocal {
+        journal: String,
+        sure: bool,
+    },
 }
 
 /// What was typed: an optional `--home DIR`, then a command.
@@ -186,6 +207,8 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let reveal = take_flag(&mut words, "--reveal");
     let lan = take_flag(&mut words, "--lan");
     let private = take_flag(&mut words, "--private");
+    let sure = take_flag(&mut words, "--sure");
+    let delete_words = take_flag(&mut words, "--delete-my-words");
     let via = take_value(&mut words, "--via")?;
     let port = match take_value(&mut words, "--port")? {
         None => 0,
@@ -232,6 +255,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             private,
         },
         ["journals"] => Command::ListJournals,
+        ["renew"] => Command::Renew,
         ["demo"] => Command::Demo {
             name: "Demo".to_string(),
         },
@@ -377,6 +401,22 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         [journal, "modlog"] => Command::ModLog {
             journal: journal.to_string(),
         },
+        [journal, "put-away"] => Command::PutAway {
+            journal: journal.to_string(),
+        },
+        [journal, "bring-back"] => Command::BringBack {
+            journal: journal.to_string(),
+        },
+        [journal, "leave"] => Command::Leave {
+            journal: journal.to_string(),
+            delete_words,
+            sure,
+            lan,
+        },
+        [journal, "delete-local"] => Command::DeleteLocal {
+            journal: journal.to_string(),
+            sure,
+        },
         _ => return Err(crate::usage::explain(&names)),
     };
     Ok(Typed { home, command })
@@ -414,7 +454,10 @@ not inside a journal:
   init                  make your seed and data folder (default ~/.journal)
   whoami                show where your data lives and your identities
   identity new          make a fresh identity (create and join make one too)
-  journals              list your journals
+  renew                 renew this computer's device certs for a year (each
+                        command also renews ones that end within 60 days)
+  journals              list your journals, your role in each, and which
+                        you put away
   create NAME [--blank] [--private]
                         found a journal with a fresh identity; the Classic
                         forum (Admin + General topics, pinned Rules) unless
@@ -453,6 +496,14 @@ inside a journal (JOURNAL is its name, or the start of its ID):
   JOURNAL sync [PEER...] [--lan]    sync once with these peers (NODE_ID or
                                     NODE_ID@IP:PORT, as serve prints them), or
                                     with the ones it remembers
+  JOURNAL put-away                  off your list and not synced, but kept here
+                                    (JOURNAL bring-back undoes it)
+  JOURNAL leave --sure [--delete-my-words] [--lan]
+                                    leave for good: everyone hears it; it syncs
+                                    the leave, then deletes it from this computer
+  JOURNAL delete-local --sure       delete it from this computer, and your key
+                                    for it unless another journal here uses it;
+                                    not leaving, and it can't be undone here
       Without --text, the words are read from what you pipe in.
 
 moderation (the journal decides who may; REASON is spam, off_topic, rules, other):

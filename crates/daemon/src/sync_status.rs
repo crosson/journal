@@ -67,10 +67,8 @@ mod tests {
     #[test]
     fn a_running_sync_wins() {
         let start = Instant::now();
-        let activity = Activity {
-            running: 1,
-            last_synced: None,
-        };
+        let mut activity = Activity::default();
+        activity.began();
         assert_eq!(
             sync_status(&activity, 0, start, later(start, 999)),
             SyncStatus::Syncing
@@ -80,10 +78,8 @@ mod tests {
     #[test]
     fn a_recent_sync_is_up_to_date() {
         let start = Instant::now();
-        let activity = Activity {
-            running: 0,
-            last_synced: Some(later(start, 10)),
-        };
+        let mut activity = Activity::default();
+        activity.last_synced = Some(later(start, 10));
         assert_eq!(
             sync_status(&activity, 2, start, later(start, 70)),
             SyncStatus::UpToDate {
@@ -96,10 +92,8 @@ mod tests {
     #[test]
     fn an_old_sync_is_offline() {
         let start = Instant::now();
-        let activity = Activity {
-            running: 0,
-            last_synced: Some(start),
-        };
+        let mut activity = Activity::default();
+        activity.last_synced = Some(start);
         assert_eq!(
             sync_status(&activity, 2, start, later(start, 5 * 60)),
             SyncStatus::Offline

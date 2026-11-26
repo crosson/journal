@@ -24,7 +24,7 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use journal_core::identity::{IdentityFacts, read_identity_facts};
 use journal_core::seed::SEED_LEN;
-use journal_core::{Seed, root_key};
+use journal_core::{Seed, Zeroize, Zeroizing, root_key};
 use journal_store::IdentityStore;
 
 use crate::error::DaemonError;
@@ -99,8 +99,10 @@ pub fn seed_state(home: &Home) -> SeedState {
 
 /// A fresh seed from the system's randomness.
 pub fn new_seed() -> Result<Seed, DaemonError> {
-    let bytes: [u8; SEED_LEN] = random_32()?;
-    Ok(Seed::from_bytes(bytes))
+    let mut bytes: [u8; SEED_LEN] = random_32()?;
+    let seed = Seed::from_bytes(bytes);
+    bytes.zeroize();
+    Ok(seed)
 }
 
 /// Seal the seed with this passphrase, replacing any sealed seed.
@@ -127,7 +129,7 @@ pub fn seal_with(
     let cost_line = cost.line();
     let cipher = cipher_for(passphrase, salt, cost)?;
     let aad = format!("{HEADER}\n{cost_line}");
-    let words = seed.to_words();
+    let words = Zeroizing::new(seed.to_words());
     let payload = Payload {
         msg: words.as_bytes(),
         aad: aad.as_bytes(),
@@ -160,11 +162,13 @@ pub fn unseal(home: &Home, passphrase: &str) -> Result<Seed, DaemonError> {
         msg: &file.sealed,
         aad: aad.as_bytes(),
     };
-    let opened = cipher
-        .decrypt(&Nonce::from(file.nonce), payload)
-        .map_err(|_| DaemonError::WrongPassphrase)?;
-    let words = String::from_utf8(opened).map_err(|_| DaemonError::BadSeedFile)?;
-    Seed::from_words(&words).map_err(|_| DaemonError::BadSeedFile)
+    let opened = Zeroizing::new(
+        cipher
+            .decrypt(&Nonce::from(file.nonce), payload)
+            .map_err(|_| DaemonError::WrongPassphrase)?,
+    );
+    let words = std::str::from_utf8(&opened).map_err(|_| DaemonError::BadSeedFile)?;
+    Seed::from_words(words).map_err(|_| DaemonError::BadSeedFile)
 }
 
 /// Change your passphrase: the old one opens the seed, the new one seals
@@ -232,10 +236,11 @@ pub fn protect_plain(home: &Home, passphrase: &str) -> Result<(), DaemonError> {
 }
 
 pub fn protect_plain_with(home: &Home, passphrase: &str, cost: Cost) -> Result<(), DaemonError> {
-    let words = read_capped(plain_path(home))?.ok_or(DaemonError::NoSeed)?;
+    let words = Zeroizing::new(read_capped(plain_path(home))?.ok_or(DaemonError::NoSeed)?);
     let seed = Seed::from_words(words.trim()).map_err(|_| DaemonError::BadSeedFile)?;
     seal_with(home, &seed, passphrase, cost)?;
-    if unseal(home, passphrase)?.to_words() != seed.to_words() {
+    let opened = Zeroizing::new(unseal(home, passphrase)?.to_words());
+    if *opened != *Zeroizing::new(seed.to_words()) {
         return Err(DaemonError::BadSeedFile);
     }
     fs::remove_file(plain_path(home))?;
@@ -257,12 +262,13 @@ fn cipher_for(passphrase: &str, salt: &[u8], cost: Cost) -> Result<ChaCha20Poly1
     let params = Params::new(cost.memory_kib, cost.passes, cost.lanes, Some(32))
         .map_err(|_| DaemonError::BadSeedFile)?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-    let mut key = [0u8; 32];
+    let mut key = Zeroizing::new([0u8; 32]);
     argon
-        .hash_password_into(passphrase.as_bytes(), salt, &mut key)
+        .hash_password_into(passphrase.as_bytes(), salt, &mut *key)
         .map_err(|_| DaemonError::BadSeedFile)?;
-    let cipher = ChaCha20Poly1305::new(&Key::from(key));
-    key.fill(0);
+    let mut cipher_key = Key::from(*key);
+    let cipher = ChaCha20Poly1305::new(&cipher_key);
+    cipher_key.zeroize();
     Ok(cipher)
 }
 

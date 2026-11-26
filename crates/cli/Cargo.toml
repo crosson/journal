@@ -19,7 +19,7 @@ journal-core = { version = "0.1.0", path = "../core" }
 journal-daemon = { version = "0.1.0", path = "../daemon" }
 journal-store = { version = "0.1.0", path = "../store" }
 journal-sync = { version = "0.1.0", path = "../sync" }
-tokio = { version = "1.54", features = ["rt-multi-thread", "signal"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "signal", "time"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

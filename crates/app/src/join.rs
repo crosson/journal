@@ -2,6 +2,7 @@
 //! invite link, or from an export folder. Listed in build.rs and
 //! capabilities/main.json.
 
+use journal_core::Zeroizing;
 use std::path::PathBuf;
 
 use journal_core::Id;
@@ -40,6 +41,7 @@ pub async fn join_journal(
     via: Option<String>,
     folder: Option<String>,
 ) -> Reply<JoinedOut> {
+    let passphrase = Zeroizing::new(passphrase);
     state.wait_ready().await;
     if seed_store::seed_state(&state.home) != SeedState::Sealed {
         return Err("lock your seed with a passphrase first".to_string());

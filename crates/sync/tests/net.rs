@@ -114,9 +114,10 @@ async fn both_ends_note_a_finished_sync() {
     sync_with(&client, addr(&server_end), &a).await.unwrap();
     wait_until_idle(&b).await;
     for side in [&a, &b] {
-        let activity = side.lock().unwrap().activity;
+        let activity = side.lock().unwrap().activity.clone();
         assert_eq!(activity.running, 0);
         assert!(activity.last_synced.is_some());
+        assert_eq!(activity.done_after(0).len(), 1, "one sync, noted");
     }
     client.close().await;
     server_end.close().await;

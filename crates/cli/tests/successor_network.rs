@@ -131,7 +131,7 @@ fn a_newcomer_joins_a_successor_by_invite() {
         "Bob's log came too: {shown}"
     );
     assert!(
-        !run(&dave, &["journals"]).contains("Club\n"),
+        !run(&dave, &["journals"]).contains("  Club  ("),
         "Dave never got Club itself"
     );
 }

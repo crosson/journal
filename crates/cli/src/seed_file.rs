@@ -1,6 +1,7 @@
 //! The CLI's home and its seed file. The CLI keeps the seed unencrypted
 //! in `<home>/seed` (SPEC §3): for testing only.
 
+use journal_core::Zeroizing;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -39,7 +40,7 @@ pub fn set_up(home: &Home, seed: &Seed) -> Result<(), CliError> {
 
 fn write_seed(path: &Path, seed: &Seed) -> Result<(), CliError> {
     let mut file = create_private_file(path)?;
-    file.write_all(seed.to_words().as_bytes())?;
+    file.write_all(Zeroizing::new(seed.to_words()).as_bytes())?;
     file.write_all(b"\n")?;
     file.sync_all()?;
     Ok(())
@@ -51,6 +52,6 @@ pub fn read_seed(home: &Home) -> Result<Seed, CliError> {
         SeedState::Sealed => return Err(CliError::SeedSealed),
         SeedState::Plain => {}
     }
-    let words = std::fs::read_to_string(seed_file(home))?;
+    let words = Zeroizing::new(std::fs::read_to_string(seed_file(home))?);
     Seed::from_words(&words).map_err(CliError::BadSeedFile)
 }

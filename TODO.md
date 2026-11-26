@@ -2,31 +2,22 @@
 
 Ideas for a later release. Not part of the PLAN.md steps.
 
-## CLI
-
-- `journals` shows your role in each journal (member, on probation, mod,
-  admin, or not in it yet).
-- `JOURNAL leave`: sign a leave entry if the spec has one (check SPEC §6), then
-  delete the journal from this machine.
-- `JOURNAL delete-local` and `put-away` / `bring-back`: call
-  `delete_local` and `put_away` (SPEC §12.2), as the app does. Warn that
-  the device key is gone for good, unless another journal here keeps it.
-- Renew device certs that run out within 60 days whenever a command reads
-  the seed, as the app does (`devices::renew_due`), and add
-  `journal renew`.
-- `serve` prints one line per sync, like `synced Club with 2276a3…: 2 new entries`.
-
 ## Secrets in memory
 
-- Wipe the seed and root keys from memory when done with them. `Seed` and
-  `SecretKey` don't wipe themselves yet (no `zeroize`), so an unlocked seed
-  stays in freed memory until it's reused. Needs a dependency OK.
+- Done: the seed, keys, passphrases, and the copies made on the way are
+  wiped when dropped (`zeroize`). Still not wiped: the 24 words while the
+  app's page shows them (browser memory), and any copy Rust makes when it
+  moves a value. Both are best effort; a seed in memory is only as safe
+  as the computer.
 
 ## Disk
 
-- Make sure deleted and pruned words (SPEC §9.5) are really gone from disk.
-  Check the SQLite index (free pages, the WAL, `secure_delete`), the body
-  store, and `journal.jrnl`.
+- Done: deleted and pruned words leave no trace in the journal folder's
+  files (index, its WAL, body store, journal file); a test scans every
+  file for them. Pruned words you wrote stay in `kept/`, as proof (SPEC
+  §9.5). Still possible: the file system or an SSD keeps old blocks until
+  they are reused. No program can promise more; full-disk encryption is
+  the answer there, and users choose that themselves.
 
 ## Try it by hand (done)
 

@@ -211,7 +211,7 @@ pub fn list(home: &Home) -> Result<Vec<JournalInfo>, DaemonError> {
 }
 
 /// A journal by exact name, or by an ID prefix of at least 4 hex digits.
-fn find(home: &Home, which: &str) -> Result<Id, DaemonError> {
+pub fn find(home: &Home, which: &str) -> Result<Id, DaemonError> {
     let all = list(home)?;
     let by_name: Vec<Id> = all
         .iter()
