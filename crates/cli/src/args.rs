@@ -161,6 +161,18 @@ pub enum Command {
     ModLog {
         journal: String,
     },
+    /// Off the list and no sync, but kept (SPEC §12.2).
+    PutAway {
+        journal: String,
+    },
+    BringBack {
+        journal: String,
+    },
+    /// Delete from this computer; `sure` must be given.
+    DeleteLocal {
+        journal: String,
+        sure: bool,
+    },
 }
 
 /// What was typed: an optional `--home DIR`, then a command.
@@ -186,6 +198,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let reveal = take_flag(&mut words, "--reveal");
     let lan = take_flag(&mut words, "--lan");
     let private = take_flag(&mut words, "--private");
+    let sure = take_flag(&mut words, "--sure");
     let via = take_value(&mut words, "--via")?;
     let port = match take_value(&mut words, "--port")? {
         None => 0,
@@ -377,6 +390,16 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         [journal, "modlog"] => Command::ModLog {
             journal: journal.to_string(),
         },
+        [journal, "put-away"] => Command::PutAway {
+            journal: journal.to_string(),
+        },
+        [journal, "bring-back"] => Command::BringBack {
+            journal: journal.to_string(),
+        },
+        [journal, "delete-local"] => Command::DeleteLocal {
+            journal: journal.to_string(),
+            sure,
+        },
         _ => return Err(crate::usage::explain(&names)),
     };
     Ok(Typed { home, command })
@@ -454,6 +477,11 @@ inside a journal (JOURNAL is its name, or the start of its ID):
   JOURNAL sync [PEER...] [--lan]    sync once with these peers (NODE_ID or
                                     NODE_ID@IP:PORT, as serve prints them), or
                                     with the ones it remembers
+  JOURNAL put-away                  off your list and not synced, but kept here
+                                    (JOURNAL bring-back undoes it)
+  JOURNAL delete-local --sure       delete it from this computer, and your key
+                                    for it unless another journal here uses it;
+                                    not leaving, and it can't be undone here
       Without --text, the words are read from what you pipe in.
 
 moderation (the journal decides who may; REASON is spam, off_topic, rules, other):

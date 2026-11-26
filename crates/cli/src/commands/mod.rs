@@ -6,6 +6,7 @@ use crate::args::{Command, HELP};
 use crate::error::CliError;
 use journal_daemon::Home;
 
+mod keeping;
 mod moderate;
 mod network;
 mod posts;
@@ -45,6 +46,9 @@ pub fn dispatch(
         | Command::Archive { .. }
         | Command::Members { .. }
         | Command::ModLog { .. } => moderate::run_moderation(home, command, out)?,
+        Command::PutAway { .. } | Command::BringBack { .. } | Command::DeleteLocal { .. } => {
+            keeping::run_keeping(home, command, out)?
+        }
         Command::Serve { .. } | Command::Sync { .. } | Command::JoinOnline { .. } => {
             network::run_network(home, command, out)?
         }

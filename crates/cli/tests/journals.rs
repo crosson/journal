@@ -189,3 +189,31 @@ fn bad_words_get_a_clear_message() {
         Err(CliError::Usage(_))
     ));
 }
+
+#[test]
+fn put_away_bring_back_and_delete_from_this_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, home) = person(&dir, "alice");
+    journal(&path, &["create", "Club", "--blank"]).unwrap();
+    let id = journals::open(&home, "Club").unwrap().store.id();
+
+    journal(&path, &["Club", "put-away"]).unwrap();
+    assert!(put_away::ids(&home).unwrap().contains(&id));
+    journal(&path, &["Club", "bring-back"]).unwrap();
+    assert!(put_away::ids(&home).unwrap().is_empty());
+
+    let asked = journal(&path, &["Club", "delete-local"]).unwrap();
+    assert!(
+        asked.contains("--sure") && asked.contains("goes too"),
+        "{asked}"
+    );
+    assert!(journals::open(&home, "Club").is_ok(), "nothing gone yet");
+
+    let done = journal(&path, &["Club", "delete-local", "--sure"]).unwrap();
+    assert!(done.contains("Deleted Club"), "{done}");
+    assert!(journals::list(&home).unwrap().is_empty());
+    assert!(
+        journal_daemon::me::list(&home).unwrap().is_empty(),
+        "key gone"
+    );
+}
