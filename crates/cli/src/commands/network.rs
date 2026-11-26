@@ -2,7 +2,10 @@
 
 use std::io::Write;
 
+use journal_daemon::delete_local::delete_local;
+use journal_daemon::leave::{last_admin, leave_facts};
 use journal_daemon::server::{Server, known_list};
+use journal_daemon::write::write_as;
 use journal_daemon::{Network, Node, PeerAddr};
 use journal_sync::net::{Ending, Shared};
 
@@ -37,6 +40,25 @@ pub fn run_network(home: &Home, command: Command, out: &mut impl Write) -> Resul
         Command::JoinOnline { link, via, lan } => {
             let via = via.map(|p| parse_via(&p)).transpose()?;
             runtime.block_on(join(home, &link, via, network(lan, 0), out))
+        }
+        Command::Leave {
+            journal,
+            delete_words,
+            sure,
+            lan,
+        } => {
+            let open = journals::open(home, &journal)?;
+            if !sure {
+                return explain_leave(&journal, &open, out);
+            }
+            runtime.block_on(leave(
+                home,
+                &journal,
+                open,
+                delete_words,
+                network(lan, 0),
+                out,
+            ))
         }
         _ => Ok(()),
     }
@@ -141,6 +163,67 @@ async fn sync(
     save_peers(home, &local)?;
     let after = placed(&local);
     writeln!(out, "{} new entries", after.saturating_sub(before))?;
+    Ok(())
+}
+
+/// What leaving does, before you say --sure.
+fn explain_leave(journal: &str, open: &OpenJournal, out: &mut impl Write) -> Result<(), CliError> {
+    writeln!(
+        out,
+        "Leaving {journal} is for good: everyone hears it, and coming back needs a new \
+         invite. With --delete-my-words your posts and comments go too."
+    )?;
+    if last_admin(&open.store, &open.me.id) {
+        writeln!(
+            out,
+            "You are its last admin: nobody could run it after you."
+        )?;
+    }
+    writeln!(out, "To go ahead: journal {journal} leave --sure")?;
+    Ok(())
+}
+
+/// Sign the leave, give it to a peer, then delete the journal here. If no
+/// peer takes it, keep the journal, so the leave isn't lost.
+async fn leave(
+    home: &Home,
+    journal: &str,
+    mut open: OpenJournal,
+    delete_words: bool,
+    network: Network,
+    out: &mut impl Write,
+) -> Result<(), CliError> {
+    let id = open.store.id();
+    let facts = leave_facts(&open.store, &open.me.id, delete_words);
+    write_as(&mut open.writer(), &facts, None)?;
+    writeln!(out, "Signed your leave.")?;
+    let local = shared(home, open)?;
+    let peers = known_list(&local);
+    let node = Node::start(node_key(home)?, network).await?;
+    let mut told = 0;
+    for peer in &peers {
+        let result = node.sync_once(&local, peer).await;
+        note(&local, peer, result.is_ok());
+        if matches!(result, Ok(Ending::Finished)) {
+            told += 1;
+        }
+    }
+    node.close().await;
+    save_peers(home, &local)?;
+    drop(local);
+    if told == 0 {
+        writeln!(
+            out,
+            "No peer got it yet, so {journal} stays here. Sync it (journal {journal} sync \
+             PEER), then: journal {journal} delete-local --sure"
+        )?;
+        return Ok(());
+    }
+    delete_local(home, &id)?;
+    writeln!(
+        out,
+        "{told} peer(s) got it. Deleted {journal} from this computer."
+    )?;
     Ok(())
 }
 

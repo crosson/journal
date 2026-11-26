@@ -168,6 +168,13 @@ pub enum Command {
     BringBack {
         journal: String,
     },
+    /// Sign a leave, sync it, then delete from this computer (SPEC §6).
+    Leave {
+        journal: String,
+        delete_words: bool,
+        sure: bool,
+        lan: bool,
+    },
     /// Delete from this computer; `sure` must be given.
     DeleteLocal {
         journal: String,
@@ -199,6 +206,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let lan = take_flag(&mut words, "--lan");
     let private = take_flag(&mut words, "--private");
     let sure = take_flag(&mut words, "--sure");
+    let delete_words = take_flag(&mut words, "--delete-my-words");
     let via = take_value(&mut words, "--via")?;
     let port = match take_value(&mut words, "--port")? {
         None => 0,
@@ -396,6 +404,12 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
         [journal, "bring-back"] => Command::BringBack {
             journal: journal.to_string(),
         },
+        [journal, "leave"] => Command::Leave {
+            journal: journal.to_string(),
+            delete_words,
+            sure,
+            lan,
+        },
         [journal, "delete-local"] => Command::DeleteLocal {
             journal: journal.to_string(),
             sure,
@@ -479,6 +493,9 @@ inside a journal (JOURNAL is its name, or the start of its ID):
                                     with the ones it remembers
   JOURNAL put-away                  off your list and not synced, but kept here
                                     (JOURNAL bring-back undoes it)
+  JOURNAL leave --sure [--delete-my-words] [--lan]
+                                    leave for good: everyone hears it; it syncs
+                                    the leave, then deletes it from this computer
   JOURNAL delete-local --sure       delete it from this computer, and your key
                                     for it unless another journal here uses it;
                                     not leaving, and it can't be undone here

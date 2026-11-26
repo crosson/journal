@@ -49,9 +49,10 @@ pub fn dispatch(
         Command::PutAway { .. } | Command::BringBack { .. } | Command::DeleteLocal { .. } => {
             keeping::run_keeping(home, command, out)?
         }
-        Command::Serve { .. } | Command::Sync { .. } | Command::JoinOnline { .. } => {
-            network::run_network(home, command, out)?
-        }
+        Command::Serve { .. }
+        | Command::Sync { .. }
+        | Command::JoinOnline { .. }
+        | Command::Leave { .. } => network::run_network(home, command, out)?,
         command => posts::run_content(home, command, input, out)?,
     }
     Ok(())
