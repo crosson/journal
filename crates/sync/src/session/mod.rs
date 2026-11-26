@@ -172,6 +172,11 @@ impl Session {
         matches!(self.side, Side::Opener { .. }) && self.caught_up()
     }
 
+    /// The node on the other end.
+    pub fn their_node(&self) -> crate::live::Peer {
+        self.nodes.theirs
+    }
+
     /// Both sides have everything the other offered, on either side.
     pub fn caught_up(&self) -> bool {
         self.told_done && self.heard_done && self.fetch.is_idle()

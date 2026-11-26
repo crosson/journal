@@ -4,6 +4,8 @@
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Start `journal serve --lan` and read its node ID and an IPv4 address.
 pub fn serve(home: &Path) -> (Server, String) {
@@ -18,7 +20,7 @@ pub fn serve_on(home: &Path, port: &str) -> (Server, String) {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut server = Server(child);
+    let mut server = Server(child, Arc::new(Mutex::new(Vec::new())));
     let mut lines = BufReader::new(server.0.stdout.take().unwrap()).lines();
     let mut node = String::new();
     let mut address = String::new();
@@ -41,11 +43,40 @@ pub fn serve_on(home: &Path, port: &str) -> (Server, String) {
         !node.is_empty() && !address.is_empty(),
         "serve printed no address"
     );
+    // Keep reading, so serve can print, and tests can see what it said.
+    let said = server.1.clone();
+    std::thread::spawn(move || {
+        for line in lines.map_while(Result::ok) {
+            said.lock().unwrap().push(line);
+        }
+    });
     (server, format!("{node}@{address}"))
 }
 
-/// A running `journal serve`, stopped even when a test fails partway.
-pub struct Server(Child);
+/// A running `journal serve`, stopped even when a test fails partway,
+/// and what it printed after it started.
+pub struct Server(Child, Arc<Mutex<Vec<String>>>);
+
+impl Server {
+    /// Wait up to `seconds` for a printed line that contains `text`.
+    pub fn wait_for(&self, text: &str, seconds: u64) -> Option<String> {
+        let end = Instant::now() + Duration::from_secs(seconds);
+        while Instant::now() < end {
+            let found = self
+                .1
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|l| l.contains(text))
+                .cloned();
+            if found.is_some() {
+                return found;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        None
+    }
+}
 
 impl Drop for Server {
     /// Stop it the way a person would: Ctrl-C.

@@ -1,6 +1,10 @@
 //! Syncing over the network: `serve` and `sync`.
 
+use std::collections::BTreeMap;
 use std::io::Write;
+use std::time::Duration;
+
+use journal_core::Id;
 
 use journal_daemon::delete_local::delete_local;
 use journal_daemon::leave::{last_admin, leave_facts};
@@ -124,8 +128,41 @@ async fn serve(home: &Home, network: Network, out: &mut impl Write) -> Result<()
     }
     writeln!(out, "press Ctrl-C to stop")?;
     out.flush()?;
-    tokio::signal::ctrl_c().await?;
+    let stop = tokio::spawn(tokio::signal::ctrl_c());
+    let mut seen = BTreeMap::new();
+    while !stop.is_finished() {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        // Nobody reading what we print is no reason to stop serving.
+        let _ = print_syncs(&server, &mut seen, out);
+    }
     server.close(home).await?;
+    Ok(())
+}
+
+/// One line for each sync that ended well since we last looked, like
+/// "synced Club with 2276a3…: 2 new entries".
+fn print_syncs(
+    server: &Server,
+    seen: &mut BTreeMap<Id, u64>,
+    out: &mut impl Write,
+) -> Result<(), CliError> {
+    for served in server.served() {
+        let last = seen.entry(served.id).or_insert(0);
+        let done = match served.local.lock() {
+            Ok(local) => local.activity.done_after(*last),
+            Err(_) => continue,
+        };
+        for sync in done {
+            let peer: String = to_hex(&sync.peer).chars().take(6).collect();
+            let words = match sync.new_entries {
+                1 => "1 new entry".to_string(),
+                n => format!("{n} new entries"),
+            };
+            writeln!(out, "synced {} with {peer}…: {words}", served.name)?;
+            *last = sync.number;
+        }
+    }
+    out.flush()?;
     Ok(())
 }
 

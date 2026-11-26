@@ -43,6 +43,8 @@ fn bob_leaves_and_alice_hears_it() {
     let link = invite.lines().last().unwrap().to_string();
     let (server, peer) = serve(&alice);
     run(&bob, &["join", &link, "--via", &peer, "--lan"]);
+    let line = server.wait_for("synced Club with", 10);
+    assert!(line.is_some(), "serve says when it synced");
     stop(server);
     assert_eq!(member_count(&alice), 2);
 

@@ -2,10 +2,6 @@
 
 Ideas for a later release. Not part of the PLAN.md steps.
 
-## CLI
-
-- `serve` prints one line per sync, like `synced Club with 2276a3…: 2 new entries`.
-
 ## Secrets in memory
 
 - Wipe the seed and root keys from memory when done with them. `Seed` and
