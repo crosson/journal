@@ -16,6 +16,8 @@ pub enum Command {
         private: bool,
     },
     ListJournals,
+    /// Renew this computer's device certs now, for a year (SPEC §4.4).
+    Renew,
     Demo {
         name: String,
     },
@@ -253,6 +255,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
             private,
         },
         ["journals"] => Command::ListJournals,
+        ["renew"] => Command::Renew,
         ["demo"] => Command::Demo {
             name: "Demo".to_string(),
         },
@@ -451,6 +454,8 @@ not inside a journal:
   init                  make your seed and data folder (default ~/.journal)
   whoami                show where your data lives and your identities
   identity new          make a fresh identity (create and join make one too)
+  renew                 renew this computer's device certs for a year (each
+                        command also renews ones that end within 60 days)
   journals              list your journals, your role in each, and which
                         you put away
   create NAME [--blank] [--private]

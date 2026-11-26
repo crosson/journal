@@ -217,3 +217,30 @@ fn put_away_bring_back_and_delete_from_this_computer() {
         "key gone"
     );
 }
+
+#[test]
+fn renew_adds_a_fresh_cert_and_other_commands_renew_only_when_due() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, home) = person(&dir, "alice");
+    journal(&path, &["create", "Club", "--blank"]).unwrap();
+    let mine = &me::list(&home).unwrap()[0];
+    let log_len = || {
+        journal_store::IdentityStore::open(&home.identities_dir())
+            .unwrap()
+            .entries(&mine.id)
+            .unwrap()
+            .len()
+    };
+    let before = log_len();
+    journal(&path, &["journals"]).unwrap();
+    assert_eq!(log_len(), before, "a year left: nothing to renew");
+
+    let said = journal(&path, &["renew"]).unwrap();
+    assert!(said.contains("Renewed 1"), "{said}");
+    assert_eq!(log_len(), before + 1, "one new cert");
+    let expires = journal_daemon::devices::expires(&home, mine)
+        .unwrap()
+        .unwrap();
+    let year = 365 * 24 * 60 * 60 * 1000;
+    assert!(expires > journal_daemon::sign::now_ms() + year - 60_000);
+}

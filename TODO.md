@@ -4,9 +4,6 @@ Ideas for a later release. Not part of the PLAN.md steps.
 
 ## CLI
 
-- Renew device certs that run out within 60 days whenever a command reads
-  the seed, as the app does (`devices::renew_due`), and add
-  `journal renew`.
 - `serve` prints one line per sync, like `synced Club with 2276a3…: 2 new entries`.
 
 ## Secrets in memory
