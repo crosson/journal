@@ -144,7 +144,7 @@ fn dave_joins_by_invite(dir: &tempfile::TempDir, fork: &str) {
     assert!(list.contains("Welcome"), "inherited: {list}");
     assert!(list.contains("Fork news"), "{list}");
     assert!(
-        !run(&dave, &["journals"]).contains("Club\n"),
+        !run(&dave, &["journals"]).contains("  Club  ("),
         "Dave never got Club itself"
     );
     run(

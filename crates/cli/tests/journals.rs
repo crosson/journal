@@ -8,6 +8,7 @@ use journal_cli::CliError;
 use journal_cli::topics::list_topics;
 use journal_daemon::hex::digest_hex;
 use journal_daemon::journals;
+use journal_daemon::put_away;
 use journal_daemon::{DaemonError, me};
 
 /// Every entry we wrote was accepted, and nothing waits.
@@ -146,6 +147,13 @@ fn journals_are_found_by_name_or_id_start() {
     assert_eq!(journals::open(&home, &start).unwrap().store.id(), id);
     let listed = journal(&path, &["journals"]).unwrap();
     assert!(listed.contains("Club") && listed.contains(&start));
+    assert!(
+        listed.contains("Club  (admin)"),
+        "your role shows: {listed}"
+    );
+    put_away::put_away(&home, &id).unwrap();
+    let listed = journal(&path, &["journals"]).unwrap();
+    assert!(listed.contains("Club  (admin, put away)"), "{listed}");
 
     assert!(matches!(
         journals::open(&home, "Nope"),

@@ -414,7 +414,8 @@ not inside a journal:
   init                  make your seed and data folder (default ~/.journal)
   whoami                show where your data lives and your identities
   identity new          make a fresh identity (create and join make one too)
-  journals              list your journals
+  journals              list your journals, your role in each, and which
+                        you put away
   create NAME [--blank] [--private]
                         found a journal with a fresh identity; the Classic
                         forum (Admin + General topics, pinned Rules) unless

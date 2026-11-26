@@ -2,16 +2,16 @@
 
 use std::io::Write;
 
-use journal_core::Seed;
 use journal_core::journal::PostRights;
 use journal_core::seed::SEED_LEN;
+use journal_core::{Id, Seed};
 
 use crate::args::Command;
 use crate::error::CliError;
 use crate::{fork, successor, topics};
 use journal_daemon::Home;
 use journal_daemon::hex::{digest_hex, short};
-use journal_daemon::{journals, me};
+use journal_daemon::{journals, me, put_away};
 
 pub fn run_setup(home: &Home, command: Command, out: &mut impl Write) -> Result<(), CliError> {
     match command {
@@ -217,10 +217,34 @@ fn list_journals(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
     if all.is_empty() {
         writeln!(out, "No journals yet.")?;
     }
+    let away = put_away::ids(home)?;
     for journal in all {
-        writeln!(out, "{}  {}", short(&journal.id), journal.name)?;
+        let mut about = role_in(home, &journal.id);
+        if away.contains(&journal.id) {
+            about.push_str(", put away");
+        }
+        writeln!(out, "{}  {}  ({about})", short(&journal.id), journal.name)?;
     }
     Ok(())
+}
+
+/// Your place in a journal: "admin", "mod", "member", "member, on
+/// probation", or "not in it yet". Says so if it won't open, say because
+/// `serve` has it.
+fn role_in(home: &Home, journal: &Id) -> String {
+    let Ok(open) = journals::open(home, &digest_hex(journal)) else {
+        return "can't open it now".to_string();
+    };
+    let viewer = open.store.viewer();
+    let found = viewer
+        .members()
+        .into_iter()
+        .find(|m| m.identity == open.me.id);
+    match found {
+        None => "not in it yet".to_string(),
+        Some(m) if m.probation => "member, on probation".to_string(),
+        Some(m) => m.role.map_or("member", |r| r.name()).to_string(),
+    }
 }
 
 fn new_seed() -> Result<Seed, CliError> {
