@@ -2,6 +2,7 @@
 //! your passphrase.
 
 use journal_core::Seed;
+use journal_core::Zeroizing;
 use journal_daemon::devices::{self, DeviceItem};
 use journal_daemon::journals;
 use journal_daemon::seed_store::{self, SeedState};
@@ -25,6 +26,7 @@ pub async fn devices(state: State<'_, AppState>) -> Reply<Vec<DeviceItem>> {
 /// other cert of yours that expires soon.
 #[tauri::command]
 pub async fn renew_device(state: State<'_, AppState>, passphrase: String) -> Reply<()> {
+    let passphrase = Zeroizing::new(passphrase);
     let id = open_id(&state)?;
     let mine = journals::me_in(&state.home, &id).map_err(|e| e.to_string())?;
     let seed = open_seed(&state, &passphrase)?;
@@ -36,6 +38,7 @@ pub async fn renew_device(state: State<'_, AppState>, passphrase: String) -> Rep
 
 #[tauri::command]
 pub async fn change_passphrase(state: State<'_, AppState>, old: String, new: String) -> Reply<()> {
+    let (old, new) = (Zeroizing::new(old), Zeroizing::new(new));
     if seed_store::seed_state(&state.home) != SeedState::Sealed {
         return Err("lock your seed with a passphrase first".to_string());
     }

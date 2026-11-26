@@ -3,6 +3,7 @@
 //! app: it is sealed with your passphrase right away.
 
 use journal_core::Seed;
+use journal_core::Zeroizing;
 use journal_daemon::seed_store::{self, SeedState};
 use journal_daemon::{journals, me};
 use tauri::State;
@@ -33,10 +34,11 @@ pub async fn new_seed_words() -> Reply<String> {
 /// first run: an existing seed is never replaced.
 #[tauri::command]
 pub async fn save_seed(state: State<'_, AppState>, words: String, passphrase: String) -> Reply<()> {
+    let (words, passphrase) = (Zeroizing::new(words), Zeroizing::new(passphrase));
     if seed_store::seed_state(&state.home) != SeedState::None {
         return Err("this home already has a seed".to_string());
     }
-    let seed = Seed::from_words(&tidy_words(&words))
+    let seed = Seed::from_words(&Zeroizing::new(tidy_words(&words)))
         .map_err(|_| "those aren't 24 seed words; check each one".to_string())?;
     state.home.make_folders().map_err(|e| e.to_string())?;
     seed_store::seal(&state.home, &seed, &passphrase).map_err(|e| e.to_string())
@@ -45,12 +47,14 @@ pub async fn save_seed(state: State<'_, AppState>, words: String, passphrase: St
 /// Seal the CLI's plain seed with a passphrase, and remove the plain file.
 #[tauri::command]
 pub async fn protect_seed(state: State<'_, AppState>, passphrase: String) -> Reply<()> {
+    let passphrase = Zeroizing::new(passphrase);
     seed_store::protect_plain(&state.home, &passphrase).map_err(|e| e.to_string())
 }
 
 /// Your 24 words, to back them up again. Needs your passphrase.
 #[tauri::command]
 pub async fn seed_words(state: State<'_, AppState>, passphrase: String) -> Reply<String> {
+    let passphrase = Zeroizing::new(passphrase);
     if seed_store::seed_state(&state.home) != SeedState::Sealed {
         return Err("lock your seed with a passphrase first".to_string());
     }
@@ -67,11 +71,12 @@ pub async fn reset_passphrase(
     words: String,
     passphrase: String,
 ) -> Reply<()> {
+    let (words, passphrase) = (Zeroizing::new(words), Zeroizing::new(passphrase));
     if seed_store::seed_state(&state.home) != SeedState::Sealed {
         return Err("there is no locked seed here to reset".to_string());
     }
-    seed_store::reset_passphrase(&state.home, &tidy_words(&words), &passphrase)
-        .map_err(|e| e.to_string())
+    let tidy = Zeroizing::new(tidy_words(&words));
+    seed_store::reset_passphrase(&state.home, &tidy, &passphrase).map_err(|e| e.to_string())
 }
 
 /// Set the name others see next to your sigil in the open journal, and a
@@ -84,6 +89,7 @@ pub async fn set_my_name(
     bio: String,
     passphrase: String,
 ) -> Reply<()> {
+    let passphrase = Zeroizing::new(passphrase);
     if seed_store::seed_state(&state.home) != SeedState::Sealed {
         return Err("lock your seed with a passphrase first".to_string());
     }

@@ -15,7 +15,9 @@ use journal_core::identity::{
     Action, DeviceCert, DeviceKind, IdentityFacts, JournalScope, build_identity, read_profile,
 };
 use journal_core::registry::profile_words_key;
-use journal_core::{Id, PublicKey, SecretKey, Seed, SignedEnvelope, next_root_hash, root_key};
+use journal_core::{
+    Id, PublicKey, SecretKey, Seed, SignedEnvelope, Zeroizing, next_root_hash, root_key,
+};
 use journal_store::IdentityStore;
 
 use crate::error::DaemonError;
@@ -65,13 +67,16 @@ pub fn new_identity(home: &Home, seed: &Seed) -> Result<MyIdentity, DaemonError>
     let folder = branch_dir(home, branch);
     // `create_dir` (not `_all`) fails if the branch is taken: never reuse one.
     fs::create_dir(&folder)?;
-    let device_bytes = random_32()?;
+    let device_bytes = Zeroizing::new(random_32()?);
     let device = SecretKey::from_bytes(&device_bytes);
     let root = root_key(seed, branch, 0);
     let next = root_key(seed, branch, 1).public_key();
     let log = sign_identity(&root, &next, &device)?;
     let id = log[0].id;
-    write_private(folder.join("device"), &to_hex(&device_bytes))?;
+    write_private(
+        folder.join("device"),
+        &Zeroizing::new(to_hex(&*device_bytes)),
+    )?;
     write_private(folder.join("identity"), &id_to_hex(&id))?;
     let store = IdentityStore::open(&home.identities_dir())?;
     for entry in &log {
@@ -196,10 +201,14 @@ fn load(home: &Home, branch: u32) -> Result<MyIdentity, DaemonError> {
     let folder = branch_dir(home, branch);
     let id_text = fs::read_to_string(folder.join("identity"))?;
     let id = id_from_hex(&id_text).ok_or(DaemonError::BadMeFile(branch))?;
-    let device_text = fs::read_to_string(folder.join("device"))?;
-    let device_bytes: [u8; 32] = from_hex(&device_text)
-        .and_then(|bytes| bytes.try_into().ok())
-        .ok_or(DaemonError::BadMeFile(branch))?;
+    let device_text = Zeroizing::new(fs::read_to_string(folder.join("device"))?);
+    let decoded = Zeroizing::new(from_hex(&device_text).ok_or(DaemonError::BadMeFile(branch))?);
+    let device_bytes: Zeroizing<[u8; 32]> = Zeroizing::new(
+        decoded
+            .as_slice()
+            .try_into()
+            .map_err(|_| DaemonError::BadMeFile(branch))?,
+    );
     Ok(MyIdentity {
         branch,
         id,

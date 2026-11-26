@@ -1,6 +1,7 @@
 //! The page's call to found a journal (SPEC §6.8). Listed in build.rs and
 //! capabilities/main.json.
 
+use journal_core::Zeroizing;
 use journal_core::display::sigil;
 use journal_core::journal::Admission;
 use journal_daemon::found::{Plan, Probation, Template, found};
@@ -49,6 +50,7 @@ pub async fn create_journal(
     plan: PlanIn,
     passphrase: String,
 ) -> Reply<Founded> {
+    let passphrase = Zeroizing::new(passphrase);
     state.wait_ready().await;
     if seed_store::seed_state(&state.home) != SeedState::Sealed {
         return Err("lock your seed with a passphrase first".to_string());

@@ -4,9 +4,11 @@ Ideas for a later release. Not part of the PLAN.md steps.
 
 ## Secrets in memory
 
-- Wipe the seed and root keys from memory when done with them. `Seed` and
-  `SecretKey` don't wipe themselves yet (no `zeroize`), so an unlocked seed
-  stays in freed memory until it's reused. Needs a dependency OK.
+- Done: the seed, keys, passphrases, and the copies made on the way are
+  wiped when dropped (`zeroize`). Still not wiped: the 24 words while the
+  app's page shows them (browser memory), and any copy Rust makes when it
+  moves a value. Both are best effort; a seed in memory is only as safe
+  as the computer.
 
 ## Disk
 

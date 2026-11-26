@@ -4,7 +4,7 @@ use std::io::Write;
 
 use journal_core::journal::PostRights;
 use journal_core::seed::SEED_LEN;
-use journal_core::{Id, Seed};
+use journal_core::{Id, Seed, Zeroizing};
 
 use crate::args::Command;
 use crate::error::CliError;
@@ -88,7 +88,7 @@ fn init(home: &Home, out: &mut impl Write) -> Result<(), CliError> {
         out,
         "Your 24 words (write them down; they back up every key):"
     )?;
-    writeln!(out, "  {}", seed.to_words())?;
+    writeln!(out, "  {}", *Zeroizing::new(seed.to_words()))?;
     writeln!(out)?;
     writeln!(
         out,
@@ -248,7 +248,7 @@ fn role_in(home: &Home, journal: &Id) -> String {
 }
 
 fn new_seed() -> Result<Seed, CliError> {
-    let mut bytes = [0u8; SEED_LEN];
-    getrandom::fill(&mut bytes).map_err(|_| journal_daemon::DaemonError::NoRandomness)?;
-    Ok(Seed::from_bytes(bytes))
+    let mut bytes = Zeroizing::new([0u8; SEED_LEN]);
+    getrandom::fill(&mut *bytes).map_err(|_| journal_daemon::DaemonError::NoRandomness)?;
+    Ok(Seed::from_bytes(*bytes))
 }

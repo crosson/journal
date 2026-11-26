@@ -25,3 +25,5 @@ pub use id::Id;
 pub use keys::{Challenge, PublicKey, SecretKey, Signature};
 pub use seed::Seed;
 pub use signed::{SignedEnvelope, open_envelope, sign_envelope};
+/// Wipes secrets from memory when they are dropped (TODO.md: secrets).
+pub use zeroize::{Zeroize, Zeroizing};
