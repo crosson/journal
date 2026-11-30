@@ -166,6 +166,18 @@ Done when:
 - A browser can pair with the desktop app and post.
 - Web keys can't do mod actions.
 
+Built in this order:
+
+- **9a, read-only pages:**
+  1. The `web` crate, settings, safety headers, and a front page.
+  2. Topics and post lists.
+  3. One post with its comments, names, and sigils.
+  4. Search.
+  5. The operator's look (CSS, header, footer), and a short hosting guide.
+  6. Boxed ads.
+- **9b, pairing and posting** from the browser.
+- **9c, a second desktop** as the same person, and "I lost this device".
+
 ## Step 10: Hardening (SPEC §15)
 
 Done when:
