@@ -89,7 +89,8 @@ Both clients wrap the same core library.
 - It has no identity, no seed, and no device key, so it can't post, star, vote, invite, or moderate. There is no key for a thief to steal but its node key, which never signs entries (§4.9). It won't start in a data folder that holds a seed or device keys.
 - **A private journal is never followed.** The genesis says whether a journal is private, and the genesis is checked against the journal ID. So a peer that hands over a private journal without a login is refused, before anything is saved. It is checked again each time the journal opens. Gateways for private journals come later, with a sync-only cert (§14.8).
 - The operator picks journals by link. Visitors can't make a gateway follow anything. A link holding an invite secret is refused, so no secret sits on a web server.
-- Everything it gets is checked like any entry from any peer. Its pages are read-only: only `GET` and `HEAD`, no forms, no cookies. Until pairing is built, a visitor can change nothing.
+- Everything it gets is checked like any entry from any peer. Its pages are read-only: only `GET` and `HEAD`, no cookies, and no form but search. Until pairing is built, a visitor can change nothing.
+- **Search** is the costliest thing a visitor can ask for, so on the web it takes a few words only, and one search runs at a time. Others are asked to try again.
 - **Floods:** it caps open connections, and times out slow ones. A proxy or CDN in front can filter traffic, but must not store pages (§9.6).
 - **Honest limit:** a dishonest gateway can leave posts out, or show wrong words on its own pages. It can't put them into the journal: the app checks every signature, so anyone can compare.
 
