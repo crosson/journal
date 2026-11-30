@@ -81,10 +81,19 @@ Both clients wrap the same core library.
 - Reading works as plain HTML with no JavaScript. Scripts are small, and only for what needs them (pairing, posting).
 - Pages load nothing from other sites: no outside fonts, scripts, or trackers. The only exception is inside an ad box (below).
 
+**Read-only and keyless (v1):**
+- A gateway **follows** a public journal: it fetches and syncs it like any reader, without joining (§6.6: reading a public journal needs no membership). It is not a member, and is on no member list.
+- It has no identity, no seed, and no device key, so it can't post, star, vote, invite, or moderate. There is no key for a thief to steal but its node key, which never signs entries (§4.9). It won't start in a data folder that holds a seed or device keys.
+- **A private journal is never followed.** The genesis says whether a journal is private, and the genesis is checked against the journal ID. So a peer that hands over a private journal without a login is refused, before anything is saved. It is checked again each time the journal opens. Gateways for private journals come later, with a sync-only cert (§14.8).
+- The operator picks journals by link. Visitors can't make a gateway follow anything. A link holding an invite secret is refused, so no secret sits on a web server.
+- Everything it gets is checked like any entry from any peer. Its pages are read-only: only `GET` and `HEAD`, no forms, no cookies. Until pairing is built, a visitor can change nothing.
+- **Floods:** it caps open connections, and times out slow ones. Operators with big crowds put a proxy or CDN in front.
+- **Honest limit:** a dishonest gateway can leave posts out, or show wrong words on its own pages. It can't put them into the journal: the app checks every signature, so anyone can compare.
+
 **Fits many hosts** (a home box, a small VPS, a container, behind another web server):
 - It speaks plain HTTP on one port. The host or a reverse proxy in front does TLS. Posting needs HTTPS, because browsers only give WebCrypto to secure pages.
 - It works at the root of a site or under a path (`example.com/forum/`).
-- Settings come from one small file, and environment variables can override them: site name, address and port to listen on, public address, path, data folder, journals to show.
+- Settings come from one small file, and environment variables can override them: site name, address and port to listen on, public address, path, data folder, links of the journals to show.
 - **Nothing is shown until listed.** The operator lists each journal to show. A private journal is never shown to someone not signed in (§6.7), even if listed.
 - It needs a process that stays running, a disk that is kept, and outgoing UDP. No open UDP port is needed (§14.2). Hosts that only serve files, or that stop the program between requests, can't run it.
 - **Its own look:** operators can set a site name and add a CSS file, a header, and a footer. The header and footer are HTML with no scripts; the strict CSP still holds.
