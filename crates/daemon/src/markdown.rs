@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use ammonia::{Builder, UrlRelative};
+use ammonia::{Builder, Url, UrlRelative};
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 
 /// The only tags markdown may make here.
@@ -46,8 +46,21 @@ pub fn to_html(text: &str) -> String {
 /// `<span class="mention" data-mention="n">` for the page to fill with a
 /// name and sigil (SPEC §12.1).
 pub fn to_html_with_mentions(text: &str, mentions: usize) -> String {
+    render(text, mentions, false)
+}
+
+/// The same for web pages, which can't ask before opening a link: each
+/// link's real domain comes after it (SPEC §3).
+pub fn to_web_html(text: &str, mentions: usize) -> String {
+    render(text, mentions, true)
+}
+
+fn render(text: &str, mentions: usize, show_domains: bool) -> String {
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
-    let mut links = LinkStack::default();
+    let mut links = LinkStack {
+        show_domains,
+        open: Vec::new(),
+    };
     let events: Vec<Event<'_>> = Parser::new_ext(text, options)
         .flat_map(|event| links.make_safe(event))
         .collect();
@@ -129,10 +142,16 @@ fn push_marked(text: &str, mentions: usize, out: &mut Vec<Event<'_>>) {
     }
 }
 
-/// Remembers, for each open link or image, whether we kept it as a link.
-#[derive(Default)]
+/// What became of an open link or image.
+enum Opened {
+    AsText,
+    AsLink { domain: Option<String> },
+}
+
+/// Remembers each open link or image, the innermost last.
 struct LinkStack {
-    kept: Vec<bool>,
+    show_domains: bool,
+    open: Vec<Opened>,
 }
 
 impl LinkStack {
@@ -156,9 +175,18 @@ impl LinkStack {
     /// An image becomes a link with a label, so it never loads by itself.
     fn open<'a>(&mut self, dest: CowStr<'a>, label: Option<&'static str>) -> Vec<Event<'a>> {
         // A link inside a link is not allowed, so an inner one is text.
-        let inside_link = self.kept.contains(&true);
-        let safe = is_web_link(&dest) && !inside_link;
-        self.kept.push(safe);
+        let inside_link = self.open.iter().any(|o| matches!(o, Opened::AsLink { .. }));
+        let domain = if self.show_domains {
+            web_domain(&dest)
+        } else {
+            None
+        };
+        let lacks_domain = self.show_domains && domain.is_none();
+        let safe = is_web_link(&dest) && !inside_link && !lacks_domain;
+        self.open.push(match safe {
+            true => Opened::AsLink { domain },
+            false => Opened::AsText,
+        });
         let mut events = Vec::new();
         if safe {
             events.push(Event::Start(Tag::Link {
@@ -175,10 +203,14 @@ impl LinkStack {
     }
 
     fn close<'a>(&mut self) -> Vec<Event<'a>> {
-        match self.kept.pop() {
-            Some(true) => vec![Event::End(TagEnd::Link)],
-            _ => Vec::new(),
+        let Some(Opened::AsLink { domain }) = self.open.pop() else {
+            return Vec::new();
+        };
+        let mut events = vec![Event::End(TagEnd::Link)];
+        if let Some(domain) = domain {
+            events.push(Event::Text(CowStr::from(format!(" ({domain})"))));
         }
+        events
     }
 }
 
@@ -191,6 +223,12 @@ fn as_text(text: CowStr<'_>) -> Vec<Event<'_>> {
         ],
         None => vec![Event::Text(text)],
     }
+}
+
+/// A web link's domain, in punycode for names in other scripts.
+fn web_domain(dest: &str) -> Option<String> {
+    let url = Url::parse(dest.trim()).ok()?;
+    url.host_str().map(str::to_string)
 }
 
 fn is_web_link(dest: &str) -> bool {
