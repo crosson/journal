@@ -177,7 +177,16 @@ Built in this order:
   6. Caps on connections and slow visitors.
   7. The operator's look (CSS, header, footer), and a short hosting guide.
   8. Boxed ads.
-- **9b, pairing and posting** from the browser.
+- **9b, pairing and posting** from the browser (SPEC §3, §4.4):
+  1. The spec.
+  2. Judge refused entries again when their author's log grows.
+  3. App: pair a browser, list them, turn one off.
+  4. Web: the key and the pair code, and seeing the yes.
+  5. Web: post and comment.
+  6. Web: star, edit, delete.
+  7. Web: sign up, with the 24 words.
+  8. Web: invite links.
+  9. App: type in your words to move over.
 - **9c, a second desktop** as the same person, and "I lost this device".
 
 ## Step 10: Hardening (SPEC §15)
