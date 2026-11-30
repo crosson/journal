@@ -3,12 +3,13 @@
 mod journal;
 mod parts;
 mod post;
+mod search;
 
 use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::State;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware::map_response;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
@@ -16,6 +17,7 @@ use axum::routing::get;
 use journal_daemon::DaemonError;
 use journal_daemon::hex::{id_from_hex, id_to_hex};
 use journal_sync::session::Local;
+use tokio::sync::Semaphore;
 
 use crate::html::escape;
 use crate::shown::Shown;
@@ -24,7 +26,7 @@ const STYLE: &str = include_str!("../style.css");
 
 /// Nothing may load, run, or frame a page, but our own style sheet.
 const CSP: &str = "default-src 'none'; style-src 'self'; base-uri 'none'; \
-                   form-action 'none'; frame-ancestors 'none'";
+                   form-action 'self'; frame-ancestors 'none'";
 
 /// What every page needs.
 pub struct Site {
@@ -32,9 +34,25 @@ pub struct Site {
     /// Empty, or like "/forum" (see `Settings`).
     pub path: String,
     pub journals: Vec<Shown>,
+    /// Lets one search run at a time.
+    searching: Arc<Semaphore>,
 }
 
 impl Site {
+    pub fn new(name: &str, path: &str, journals: Vec<Shown>) -> Site {
+        Site {
+            name: name.to_string(),
+            path: path.to_string(),
+            journals,
+            searching: Arc::new(Semaphore::new(1)),
+        }
+    }
+
+    /// The turn each search takes. Tests hold it to make search busy.
+    pub fn searches(&self) -> Arc<Semaphore> {
+        self.searching.clone()
+    }
+
     /// The shown journal with this ID, in hex. Others don't exist here.
     fn journal(&self, id: &str) -> Option<&Shown> {
         let id = id_from_hex(id)?;
@@ -52,6 +70,10 @@ pub fn router(site: Arc<Site>) -> Router {
         .route(
             &format!("{path}/j/{{journal}}/t/{{topic}}"),
             get(journal::topic_page),
+        )
+        .route(
+            &format!("{path}/j/{{journal}}/search"),
+            get(search::search_page),
         )
         .route(
             &format!("{path}/j/{{journal}}/p/{{post}}"),
@@ -122,18 +144,34 @@ fn trouble(site: &Site) -> Response {
     (status, page(site, "Trouble", main)).into_response()
 }
 
-/// The journal's name and what it is about, at the top of its pages.
-fn journal_head(site: &Site, journal: &Shown, archived: bool) -> String {
+/// Ask search engines not to list this answer.
+fn not_listed(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        HeaderName::from_static("x-robots-tag"),
+        HeaderValue::from_static("noindex"),
+    );
+    response
+}
+
+/// The journal's name, what it is about, and a search box, at the top of
+/// its pages. `searched` is what was searched for, if anything.
+fn journal_head(site: &Site, journal: &Shown, archived: bool, searched: &str) -> String {
     let note = match archived {
         true => "<p class=\"quiet\">This journal is archived: it is read-only.</p>",
         false => "",
     };
     format!(
-        "<h1 dir=\"auto\"><a href=\"{}/j/{}\">{}</a></h1>\n<p dir=\"auto\">{}</p>\n{note}\n",
+        "<h1 dir=\"auto\"><a href=\"{}/j/{}\">{}</a></h1>\n<p dir=\"auto\">{}</p>\n{note}\n\
+         <form action=\"{}/j/{}/search\" role=\"search\">\
+         <input type=\"search\" name=\"q\" maxlength=\"100\" aria-label=\"Search this journal\" \
+         placeholder=\"Search this journal\" value=\"{}\"> <button>Search</button></form>\n",
         site.path,
         id_to_hex(&journal.id),
         escape(&journal.name),
-        escape(&journal.description)
+        escape(&journal.description),
+        site.path,
+        id_to_hex(&journal.id),
+        escape(searched)
     )
 }
 

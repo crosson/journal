@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, RawQuery, State};
-use axum::http::{HeaderName, HeaderValue};
 use axum::response::Response;
 use journal_core::Id;
 use journal_core::journal::Status;
@@ -15,7 +14,7 @@ use journal_daemon::sign::now_ms;
 use journal_store::JournalStore;
 
 use super::parts::{comment_count, fill_mentions, note_html, person, post_meta};
-use super::{Site, journal_head, missing, page, read_journal, trouble};
+use super::{Site, journal_head, missing, not_listed, page, read_journal, trouble};
 use crate::html::escape;
 use crate::names::Names;
 use crate::time::ago;
@@ -24,11 +23,14 @@ use crate::time::ago;
 /// this, quotes of long comments could make a page huge.
 const QUOTE_CHARS: usize = 300;
 
-/// How the post is asked for: `?start=50&show=<id>&thread=1`.
+/// How the post is asked for: `?start=50&show=<id>&thread=1`, or
+/// `?at=<comment>` for the page that comment is on.
 #[derive(Debug, Clone, Copy, Default)]
 struct Ask {
     /// How many comments to skip.
     start: u32,
+    /// A comment whose page to show, in place of `start`.
+    at: Option<Id>,
     /// Hidden words to show anyway.
     show: Option<Id>,
     /// Show the comments, even of a post that isn't shown.
@@ -41,6 +43,7 @@ impl Ask {
         for pair in query.unwrap_or("").split('&') {
             match pair.split_once('=') {
                 Some(("start", number)) => ask.start = number.parse().unwrap_or(0),
+                Some(("at", id)) => ask.at = id_from_hex(id),
                 Some(("show", id)) => ask.show = id_from_hex(id),
                 Some(("thread", value)) => ask.thread = value == "1",
                 _ => {}
@@ -84,6 +87,8 @@ struct Quote {
 
 /// What the page shows, read from the journal in one go.
 struct Contents {
+    /// What was asked, with the right page worked out.
+    ask: Ask,
     post: PostDetail,
     title: String,
     words: Option<Words>,
@@ -104,11 +109,11 @@ pub async fn post_page(
     let (Some(journal), Some(id)) = (site.journal(&journal), id_from_hex(&post)) else {
         return missing(&site);
     };
-    let ask = Ask::read(query.as_deref());
+    let asked = Ask::read(query.as_deref());
     let now = now_ms();
     let cache = journal.names.clone();
     let read = read_journal(journal, move |local| {
-        contents(&local.store, &id, ask, cache.get(local), now)
+        contents(&local.store, &id, asked, cache.get(local), now)
     });
     let contents = match read.await {
         Ok(contents) => contents,
@@ -118,23 +123,21 @@ pub async fn post_page(
     let here = Here {
         base: format!("{}/j/{}", site.path, id_to_hex(&journal.id)),
         post: id,
-        ask,
+        ask: contents.ask,
         now,
     };
+    let ask = contents.ask;
     let main = format!(
         "{}{}{}",
-        journal_head(&site, journal, contents.archived),
+        journal_head(&site, journal, contents.archived, ""),
         post_html(&contents, &here),
         comments_html(&contents, &here)
     );
-    let mut response = page(&site, &contents.title, &main);
-    if ask.show.is_some() {
-        response.headers_mut().insert(
-            HeaderName::from_static("x-robots-tag"),
-            HeaderValue::from_static("noindex"),
-        );
+    let response = page(&site, &contents.title, &main);
+    match ask.show {
+        Some(_) => not_listed(response),
+        None => response,
     }
-    response
 }
 
 fn contents(
@@ -145,6 +148,7 @@ fn contents(
     now: u64,
 ) -> Result<Contents, DaemonError> {
     let post = read::post(store, id)?;
+    let ask = at_its_page(store, id, ask, now)?;
     let topics = read::topics(store)?;
     let topic = topics.into_iter().find(|t| t.id == post.item.topic);
     let revealed = reveal(store, id, post.item.note.as_ref(), ask);
@@ -161,6 +165,7 @@ fn contents(
         false => comments(store, id, ask, now)?,
     };
     Ok(Contents {
+        ask,
         title,
         words,
         topic: topic.map(|t| t.title).unwrap_or_default(),
@@ -170,6 +175,19 @@ fn contents(
         archived: read::archived(store).is_some(),
         names,
         post,
+    })
+}
+
+/// The same, starting at the page the asked-for comment is on.
+fn at_its_page(store: &JournalStore, post: &Id, ask: Ask, now: u64) -> Result<Ask, DaemonError> {
+    let Some(comment) = ask.at else {
+        return Ok(ask);
+    };
+    let start = read::comment_page_start(store, post, &comment, now)?.unwrap_or(0);
+    Ok(Ask {
+        start: u32::try_from(start).unwrap_or(0),
+        at: None,
+        ..ask
     })
 }
 

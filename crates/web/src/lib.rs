@@ -6,6 +6,7 @@ pub mod keyless;
 pub mod listing;
 pub mod names;
 pub mod pages;
+pub mod query;
 pub mod settings;
 pub mod shown;
 pub mod time;

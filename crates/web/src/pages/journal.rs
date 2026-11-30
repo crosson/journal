@@ -77,7 +77,7 @@ async fn posts_page(
     };
     let main = format!(
         "{}{}{}",
-        journal_head(site, journal, contents.archived),
+        journal_head(site, journal, contents.archived, ""),
         topic_list(&contents.topics, &here),
         post_list(&contents, open, &here)
     );

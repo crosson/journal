@@ -18,11 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 pub fn site(path: &str, journals: Vec<Shown>) -> Arc<Site> {
-    Arc::new(Site {
-        name: "My <Site>".to_string(),
-        path: path.to_string(),
-        journals,
-    })
+    Arc::new(Site::new("My <Site>", path, journals))
 }
 
 pub fn home(dir: &Path) -> Home {

@@ -58,11 +58,7 @@ async fn serve_pages(settings: &Settings, server: &Server) -> Result<(), String>
     for journal in &picked.shown {
         println!("showing {}", journal.name);
     }
-    let site = Site {
-        name: settings.name.clone(),
-        path: settings.path.clone(),
-        journals: picked.shown,
-    };
+    let site = Site::new(&settings.name, &settings.path, picked.shown);
     let listener = TcpListener::bind((settings.address, settings.port))
         .await
         .map_err(|e| format!("could not listen on port {}: {e}", settings.port))?;

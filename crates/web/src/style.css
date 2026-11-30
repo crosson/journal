@@ -48,3 +48,14 @@ blockquote { margin: 0.5rem 0; padding-left: 0.8rem; border-left: 2px solid var(
 .comments { list-style: none; margin: 0; padding: 0; }
 .comments > li { padding: 0.6rem 0; border-top: 1px solid var(--line); }
 .comments > li:target { border-left: 2px solid var(--accent); padding-left: 0.8rem; }
+form { margin: 1rem 0; }
+input, button {
+  font: inherit;
+  color: var(--text);
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.25rem 0.6rem;
+}
+.snippet { display: block; }
+mark { background: none; color: var(--accent); font-weight: 600; }
