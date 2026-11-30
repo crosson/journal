@@ -73,6 +73,9 @@ Both clients wrap the same core library.
 - Read-only browsing is trivial; participation uses a **delegated device key** held in the browser (see §4.4).
 - Doubles as an always-on seed. Anyone can run one; no gateway is authoritative.
 - Must sanitize rendering (see §8) and send a strict Content-Security-Policy.
+- **Links:** pages work with no scripts, so there is no "open this?" question. Instead each link's real domain shows after it, in punycode: *my photos (example.com)*. A link with no domain to show is plain text.
+- **Names:** a web reader has no petnames, so a display name always shows with the `~name` and sigil.
+- **Hidden words** are one click away (§9.5), on a page that asks search engines not to list it. **Held words** (waiting for a mod, §6.4) are not shown on the web at all, so a stranger can't use an open journal to publish spam through a gateway. Members still see them in the app.
 
 **Operator** means the person who runs a gateway. It is not a journal role: an operator has no power in a journal, and a journal's admins have none over a gateway.
 
@@ -87,7 +90,7 @@ Both clients wrap the same core library.
 - **A private journal is never followed.** The genesis says whether a journal is private, and the genesis is checked against the journal ID. So a peer that hands over a private journal without a login is refused, before anything is saved. It is checked again each time the journal opens. Gateways for private journals come later, with a sync-only cert (§14.8).
 - The operator picks journals by link. Visitors can't make a gateway follow anything. A link holding an invite secret is refused, so no secret sits on a web server.
 - Everything it gets is checked like any entry from any peer. Its pages are read-only: only `GET` and `HEAD`, no forms, no cookies. Until pairing is built, a visitor can change nothing.
-- **Floods:** it caps open connections, and times out slow ones. Operators with big crowds put a proxy or CDN in front.
+- **Floods:** it caps open connections, and times out slow ones. A proxy or CDN in front can filter traffic, but must not store pages (§9.6).
 - **Honest limit:** a dishonest gateway can leave posts out, or show wrong words on its own pages. It can't put them into the journal: the app checks every signature, so anyone can compare.
 
 **Fits many hosts** (a home box, a small VPS, a container, behind another web server):
