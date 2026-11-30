@@ -4,6 +4,7 @@
 pub mod html;
 pub mod keyless;
 pub mod listing;
+pub mod names;
 pub mod pages;
 pub mod settings;
 pub mod shown;

@@ -11,6 +11,7 @@ use journal_core::journal::Knobs;
 use journal_daemon::info::description_of;
 use journal_daemon::journals::{OpenJournal, create_with, share};
 use journal_daemon::{Home, known_peers};
+use journal_web::names::NameCache;
 use journal_web::pages::{Site, router};
 use journal_web::shown::Shown;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -46,6 +47,7 @@ pub fn shown(home: &Home, name: &str, open: OpenJournal) -> Shown {
         name: name.to_string(),
         description,
         local: share(home, open, peers).unwrap(),
+        names: NameCache::default(),
     }
 }
 
@@ -68,4 +70,9 @@ pub async fn ask(site: &Arc<Site>, request: &str) -> String {
 
 pub fn has_status(answer: &str, status: u16) -> bool {
     answer.starts_with(&format!("HTTP/1.1 {status}"))
+}
+
+/// Times are in milliseconds; make the next one later, so order is sure.
+pub fn tick() {
+    std::thread::sleep(std::time::Duration::from_millis(2));
 }

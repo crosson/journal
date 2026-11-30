@@ -1,6 +1,8 @@
 //! The pages, and the safety headers every answer carries.
 
 mod journal;
+mod parts;
+mod post;
 
 use std::sync::Arc;
 
@@ -13,7 +15,7 @@ use axum::routing::get;
 
 use journal_daemon::DaemonError;
 use journal_daemon::hex::{id_from_hex, id_to_hex};
-use journal_store::JournalStore;
+use journal_sync::session::Local;
 
 use crate::html::escape;
 use crate::shown::Shown;
@@ -50,6 +52,10 @@ pub fn router(site: Arc<Site>) -> Router {
         .route(
             &format!("{path}/j/{{journal}}/t/{{topic}}"),
             get(journal::topic_page),
+        )
+        .route(
+            &format!("{path}/j/{{journal}}/p/{{post}}"),
+            get(post::post_page),
         );
     if !path.is_empty() {
         router = router.route(&path, get(|| async move { Redirect::permanent(&front) }));
@@ -116,16 +122,31 @@ fn trouble(site: &Site) -> Response {
     (status, page(site, "Trouble", main)).into_response()
 }
 
+/// The journal's name and what it is about, at the top of its pages.
+fn journal_head(site: &Site, journal: &Shown, archived: bool) -> String {
+    let note = match archived {
+        true => "<p class=\"quiet\">This journal is archived: it is read-only.</p>",
+        false => "",
+    };
+    format!(
+        "<h1 dir=\"auto\"><a href=\"{}/j/{}\">{}</a></h1>\n<p dir=\"auto\">{}</p>\n{note}\n",
+        site.path,
+        id_to_hex(&journal.id),
+        escape(&journal.name),
+        escape(&journal.description)
+    )
+}
+
 /// Read a journal away from the web threads: sync may hold its lock.
 async fn read_journal<T: Send + 'static>(
     journal: &Shown,
-    read: impl FnOnce(&JournalStore) -> Result<T, DaemonError> + Send + 'static,
+    read: impl FnOnce(&Local) -> Result<T, DaemonError> + Send + 'static,
 ) -> Result<T, DaemonError> {
     let local = journal.local.clone();
     let crashed = || DaemonError::Network("a sync crashed".to_string());
     tokio::task::spawn_blocking(move || {
         let local = local.lock().map_err(|_| crashed())?;
-        read(&local.store)
+        read(&local)
     })
     .await
     .map_err(|_| crashed())?

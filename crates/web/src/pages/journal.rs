@@ -5,25 +5,25 @@ use std::sync::Arc;
 use axum::extract::{Path, RawQuery, State};
 use axum::response::Response;
 use journal_core::Id;
-use journal_core::journal::Status;
 use journal_daemon::DaemonError;
 use journal_daemon::hex::{id_from_hex, id_to_hex};
 use journal_daemon::mutes::Muted;
-use journal_daemon::read::{self, Note, PostItem, PostList, TopicItem};
+use journal_daemon::read::{self, PostItem, PostList, TopicItem};
 use journal_daemon::sign::now_ms;
 use journal_store::JournalStore;
 
-use super::{Site, missing, page, read_journal, trouble};
+use super::parts::{note_html, post_meta};
+use super::{Site, journal_head, missing, page, read_journal, trouble};
 use crate::html::escape;
 use crate::listing::{Listing, SORTS};
-use crate::shown::Shown;
-use crate::time::ago;
+use crate::names::Names;
 
 /// What these pages show, read from the journal in one go.
 struct Contents {
     topics: Vec<TopicItem>,
     posts: PostList,
     archived: bool,
+    names: Names,
 }
 
 pub async fn journal_page(
@@ -56,7 +56,11 @@ async fn posts_page(
     };
     let listing = Listing::read(query.as_deref());
     let now = now_ms();
-    let read = read_journal(journal, move |store| contents(store, topic, listing, now)).await;
+    let cache = journal.names.clone();
+    let read = read_journal(journal, move |local| {
+        contents(&local.store, topic, listing, cache.get(local), now)
+    })
+    .await;
     let Ok(contents) = read else {
         return trouble(site);
     };
@@ -73,7 +77,7 @@ async fn posts_page(
     };
     let main = format!(
         "{}{}{}",
-        head(journal, &contents, &here),
+        journal_head(site, journal, contents.archived),
         topic_list(&contents.topics, &here),
         post_list(&contents, open, &here)
     );
@@ -84,6 +88,7 @@ fn contents(
     store: &JournalStore,
     topic: Option<Id>,
     listing: Listing,
+    names: Names,
     now: u64,
 ) -> Result<Contents, DaemonError> {
     let start = usize::try_from(listing.start).unwrap_or(usize::MAX);
@@ -92,6 +97,7 @@ fn contents(
         topics: read::topics(store)?,
         posts: read::posts(store, topic.as_ref(), listing.sort, start, &nobody, now)?,
         archived: read::archived(store).is_some(),
+        names,
     })
 }
 
@@ -117,19 +123,6 @@ impl Here {
             escape(&listing.query())
         )
     }
-}
-
-fn head(journal: &Shown, contents: &Contents, here: &Here) -> String {
-    let note = match contents.archived {
-        true => "<p class=\"quiet\">This journal is archived: it is read-only.</p>",
-        false => "",
-    };
-    format!(
-        "<h1 dir=\"auto\"><a href=\"{}\">{}</a></h1>\n<p dir=\"auto\">{}</p>\n{note}\n",
-        here.base,
-        escape(&journal.name),
-        escape(&journal.description)
-    )
 }
 
 fn topic_list(topics: &[TopicItem], here: &Here) -> String {
@@ -172,7 +165,7 @@ fn post_list(contents: &Contents, open: Option<&TopicItem>, here: &Here) -> Stri
     } else {
         out.push_str("<ul class=\"posts\">\n");
         for item in posts.pinned.iter().chain(&posts.posts) {
-            out.push_str(&post_row(item, here.now));
+            out.push_str(&post_row(item, &contents.names, here));
         }
         out.push_str("</ul>\n");
     }
@@ -207,52 +200,15 @@ fn page_links(posts: &PostList, here: &Here) -> String {
     }
 }
 
-fn post_row(item: &PostItem, now: u64) -> String {
+fn post_row(item: &PostItem, names: &Names, here: &Here) -> String {
     let title = match &item.note {
-        None => format!(
-            "<span class=\"title\" dir=\"auto\">{}</span>",
-            escape(&item.title)
-        ),
-        Some(note) => format!("<span class=\"quiet\">{}</span>", escape(&note_text(note))),
+        None => escape(&item.title),
+        Some(note) => note_html(note, names),
     };
-    let mut parts = Vec::new();
-    if item.pinned {
-        parts.push("Pinned".to_string());
-    }
-    parts.push(escape(&item.author_name));
-    parts.push(ago(item.time, now));
-    match item.comments {
-        0 => {}
-        1 => parts.push("1 comment".to_string()),
-        n => parts.push(format!("{n} comments")),
-    }
-    if item.stars > 0 {
-        parts.push(format!("★ {}", item.stars));
-    }
-    if item.locked {
-        parts.push("Locked".to_string());
-    }
     format!(
-        "<li>{title}<span class=\"quiet meta\">{}</span></li>\n",
-        parts.join(" · ")
+        "<li><a class=\"title\" href=\"{}/p/{}\" dir=\"auto\">{title}</a>{}</li>\n",
+        here.base,
+        id_to_hex(&item.id),
+        post_meta(item, names, here.now)
     )
-}
-
-/// What shows in place of words that aren't shown (SPEC §9.5).
-fn note_text(note: &Note) -> String {
-    let by = match &note.by_name {
-        Some(name) => format!(" by {name}"),
-        None => String::new(),
-    };
-    let why = match &note.reason {
-        Some(reason) => format!(" · {}", reason.replace('_', " ")),
-        None => String::new(),
-    };
-    match note.status {
-        Status::Hidden => format!("Hidden{by}{why}"),
-        Status::Pruned => format!("Removed{by}{why}"),
-        Status::Held => "Waiting for a mod".to_string(),
-        Status::Deleted => "Deleted by its author".to_string(),
-        Status::Shown => "Not shown".to_string(),
-    }
 }

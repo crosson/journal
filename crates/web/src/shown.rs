@@ -7,6 +7,8 @@ use journal_daemon::info::description_of;
 use journal_daemon::server::Served;
 use journal_sync::net::Shared;
 
+use crate::names::NameCache;
+
 /// A journal anyone may read here.
 pub struct Shown {
     pub id: Id,
@@ -14,6 +16,7 @@ pub struct Shown {
     pub description: String,
     /// The journal itself, shared with sync.
     pub local: Shared,
+    pub names: NameCache,
 }
 
 #[derive(Default)]
@@ -55,5 +58,6 @@ fn pick_one(served: &[Served], id: &Id) -> Result<Shown, String> {
         name: found.name.clone(),
         description: description_of(&local.store).map_err(|e| e.to_string())?,
         local: found.local.clone(),
+        names: NameCache::default(),
     })
 }

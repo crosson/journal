@@ -14,13 +14,8 @@ use journal_daemon::journals::OpenJournal;
 use journal_daemon::write::writer_for;
 use journal_daemon::{content, moderate, topics};
 use journal_web::pages::Site;
-use support::{ask, has_status, home, new_journal, shown, site};
+use support::{ask, has_status, home, new_journal, shown, site, tick};
 use tempfile::TempDir;
-
-/// Times are in milliseconds; make the next one later, so order is sure.
-fn tick() {
-    std::thread::sleep(std::time::Duration::from_millis(2));
-}
 
 fn topic(open: &mut OpenJournal, title: &str) -> Id {
     let rights = PostRights::Members;
@@ -158,7 +153,7 @@ async fn hidden_and_deleted_titles_stay_off_the_page() {
     });
     let answer = ask(&site, &format!("GET {club}")).await;
     assert!(!answer.contains("Rude title") && !answer.contains("Oops title"));
-    assert!(answer.contains("Hidden by ~") && answer.contains("off topic"));
+    assert!(answer.contains("Hidden by <span") && answer.contains("off topic"));
     assert!(!answer.contains("Deleted"), "it drops out of the list");
 }
 
