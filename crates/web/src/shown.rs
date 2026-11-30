@@ -21,29 +21,26 @@ pub struct Picked {
     pub problems: Vec<String>,
 }
 
-/// The served journals whose IDs start with one of `starts`, in that order.
-pub fn pick(served: &[Served], starts: &[String]) -> Picked {
+/// These journals, in this order.
+pub fn pick(served: &[Served], wanted: &[Id]) -> Picked {
     let mut picked = Picked::default();
-    for start in starts {
-        match pick_one(served, start) {
-            Ok(journal) if picked.shown.contains(&journal) => {}
+    for id in wanted {
+        if picked.shown.iter().any(|s| s.id == *id) {
+            continue;
+        }
+        match pick_one(served, id) {
             Ok(journal) => picked.shown.push(journal),
-            Err(why) => picked.problems.push(format!("{start}: {why}")),
+            Err(why) => picked.problems.push(format!("{}: {why}", digest_hex(id))),
         }
     }
     picked
 }
 
-fn pick_one(served: &[Served], start: &str) -> Result<Shown, String> {
-    let matches: Vec<&Served> = served
+fn pick_one(served: &[Served], id: &Id) -> Result<Shown, String> {
+    let found = served
         .iter()
-        .filter(|s| digest_hex(&s.id).starts_with(start))
-        .collect();
-    let found = match matches.as_slice() {
-        [one] => one,
-        [] => return Err("there is no such journal here".to_string()),
-        _ => return Err("more than one journal matches".to_string()),
-    };
+        .find(|s| s.id == *id)
+        .ok_or("we don't have it yet")?;
     let local = found
         .local
         .lock()

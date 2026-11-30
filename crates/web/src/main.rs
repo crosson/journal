@@ -4,8 +4,11 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use journal_core::Id;
+use journal_daemon::hex::digest_hex;
 use journal_daemon::server::Server;
 use journal_daemon::{Home, Network};
+use journal_web::keyless::must_hold_no_keys;
 use journal_web::pages::{Site, router};
 use journal_web::settings::Settings;
 use journal_web::shown::pick;
@@ -29,11 +32,17 @@ async fn run() -> Result<(), String> {
     })
     .map_err(|e| e.to_string())?;
     let home = Home::at(settings.data.clone());
-    let server = Server::start(&home, Network::Internet)
+    must_hold_no_keys(&home)?;
+    let mut server = Server::start(&home, Network::Internet)
         .await
         .map_err(|e| e.to_string())?;
     for problem in &server.problems {
         eprintln!("not serving {problem}");
+    }
+    for link in &settings.journals {
+        if let Err(error) = server.follow(&home, link, None).await {
+            eprintln!("could not follow {}: {error}", digest_hex(&link.journal));
+        }
     }
     let result = serve_pages(&settings, &server).await;
     let closed = server.close(&home).await.map_err(|e| e.to_string());
@@ -41,7 +50,8 @@ async fn run() -> Result<(), String> {
 }
 
 async fn serve_pages(settings: &Settings, server: &Server) -> Result<(), String> {
-    let picked = pick(server.served(), &settings.journals);
+    let wanted: Vec<Id> = settings.journals.iter().map(|l| l.journal).collect();
+    let picked = pick(server.served(), &wanted);
     for problem in &picked.problems {
         eprintln!("not showing {problem}");
     }

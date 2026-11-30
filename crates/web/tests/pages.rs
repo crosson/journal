@@ -5,11 +5,12 @@
 
 use std::sync::Arc;
 
-use journal_core::Seed;
+use journal_core::{Id, Seed};
 use journal_daemon::hex::digest_hex;
 use journal_daemon::journals::create_with;
 use journal_daemon::server::Server;
 use journal_daemon::{Home, Network, journals};
+use journal_web::keyless::must_hold_no_keys;
 use journal_web::pages::{Site, router};
 use journal_web::shown::{Shown, pick};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -25,7 +26,7 @@ fn site(path: &str, journals: Vec<Shown>) -> Site {
 
 fn shown(name: &str, description: &str) -> Shown {
     Shown {
-        id: journal_core::Id::hash_of(b"test"),
+        id: Id::hash_of(b"test"),
         name: name.to_string(),
         description: description.to_string(),
     }
@@ -108,11 +109,11 @@ async fn only_listed_public_journals_are_shown() {
     let seed = Seed::from_bytes([7; 32]);
     let knobs = journal_core::journal::Knobs::defaults();
     let open = create_with(&home, &seed, "Club", "Small drones.", knobs, None).unwrap();
-    let listed = digest_hex(&open.store.id());
+    let listed = open.store.id();
     drop(open);
     drop(journals::create(&home, &seed, "Unlisted", false).unwrap());
     let open = journals::create(&home, &seed, "Secret", true).unwrap();
-    let private = digest_hex(&open.store.id());
+    let private = open.store.id();
     drop(open);
 
     let server = Server::start(&home, Network::Lan { port: 0 })
@@ -121,13 +122,8 @@ async fn only_listed_public_journals_are_shown() {
     assert_eq!(server.served().len(), 3, "{:?}", server.problems);
     assert!(pick(server.served(), &[]).shown.is_empty());
 
-    let starts = [
-        listed[..8].to_string(),
-        listed.clone(),
-        private[..8].to_string(),
-        "0000000000".to_string(),
-    ];
-    let picked = pick(server.served(), &starts);
+    let missing = Id::hash_of(b"missing");
+    let picked = pick(server.served(), &[listed, listed, private, missing]);
     server.close(&home).await.unwrap();
 
     assert_eq!(picked.shown.len(), 1, "listed twice, shown once");
@@ -136,8 +132,28 @@ async fn only_listed_public_journals_are_shown() {
     assert_eq!(
         picked.problems,
         [
-            format!("{}: it is private", &private[..8]),
-            "0000000000: there is no such journal here".to_string()
+            format!("{}: it is private", digest_hex(&private)),
+            format!("{}: we don't have it yet", digest_hex(&missing)),
         ]
     );
+}
+
+#[test]
+fn a_data_folder_with_keys_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = Home::at(dir.path().join("new"));
+    assert!(must_hold_no_keys(&home).is_ok(), "not made yet");
+    home.make_folders().unwrap();
+    assert!(must_hold_no_keys(&home).is_ok(), "empty");
+
+    std::fs::write(home.dir().join("seed"), "words").unwrap();
+    assert!(must_hold_no_keys(&home).is_err(), "a plain seed");
+    std::fs::remove_file(home.dir().join("seed")).unwrap();
+
+    std::fs::write(home.dir().join("seed.sealed"), "sealed").unwrap();
+    assert!(must_hold_no_keys(&home).is_err(), "a sealed seed");
+    std::fs::remove_file(home.dir().join("seed.sealed")).unwrap();
+
+    journals::create(&home, &Seed::from_bytes([7; 32]), "Club", false).unwrap();
+    assert!(must_hold_no_keys(&home).is_err(), "a device key");
 }

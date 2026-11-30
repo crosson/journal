@@ -7,8 +7,9 @@
 //! address = 127.0.0.1
 //! port = 8080
 //! path = /forum
-//! data = /var/lib/journal
-//! journals = 1f2e3d4c5b, 9a8b7c6d5e
+//! data = /var/lib/journal-web
+//! journals = jrnl:01ab…?peer=cd…
+//! journals = jrnl:01ef…?peer=cd…
 //! ```
 
 use std::fmt;
@@ -16,11 +17,9 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 
 use journal_daemon::home::default_home;
+use journal_daemon::links::{Link, read_link};
 
 const KEYS: [&str; 6] = ["name", "address", "port", "path", "data", "journals"];
-
-/// How much of a journal's ID a setting must give.
-const MIN_ID_DIGITS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -31,8 +30,8 @@ pub struct Settings {
     /// Empty, or like "/forum": no slash at the end.
     pub path: String,
     pub data: PathBuf,
-    /// The start of each shown journal's ID, in hex. Others stay off the web.
-    pub journals: Vec<String>,
+    /// The public journals to follow and show. Others stay off the web.
+    pub journals: Vec<Link>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -44,6 +43,9 @@ pub enum SettingsError {
     UnknownKey(String),
     /// A value that doesn't fit its key.
     BadValue(&'static str),
+    /// Never prints the link: it may hold a secret.
+    BadLink,
+    InviteInLink,
     NoDataFolder,
 }
 
@@ -53,9 +55,9 @@ impl fmt::Display for SettingsError {
             SettingsError::NoFile(file) => write!(f, "could not read {file}"),
             SettingsError::BadLine(line) => write!(f, "line {line} should look like: key = value"),
             SettingsError::UnknownKey(key) => write!(f, "there is no setting called '{key}'"),
-            SettingsError::BadValue("journals") => write!(
-                f,
-                "each of 'journals' needs at least {MIN_ID_DIGITS} characters of its ID"
+            SettingsError::BadLink => f.write_str("each of 'journals' must be a journal link"),
+            SettingsError::InviteInLink => f.write_str(
+                "a link in 'journals' has an invite; remove its 'invite=' part to keep it secret",
             ),
             SettingsError::BadValue(key) => write!(f, "the value of '{key}' doesn't work"),
             SettingsError::NoDataFolder => f.write_str("please set 'data' to your data folder"),
@@ -98,6 +100,10 @@ fn read(text: &str, env: impl Fn(&str) -> Option<String>) -> Result<Settings, Se
     }
     for key in KEYS {
         if let Some(value) = env(&format!("JOURNAL_WEB_{}", key.to_uppercase())) {
+            // Journals add up in the file; a variable replaces them.
+            if key == "journals" {
+                found.journals.clear();
+            }
             found.set(key, value.trim())?;
         }
     }
@@ -111,7 +117,7 @@ struct Found {
     port: Option<u16>,
     path: String,
     data: Option<PathBuf>,
-    journals: Vec<String>,
+    journals: Vec<Link>,
 }
 
 impl Found {
@@ -122,7 +128,7 @@ impl Found {
             "port" => self.port = Some(value.parse().map_err(|_| bad("port"))?),
             "path" => self.path = clean_path(value)?,
             "data" => self.data = Some(PathBuf::from(value)),
-            "journals" => self.journals = id_starts(value)?,
+            "journals" => self.journals.extend(links(value)?),
             other => return Err(SettingsError::UnknownKey(other.to_string())),
         }
         Ok(())
@@ -132,7 +138,7 @@ impl Found {
         let data = self
             .data
             .filter(|dir| !dir.as_os_str().is_empty())
-            .or_else(|| default_home().map(|home| home.dir().to_path_buf()))
+            .or_else(default_data)
             .ok_or(SettingsError::NoDataFolder)?;
         Ok(Settings {
             name: self.name.unwrap_or_else(|| "Journals".to_string()),
@@ -143,6 +149,11 @@ impl Found {
             journals: self.journals,
         })
     }
+}
+
+/// `~/.journal-web`: never `~/.journal`, which may hold your seed.
+fn default_data() -> Option<PathBuf> {
+    default_home().map(|home| home.dir().with_file_name(".journal-web"))
 }
 
 fn bad(key: &'static str) -> SettingsError {
@@ -168,25 +179,28 @@ fn clean_path(value: &str) -> Result<String, SettingsError> {
     Ok(path)
 }
 
-fn id_starts(value: &str) -> Result<Vec<String>, SettingsError> {
-    let mut starts = Vec::new();
+/// Links, with commas between them.
+fn links(value: &str) -> Result<Vec<Link>, SettingsError> {
+    let mut found = Vec::new();
     for part in value.split(',') {
-        let start = part.trim().to_lowercase();
-        if start.is_empty() {
+        if part.trim().is_empty() {
             continue;
         }
-        if start.len() < MIN_ID_DIGITS || !start.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(bad("journals"));
+        let link = read_link(part).map_err(|_| SettingsError::BadLink)?;
+        if link.secret.is_some() {
+            return Err(SettingsError::InviteInLink);
         }
-        starts.push(start);
+        found.push(link);
     }
-    Ok(starts)
+    Ok(found)
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use journal_core::Id;
+    use journal_daemon::hex::id_to_hex;
 
     fn no_env(_: &str) -> Option<String> {
         None
@@ -203,13 +217,12 @@ mod tests {
     #[test]
     fn reads_every_key() {
         let text = "# mine\n\nname = A = B\naddress=0.0.0.0\nport = 99\npath = /forum/\n\
-                    data = /d\njournals = 1F2E3D4C, 9a8b7c6d5e,\n";
+                    data = /d\n";
         let settings = read(text, no_env).unwrap();
         assert_eq!(settings.name, "A = B");
         assert_eq!(settings.address, IpAddr::V4(Ipv4Addr::UNSPECIFIED));
         assert_eq!((settings.port, settings.path.as_str()), (99, "/forum"));
         assert_eq!(settings.data, PathBuf::from("/d"));
-        assert_eq!(settings.journals, ["1f2e3d4c", "9a8b7c6d5e"]);
     }
 
     #[test]
@@ -237,10 +250,56 @@ mod tests {
         assert_eq!(why("prot = 1"), SettingsError::UnknownKey("prot".into()));
         assert_eq!(why("port = 99999"), bad("port"));
         assert_eq!(why("address = here"), bad("address"));
-        assert_eq!(why("journals = 1f2e"), bad("journals"));
-        assert_eq!(why("journals = not-hex-digits"), bad("journals"));
+        assert_eq!(why("journals = RC Club"), SettingsError::BadLink);
         let missing = Settings::load(Some(Path::new("/no/such/file")), no_env);
         assert_eq!(missing, Err(SettingsError::NoFile("/no/such/file".into())));
+    }
+
+    fn link(n: u8) -> String {
+        let id = id_to_hex(&Id::hash_of(&[n]));
+        format!("jrnl:{id}?peer={}", "0a".repeat(32))
+    }
+
+    #[test]
+    fn journals_add_up_and_a_variable_replaces_them() {
+        let ids = |settings: &Settings| -> Vec<Id> {
+            settings.journals.iter().map(|l| l.journal).collect()
+        };
+        let text = format!(
+            "data = /d\njournals = {}, {},\njournals = {}",
+            link(1),
+            link(2),
+            link(3)
+        );
+        let expected = [1, 2, 3].map(|n| Id::hash_of(&[n]));
+        assert_eq!(ids(&read(&text, no_env).unwrap()), expected);
+
+        let env = |name: &str| (name == "JOURNAL_WEB_JOURNALS").then(|| link(4));
+        assert_eq!(ids(&read(&text, env).unwrap()), [Id::hash_of(&[4])]);
+    }
+
+    #[test]
+    fn an_invite_secret_is_refused_and_never_printed() {
+        let secret = "5e".repeat(32);
+        for line in [
+            format!("journals = {}&invite={secret}", link(1)),
+            format!("journals = {}&peer=oops&invite={secret}", link(1)),
+        ] {
+            let error = read(&line, no_env).unwrap_err();
+            assert!(!error.to_string().contains(&secret), "{error}");
+            assert!(!format!("{error:?}").contains(&secret));
+        }
+        let line = format!("journals = {}&invite={secret}", link(1));
+        assert_eq!(read(&line, no_env), Err(SettingsError::InviteInLink));
+    }
+
+    #[test]
+    fn the_usual_data_folder_is_not_the_one_with_your_seed() {
+        if let Some(home) = default_home() {
+            let settings = read("", no_env).unwrap();
+            assert_ne!(settings.data, home.dir());
+            assert!(settings.data.ends_with(".journal-web"));
+        }
     }
 
     #[test]
