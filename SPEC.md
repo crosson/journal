@@ -683,7 +683,7 @@ Rules:
 - **Per journal:** a delete applies only in the journal where it is issued. It does not propagate into forks (forks are a clean break); authors may delete separately in each journal where they're a member.
 - **Leaving:** `member.leave { delete_content, cut }` — leave the journal, optionally deleting everything authored there (`delete_content: true` works like a `content.delete` of every post and comment they wrote in the leave's causal past). `cut` lists each device's last sequence number (deterministic scope). Leaving also drops any role you hold. Rejoining requires a new invite, and you come back as a plain member.
 
-**Peer obligations** on receiving a delete or prune: drop the body; stop serving it; purge it from the SQLite index and FTS; keep relaying the tombstone. Gateways also purge HTTP caches. **Exception:** on a prune, the author's own client keeps its copy (not served, not indexed for others), per §9.5.
+**Peer obligations** on receiving a delete or prune: drop the body; stop serving it; purge it from the SQLite index and FTS; keep relaying the tombstone. Gateways send their pages as `no-store`, so no HTTP cache keeps the words. **Exception:** on a prune, the author's own client keeps its copy (not served, not indexed for others), per §9.5.
 
 **Honest limit:** deletion removes content from honest peers only. It cannot recall copies a malicious peer kept, screenshots, or personal backups. Delete dialog wording: *"Removes this from everyone running the standard software. Copies others already made can't be recalled."*
 
