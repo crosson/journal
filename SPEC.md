@@ -74,6 +74,30 @@ Both clients wrap the same core library.
 - Doubles as an always-on seed. Anyone can run one; no gateway is authoritative.
 - Must sanitize rendering (see §8) and send a strict Content-Security-Policy.
 
+**Operator** means the person who runs a gateway. It is not a journal role: an operator has no power in a journal, and a journal's admins have none over a gateway.
+
+**Keep it light:**
+- One program and one data folder. No outside database, no other services, no build step for the pages.
+- Reading works as plain HTML with no JavaScript. Scripts are small, and only for what needs them (pairing, posting).
+- Pages load nothing from other sites: no outside fonts, scripts, or trackers. The only exception is inside an ad box (below).
+
+**Fits many hosts** (a home box, a small VPS, a container, behind another web server):
+- It speaks plain HTTP on one port. The host or a reverse proxy in front does TLS. Posting needs HTTPS, because browsers only give WebCrypto to secure pages.
+- It works at the root of a site or under a path (`example.com/forum/`).
+- Settings come from one small file, and environment variables can override them: port, public address, path, data folder, journals to show.
+- It needs a process that stays running, a disk that is kept, and outgoing UDP. No open UDP port is needed (§14.2). Hosts that only serve files, or that stop the program between requests, can't run it.
+- **Its own look:** operators can set a site name and add a CSS file, a header, and a footer. The header and footer are HTML with no scripts; the strict CSP still holds.
+
+**Ads** (optional, off by default):
+- Ads belong to the gateway, never to a journal. No entry can carry, ask for, or block one.
+- There are three fixed slots: top, side, and bottom. To turn one on, the operator puts the ad network's HTML in a file for that slot. No code changes.
+- **Ads run in a locked box.** Each slot is a sandboxed iframe with its own origin, so an ad's scripts can't see the page, the browser's key, or the posts, and can't post as anyone. This matters because a non-extractable key can still be *used* by any script on its page. The box never gets same-origin with the gateway, and can't move the reader to another page. The ad file also gets the sandbox as a response header, so opening it directly is just as locked.
+- The main page keeps its strict CSP. Only the ad box has a looser one.
+- The box is told nothing about the reader or the page (no referrer, no thread name, no identity).
+- Ads are labeled "Ad". They are never placed among posts or comments, and never change the order of anything.
+- No ads on sign-up, pairing, or seed-word pages, or on any page of a private journal.
+- **Honest limit:** some ad networks don't allow being in a box. Those won't work here. And an operator can always change their own copy of the code, so these rules bind our program, not a dishonest gateway (§4.4).
+
 ---
 
 ## 4. Identity
