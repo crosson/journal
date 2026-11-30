@@ -107,6 +107,7 @@ Both clients wrap the same core library.
 - There are three fixed slots: top, side, and bottom. To turn one on, the operator puts the ad network's HTML in a file for that slot. No code changes.
 - **Ads run in a locked box.** Each slot is a sandboxed iframe with its own origin, so an ad's scripts can't see the page, the browser's key, or the posts, and can't post as anyone. This matters because a non-extractable key can still be *used* by any script on its page. The box never gets same-origin with the gateway, and can't move the reader to another page. The ad file also gets the sandbox as a response header, so opening it directly is just as locked.
 - The main page keeps its strict CSP. Only the ad box has a looser one.
+- **Clicking an ad opens an ordinary new tab.** Our pages cut the link between the two tabs (`Cross-Origin-Opener-Policy`), so the new tab can't move the reader's page. Browsers only obey this over HTTPS, so a gateway with ads should use it.
 - The box is told nothing about the reader or the page (no referrer, no thread name, no identity).
 - Ads are labeled "Ad". They are never placed among posts or comments, and never change the order of anything.
 - No ads on sign-up, pairing, or seed-word pages, or on any page of a private journal.
