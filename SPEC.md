@@ -91,13 +91,13 @@ Both clients wrap the same core library.
 - The operator picks journals by link. Visitors can't make a gateway follow anything. A link holding an invite secret is refused, so no secret sits on a web server.
 - Everything it gets is checked like any entry from any peer. Its pages are read-only: only `GET` and `HEAD`, no cookies, and no form but search. Until pairing is built, a visitor can change nothing.
 - **Search** is the costliest thing a visitor can ask for, so on the web it takes a few words only, and one search runs at a time. Others are asked to try again.
-- **Floods:** it caps open connections, and times out slow ones. A proxy or CDN in front can filter traffic, but must not store pages (§9.6).
+- **Floods:** it caps open connections, in all and from each address (an IPv6 /64 counts as one). Each connection carries one request, of about 32 KB at most. A visitor gets 10 seconds to ask and be answered, then 60 to read the answer. Reads wait in a short line, so many visitors can't pile up work. Nothing about a visitor is kept once their connection ends. A proxy or CDN in front can filter traffic, but must not store pages (§9.6).
 - **Honest limit:** a dishonest gateway can leave posts out, or show wrong words on its own pages. It can't put them into the journal: the app checks every signature, so anyone can compare.
 
 **Fits many hosts** (a home box, a small VPS, a container, behind another web server):
 - It speaks plain HTTP on one port. The host or a reverse proxy in front does TLS. Posting needs HTTPS, because browsers only give WebCrypto to secure pages.
 - It works at the root of a site or under a path (`example.com/forum/`).
-- Settings come from one small file, and environment variables can override them: site name, address and port to listen on, public address, path, data folder, links of the journals to show.
+- Settings come from one small file, and environment variables can override them: site name, address and port to listen on, public address, path, data folder, links of the journals to show, connection caps.
 - **Nothing is shown until listed.** The operator lists each journal to show. A private journal is never shown to someone not signed in (§6.7), even if listed.
 - It needs a process that stays running, a disk that is kept, and outgoing UDP. No open UDP port is needed (§14.2). Hosts that only serve files, or that stop the program between requests, can't run it.
 - **Its own look:** operators can set a site name and add a CSS file, a header, and a footer. The header and footer are HTML with no scripts; the strict CSP still holds.
