@@ -11,7 +11,10 @@
 //! journals = jrnl:01ab…?peer=cd…
 //! journals = jrnl:01ef…?peer=cd…
 //! connections = 256
-//! connections_each = 16
+//! connections_each = 64
+//! css = /etc/journal-web/site.css
+//! header = /etc/journal-web/header.html
+//! footer = /etc/journal-web/footer.html
 //! ```
 
 use std::fmt;
@@ -22,8 +25,9 @@ use journal_daemon::home::default_home;
 use journal_daemon::links::{Link, read_link};
 
 use crate::limits::Limits;
+use crate::look::LookFiles;
 
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 11] = [
     "name",
     "address",
     "port",
@@ -32,6 +36,9 @@ const KEYS: [&str; 8] = [
     "journals",
     "connections",
     "connections_each",
+    "css",
+    "header",
+    "footer",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +57,7 @@ pub struct Settings {
     /// Connections at once from one address; 0 means no cap. This computer
     /// isn't counted. Use 0 behind a proxy on another one.
     pub connections_each: usize,
+    pub look: LookFiles,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -138,6 +146,7 @@ struct Found {
     journals: Vec<Link>,
     connections: Option<usize>,
     connections_each: Option<usize>,
+    look: LookFiles,
 }
 
 impl Found {
@@ -153,6 +162,9 @@ impl Found {
             "connections_each" => {
                 self.connections_each = Some(whole_number(value, "connections_each", 0)?);
             }
+            "css" => self.look.css = file(value),
+            "header" => self.look.header = file(value),
+            "footer" => self.look.footer = file(value),
             other => return Err(SettingsError::UnknownKey(other.to_string())),
         }
         Ok(())
@@ -174,6 +186,7 @@ impl Found {
             journals: self.journals,
             connections: self.connections.unwrap_or(limits.total),
             connections_each: self.connections_each.unwrap_or(limits.each),
+            look: self.look,
         })
     }
 }
@@ -185,6 +198,14 @@ fn default_data() -> Option<PathBuf> {
 
 fn bad(key: &'static str) -> SettingsError {
     SettingsError::BadValue(key)
+}
+
+/// An empty value means no file.
+fn file(value: &str) -> Option<PathBuf> {
+    match value {
+        "" => None,
+        path => Some(PathBuf::from(path)),
+    }
 }
 
 /// A number from `least` to 100,000.
@@ -248,13 +269,14 @@ mod tests {
         assert_eq!((settings.port, settings.path.as_str()), (8080, ""));
         assert!(settings.journals.is_empty());
         let limits = (settings.connections, settings.connections_each);
-        assert_eq!(limits, (256, 16));
+        assert_eq!(limits, (256, 64));
     }
 
     #[test]
     fn reads_every_key() {
         let text = "# mine\n\nname = A = B\naddress=0.0.0.0\nport = 99\npath = /forum/\n\
-                    data = /d\nconnections = 9\nconnections_each = 0\n";
+                    data = /d\nconnections = 9\nconnections_each = 0\n\
+                    css = /a.css\nheader = /h.html\nfooter =\n";
         let settings = read(text, no_env).unwrap();
         assert_eq!(settings.name, "A = B");
         assert_eq!(settings.address, IpAddr::V4(Ipv4Addr::UNSPECIFIED));
@@ -262,6 +284,12 @@ mod tests {
         assert_eq!(settings.data, PathBuf::from("/d"));
         let limits = (settings.connections, settings.connections_each);
         assert_eq!(limits, (9, 0));
+        let look = LookFiles {
+            css: Some(PathBuf::from("/a.css")),
+            header: Some(PathBuf::from("/h.html")),
+            footer: None,
+        };
+        assert_eq!(settings.look, look);
     }
 
     #[test]

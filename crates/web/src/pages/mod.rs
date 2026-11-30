@@ -23,6 +23,7 @@ use tokio::sync::Semaphore;
 
 use crate::html::escape;
 use crate::limits::{LimitedListener, Limits};
+use crate::look::Look;
 use crate::shown::Shown;
 
 const STYLE: &str = include_str!("../style.css");
@@ -41,6 +42,7 @@ pub struct Site {
     /// Empty, or like "/forum" (see `Settings`).
     pub path: String,
     pub journals: Vec<Shown>,
+    pub look: Look,
     /// Lets one search run at a time.
     searching: Arc<Semaphore>,
     /// Lets so many reads wait or run at once.
@@ -48,11 +50,12 @@ pub struct Site {
 }
 
 impl Site {
-    pub fn new(name: &str, path: &str, journals: Vec<Shown>) -> Site {
+    pub fn new(name: &str, path: &str, journals: Vec<Shown>, look: Look) -> Site {
         Site {
             name: name.to_string(),
             path: path.to_string(),
             journals,
+            look,
             searching: Arc::new(Semaphore::new(1)),
             reading: Arc::new(Semaphore::new(MAX_READS)),
         }
@@ -86,6 +89,7 @@ pub fn router(site: Arc<Site>) -> Router {
     let mut router = Router::new()
         .route(&front, get(front_page))
         .route(&format!("{path}/style.css"), get(style))
+        .route(&format!("{path}/site.css"), get(site_style))
         .route(&format!("{path}/j/{{journal}}"), get(journal::journal_page))
         .route(
             &format!("{path}/j/{{journal}}/t/{{topic}}"),
@@ -220,17 +224,31 @@ async fn style() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STYLE)
 }
 
+/// The operator's style sheet, if there is one.
+async fn site_style(State(site): State<Arc<Site>>) -> Response {
+    if site.look.css.is_empty() {
+        return missing(&site);
+    }
+    let kind = [(header::CONTENT_TYPE, "text/css; charset=utf-8")];
+    (kind, site.look.css.clone()).into_response()
+}
+
 /// A page around `main`, which is already safe HTML.
 fn page(site: &Site, title: &str, main: &str) -> Response {
     let title = escape(title);
     let name = escape(&site.name);
     let path = &site.path;
+    let own_style = match site.look.css.is_empty() {
+        true => String::new(),
+        false => format!("<link rel=\"stylesheet\" href=\"{path}/site.css\">\n"),
+    };
+    let Look { header, footer, .. } = &site.look;
     Html(format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <title>{title}</title>\n<link rel=\"stylesheet\" href=\"{path}/style.css\">\n\
-         </head>\n<body>\n<header><a href=\"{path}/\">{name}</a></header>\n\
-         <main>\n{main}\n</main>\n</body>\n</html>\n"
+         {own_style}</head>\n<body>\n{header}<header><a href=\"{path}/\">{name}</a></header>\n\
+         <main>\n{main}\n</main>\n{footer}</body>\n</html>\n"
     ))
     .into_response()
 }

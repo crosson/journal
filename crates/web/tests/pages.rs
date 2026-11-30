@@ -10,8 +10,9 @@ use journal_daemon::hex::digest_hex;
 use journal_daemon::server::Server;
 use journal_daemon::{Home, Network, journals};
 use journal_web::keyless::must_hold_no_keys;
+use journal_web::look::Look;
 use journal_web::shown::pick;
-use support::{ask, home, new_journal, shown, site};
+use support::{ask, home, new_journal, shown, site, site_with};
 
 #[tokio::test]
 async fn the_front_page_lists_journals_as_plain_text() {
@@ -69,6 +70,39 @@ async fn a_path_goes_in_every_link() {
     assert!(moved.contains("location: /forum/"));
     let root = ask(&site("", Vec::new()), "GET /").await;
     assert!(root.contains("href=\"/style.css\""));
+}
+
+#[tokio::test]
+async fn the_operators_look_is_on_every_page_within_the_csp() {
+    let look = Look {
+        css: "body { color: red }".to_string(),
+        header: "<p>Our club</p>".to_string(),
+        footer: "<p>Call <a href=\"https://x.example\">us</a></p>".to_string(),
+    };
+    let site = site_with("/f", Vec::new(), look);
+    for request in ["GET /f/", "GET /nope"] {
+        let answer = ask(&site, request).await;
+        let own = answer.find("href=\"/f/site.css\"").unwrap();
+        assert!(answer.find("href=\"/f/style.css\"").unwrap() < own);
+        let header = answer.find("<p>Our club</p>").unwrap();
+        let main = answer.find("<main>").unwrap();
+        let footer = answer.find("<p>Call <a").unwrap();
+        assert!(own < header && header < main && main < footer);
+        assert!(answer.contains("default-src 'none'; style-src 'self'"));
+    }
+    let css = ask(&site, "GET /f/site.css").await;
+    assert!(css.contains("body { color: red }") && css.contains("content-type: text/css"));
+}
+
+#[tokio::test]
+async fn no_look_means_no_extra_style_sheet() {
+    let site = site("", Vec::new());
+    assert!(!ask(&site, "GET /").await.contains("site.css"));
+    assert!(
+        ask(&site, "GET /site.css")
+            .await
+            .starts_with("HTTP/1.1 404")
+    );
 }
 
 /// Three journals, the last one private; only the first and last listed.

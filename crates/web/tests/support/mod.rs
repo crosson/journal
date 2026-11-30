@@ -12,6 +12,7 @@ use journal_daemon::info::description_of;
 use journal_daemon::journals::{OpenJournal, create_with, share};
 use journal_daemon::{Home, known_peers};
 use journal_web::limits::Limits;
+use journal_web::look::Look;
 use journal_web::names::NameCache;
 use journal_web::pages::{Site, serve};
 use journal_web::shown::Shown;
@@ -19,7 +20,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 pub fn site(path: &str, journals: Vec<Shown>) -> Arc<Site> {
-    Arc::new(Site::new("My <Site>", path, journals))
+    site_with(path, journals, Look::default())
+}
+
+pub fn site_with(path: &str, journals: Vec<Shown>, look: Look) -> Arc<Site> {
+    Arc::new(Site::new("My <Site>", path, journals, look))
 }
 
 pub fn home(dir: &Path) -> Home {

@@ -10,6 +10,7 @@ use journal_daemon::server::Server;
 use journal_daemon::{Home, Network};
 use journal_web::keyless::must_hold_no_keys;
 use journal_web::limits::Limits;
+use journal_web::look::Look;
 use journal_web::pages::{Site, serve};
 use journal_web::settings::Settings;
 use journal_web::shown::pick;
@@ -32,6 +33,7 @@ async fn run() -> Result<(), String> {
         std::env::var(name).ok()
     })
     .map_err(|e| e.to_string())?;
+    let look = Look::load(&settings.look).map_err(|e| e.to_string())?;
     let home = Home::at(settings.data.clone());
     must_hold_no_keys(&home)?;
     let mut server = Server::start(&home, Network::Internet)
@@ -45,12 +47,12 @@ async fn run() -> Result<(), String> {
             eprintln!("could not follow {}: {error}", digest_hex(&link.journal));
         }
     }
-    let result = serve_pages(&settings, &server).await;
+    let result = serve_pages(&settings, look, &server).await;
     let closed = server.close(&home).await.map_err(|e| e.to_string());
     result.and(closed)
 }
 
-async fn serve_pages(settings: &Settings, server: &Server) -> Result<(), String> {
+async fn serve_pages(settings: &Settings, look: Look, server: &Server) -> Result<(), String> {
     let wanted: Vec<Id> = settings.journals.iter().map(|l| l.journal).collect();
     let picked = pick(server.served(), &wanted);
     for problem in &picked.problems {
@@ -59,7 +61,7 @@ async fn serve_pages(settings: &Settings, server: &Server) -> Result<(), String>
     for journal in &picked.shown {
         println!("showing {}", journal.name);
     }
-    let site = Site::new(&settings.name, &settings.path, picked.shown);
+    let site = Site::new(&settings.name, &settings.path, picked.shown, look);
     let listener = TcpListener::bind((settings.address, settings.port))
         .await
         .map_err(|e| format!("could not listen on port {}: {e}", settings.port))?;

@@ -33,7 +33,8 @@ impl Default for Limits {
     fn default() -> Limits {
         Limits {
             total: 256,
-            each: 16,
+            // A school or a phone network can share one address.
+            each: 64,
             spare_this_computer: true,
             to_ask: Duration::from_secs(10),
             to_read: Duration::from_secs(60),
