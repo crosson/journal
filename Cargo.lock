@@ -2722,6 +2722,8 @@ dependencies = [
  "axum",
  "journal-core",
  "journal-daemon",
+ "journal-store",
+ "journal-sync",
  "tempfile",
  "tokio",
 ]

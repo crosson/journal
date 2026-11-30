@@ -5,16 +5,18 @@ use journal_core::Id;
 use journal_daemon::hex::digest_hex;
 use journal_daemon::info::description_of;
 use journal_daemon::server::Served;
+use journal_sync::net::Shared;
 
 /// A journal anyone may read here.
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     pub id: Id,
     pub name: String,
     pub description: String,
+    /// The journal itself, shared with sync.
+    pub local: Shared,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Picked {
     pub shown: Vec<Shown>,
     /// Listed journals that can't be shown, as "which: why".
@@ -52,5 +54,6 @@ fn pick_one(served: &[Served], id: &Id) -> Result<Shown, String> {
         id: found.id,
         name: found.name.clone(),
         description: description_of(&local.store).map_err(|e| e.to_string())?,
+        local: found.local.clone(),
     })
 }

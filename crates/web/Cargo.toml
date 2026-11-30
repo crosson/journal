@@ -13,6 +13,8 @@ workspace = true
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 journal-core = { version = "0.1.0", path = "../core" }
 journal-daemon = { version = "0.1.0", path = "../daemon" }
+journal-store = { version = "0.1.0", path = "../store" }
+journal-sync = { version = "0.1.0", path = "../sync" }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "signal", "net"] }
 
 [dev-dependencies]

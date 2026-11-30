@@ -1,0 +1,71 @@
+//! A site over real HTTP, and journals to put in it.
+
+// Each test file uses only some of these.
+#![allow(dead_code)]
+
+use std::path::Path;
+use std::sync::Arc;
+
+use journal_core::Seed;
+use journal_core::journal::Knobs;
+use journal_daemon::info::description_of;
+use journal_daemon::journals::{OpenJournal, create_with, share};
+use journal_daemon::{Home, known_peers};
+use journal_web::pages::{Site, router};
+use journal_web::shown::Shown;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+pub fn site(path: &str, journals: Vec<Shown>) -> Arc<Site> {
+    Arc::new(Site {
+        name: "My <Site>".to_string(),
+        path: path.to_string(),
+        journals,
+    })
+}
+
+pub fn home(dir: &Path) -> Home {
+    let home = Home::at(dir.to_path_buf());
+    home.make_folders().unwrap();
+    home
+}
+
+/// A new public journal, open for its founder.
+pub fn new_journal(home: &Home, name: &str, description: &str) -> OpenJournal {
+    let seed = Seed::from_bytes([7; 32]);
+    create_with(home, &seed, name, description, Knobs::defaults(), None).unwrap()
+}
+
+/// The journal as the site shows it.
+pub fn shown(home: &Home, name: &str, open: OpenJournal) -> Shown {
+    let id = open.store.id();
+    let description = description_of(&open.store).unwrap();
+    let peers = known_peers::load(home, &id).unwrap();
+    Shown {
+        id,
+        name: name.to_string(),
+        description,
+        local: share(home, open, peers).unwrap(),
+    }
+}
+
+/// The whole answer, headers and all. `request` is like "GET /".
+pub async fn ask(site: &Arc<Site>, request: &str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let routes = router(site.clone());
+    let serving = tokio::spawn(async move {
+        axum::serve(listener, routes).await.unwrap();
+    });
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    let text = format!("{request} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
+    stream.write_all(text.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    serving.abort();
+    answer
+}
+
+pub fn has_status(answer: &str, status: u16) -> bool {
+    answer.starts_with(&format!("HTTP/1.1 {status}"))
+}

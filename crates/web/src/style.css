@@ -23,3 +23,12 @@ a { color: var(--accent); }
 h2 { margin: 1rem 0 0; font-size: 1.1rem; }
 p { margin: 0.25rem 0; overflow-wrap: anywhere; white-space: pre-line; }
 .quiet { color: var(--quiet); }
+h1 { margin: 1rem 0 0; font-size: 1.4rem; }
+h1 a { color: inherit; text-decoration: none; }
+ul { list-style: none; margin: 1rem 0; padding: 0; }
+.topics { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.topics [aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
+.sorts { font-size: 0.85rem; white-space: normal; }
+.sorts b { color: var(--text); }
+.posts li { padding: 0.6rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.meta { display: block; font-size: 0.85rem; }
