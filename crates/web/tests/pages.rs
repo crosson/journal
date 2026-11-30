@@ -56,6 +56,7 @@ async fn every_answer_carries_the_safety_headers() {
         assert!(answer.contains("x-content-type-options: nosniff"));
         assert!(answer.contains("referrer-policy: no-referrer"));
         assert!(answer.contains("cache-control: no-store"), "{request}");
+        assert!(answer.contains("connection: close"), "{request}");
     }
 }
 

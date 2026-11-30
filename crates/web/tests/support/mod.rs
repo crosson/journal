@@ -11,8 +11,9 @@ use journal_core::journal::Knobs;
 use journal_daemon::info::description_of;
 use journal_daemon::journals::{OpenJournal, create_with, share};
 use journal_daemon::{Home, known_peers};
+use journal_web::limits::Limits;
 use journal_web::names::NameCache;
-use journal_web::pages::{Site, router};
+use journal_web::pages::{Site, serve};
 use journal_web::shown::Shown;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -51,10 +52,7 @@ pub fn shown(home: &Home, name: &str, open: OpenJournal) -> Shown {
 pub async fn ask(site: &Arc<Site>, request: &str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let routes = router(site.clone());
-    let serving = tokio::spawn(async move {
-        axum::serve(listener, routes).await.unwrap();
-    });
+    let serving = tokio::spawn(serve(listener, site.clone(), Limits::default()));
     let mut stream = TcpStream::connect(address).await.unwrap();
     let text = format!("{request} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
     stream.write_all(text.as_bytes()).await.unwrap();

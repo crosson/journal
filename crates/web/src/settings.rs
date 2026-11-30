@@ -10,6 +10,8 @@
 //! data = /var/lib/journal-web
 //! journals = jrnl:01ab…?peer=cd…
 //! journals = jrnl:01ef…?peer=cd…
+//! connections = 256
+//! connections_each = 16
 //! ```
 
 use std::fmt;
@@ -19,7 +21,18 @@ use std::path::{Path, PathBuf};
 use journal_daemon::home::default_home;
 use journal_daemon::links::{Link, read_link};
 
-const KEYS: [&str; 6] = ["name", "address", "port", "path", "data", "journals"];
+use crate::limits::Limits;
+
+const KEYS: [&str; 8] = [
+    "name",
+    "address",
+    "port",
+    "path",
+    "data",
+    "journals",
+    "connections",
+    "connections_each",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -32,6 +45,11 @@ pub struct Settings {
     pub data: PathBuf,
     /// The public journals to follow and show. Others stay off the web.
     pub journals: Vec<Link>,
+    /// Connections at once, from everyone.
+    pub connections: usize,
+    /// Connections at once from one address; 0 means no cap. This computer
+    /// isn't counted. Use 0 behind a proxy on another one.
+    pub connections_each: usize,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -118,6 +136,8 @@ struct Found {
     path: String,
     data: Option<PathBuf>,
     journals: Vec<Link>,
+    connections: Option<usize>,
+    connections_each: Option<usize>,
 }
 
 impl Found {
@@ -129,6 +149,10 @@ impl Found {
             "path" => self.path = clean_path(value)?,
             "data" => self.data = Some(PathBuf::from(value)),
             "journals" => self.journals.extend(links(value)?),
+            "connections" => self.connections = Some(whole_number(value, "connections", 1)?),
+            "connections_each" => {
+                self.connections_each = Some(whole_number(value, "connections_each", 0)?);
+            }
             other => return Err(SettingsError::UnknownKey(other.to_string())),
         }
         Ok(())
@@ -140,6 +164,7 @@ impl Found {
             .filter(|dir| !dir.as_os_str().is_empty())
             .or_else(default_data)
             .ok_or(SettingsError::NoDataFolder)?;
+        let limits = Limits::default();
         Ok(Settings {
             name: self.name.unwrap_or_else(|| "Journals".to_string()),
             address: self.address.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
@@ -147,6 +172,8 @@ impl Found {
             path: self.path,
             data,
             journals: self.journals,
+            connections: self.connections.unwrap_or(limits.total),
+            connections_each: self.connections_each.unwrap_or(limits.each),
         })
     }
 }
@@ -158,6 +185,14 @@ fn default_data() -> Option<PathBuf> {
 
 fn bad(key: &'static str) -> SettingsError {
     SettingsError::BadValue(key)
+}
+
+/// A number from `least` to 100,000.
+fn whole_number(value: &str, key: &'static str, least: usize) -> Result<usize, SettingsError> {
+    match value.parse() {
+        Ok(number) if (least..=100_000).contains(&number) => Ok(number),
+        _ => Err(bad(key)),
+    }
 }
 
 /// "/forum/" and "forum" become "/forum"; "/" becomes "". Only plain
@@ -212,17 +247,21 @@ mod tests {
         assert_eq!(settings.address, IpAddr::V4(Ipv4Addr::LOCALHOST));
         assert_eq!((settings.port, settings.path.as_str()), (8080, ""));
         assert!(settings.journals.is_empty());
+        let limits = (settings.connections, settings.connections_each);
+        assert_eq!(limits, (256, 16));
     }
 
     #[test]
     fn reads_every_key() {
         let text = "# mine\n\nname = A = B\naddress=0.0.0.0\nport = 99\npath = /forum/\n\
-                    data = /d\n";
+                    data = /d\nconnections = 9\nconnections_each = 0\n";
         let settings = read(text, no_env).unwrap();
         assert_eq!(settings.name, "A = B");
         assert_eq!(settings.address, IpAddr::V4(Ipv4Addr::UNSPECIFIED));
         assert_eq!((settings.port, settings.path.as_str()), (99, "/forum"));
         assert_eq!(settings.data, PathBuf::from("/d"));
+        let limits = (settings.connections, settings.connections_each);
+        assert_eq!(limits, (9, 0));
     }
 
     #[test]
@@ -249,6 +288,8 @@ mod tests {
         assert_eq!(why("# ok\nhello"), SettingsError::BadLine(2));
         assert_eq!(why("prot = 1"), SettingsError::UnknownKey("prot".into()));
         assert_eq!(why("port = 99999"), bad("port"));
+        assert_eq!(why("connections = 0"), bad("connections"));
+        assert_eq!(why("connections_each = -1"), bad("connections_each"));
         assert_eq!(why("address = here"), bad("address"));
         assert_eq!(why("journals = RC Club"), SettingsError::BadLink);
         let missing = Settings::load(Some(Path::new("/no/such/file")), no_env);

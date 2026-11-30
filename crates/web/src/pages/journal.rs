@@ -57,7 +57,7 @@ async fn posts_page(
     let listing = Listing::read(query.as_deref());
     let now = now_ms();
     let cache = journal.names.clone();
-    let read = read_journal(journal, move |local| {
+    let read = read_journal(site, journal, move |local| {
         contents(&local.store, topic, listing, cache.get(local), now)
     })
     .await;

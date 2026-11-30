@@ -97,7 +97,7 @@ async fn found_page(site: &Site, journal: &Shown, ask: Ask) -> Response {
     let now = now_ms();
     let cache = journal.names.clone();
     let asked = ask.clone();
-    let read = read_journal(journal, move |local| {
+    let read = read_journal(site, journal, move |local| {
         // Held until the search ends, even if the visitor goes away.
         let _turn = turn;
         contents(&local.store, &asked, cache.get(local), now)

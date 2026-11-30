@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 //! The web gateway: a peer that also shows journals as web pages (SPEC §3).
 
+pub mod capped;
 pub mod html;
 pub mod keyless;
+pub mod limits;
 pub mod listing;
 pub mod names;
 pub mod pages;

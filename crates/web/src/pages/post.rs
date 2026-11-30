@@ -112,7 +112,7 @@ pub async fn post_page(
     let asked = Ask::read(query.as_deref());
     let now = now_ms();
     let cache = journal.names.clone();
-    let read = read_journal(journal, move |local| {
+    let read = read_journal(&site, journal, move |local| {
         contents(&local.store, &id, asked, cache.get(local), now)
     });
     let contents = match read.await {

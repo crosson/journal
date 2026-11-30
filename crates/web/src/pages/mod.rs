@@ -5,6 +5,7 @@ mod parts;
 mod post;
 mod search;
 
+use std::io;
 use std::sync::Arc;
 
 use axum::Router;
@@ -17,9 +18,11 @@ use axum::routing::get;
 use journal_daemon::DaemonError;
 use journal_daemon::hex::{id_from_hex, id_to_hex};
 use journal_sync::session::Local;
+use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
 use crate::html::escape;
+use crate::limits::{LimitedListener, Limits};
 use crate::shown::Shown;
 
 const STYLE: &str = include_str!("../style.css");
@@ -27,6 +30,10 @@ const STYLE: &str = include_str!("../style.css");
 /// Nothing may load, run, or frame a page, but our own style sheet.
 const CSP: &str = "default-src 'none'; style-src 'self'; base-uri 'none'; \
                    form-action 'self'; frame-ancestors 'none'";
+
+/// Reads wait for the journal's lock on a thread of their own, and go on
+/// even if the visitor hangs up. More than this wait their turn first.
+pub const MAX_READS: usize = 16;
 
 /// What every page needs.
 pub struct Site {
@@ -36,6 +43,8 @@ pub struct Site {
     pub journals: Vec<Shown>,
     /// Lets one search run at a time.
     searching: Arc<Semaphore>,
+    /// Lets so many reads wait or run at once.
+    reading: Arc<Semaphore>,
 }
 
 impl Site {
@@ -45,7 +54,13 @@ impl Site {
             path: path.to_string(),
             journals,
             searching: Arc::new(Semaphore::new(1)),
+            reading: Arc::new(Semaphore::new(MAX_READS)),
         }
+    }
+
+    /// The turns reads take. Tests look at it.
+    pub fn reads(&self) -> Arc<Semaphore> {
+        self.reading.clone()
     }
 
     /// The turn each search takes. Tests hold it to make search busy.
@@ -58,6 +73,11 @@ impl Site {
         let id = id_from_hex(id)?;
         self.journals.iter().find(|j| j.id == id)
     }
+}
+
+/// Serve the site until something stops it.
+pub async fn serve(listener: TcpListener, site: Arc<Site>, limits: Limits) -> io::Result<()> {
+    axum::serve(LimitedListener::new(listener, limits), router(site)).await
 }
 
 pub fn router(site: Arc<Site>) -> Router {
@@ -90,6 +110,8 @@ pub fn router(site: Arc<Site>) -> Router {
 
 async fn add_safety_headers(mut response: Response) -> Response {
     let headers = response.headers_mut();
+    // One request each, so a connection can be short (see `limits`).
+    headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
     // Deleted words must not live on in a cache (SPEC §9.6).
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(
@@ -177,12 +199,16 @@ fn journal_head(site: &Site, journal: &Shown, archived: bool, searched: &str) ->
 
 /// Read a journal away from the web threads: sync may hold its lock.
 async fn read_journal<T: Send + 'static>(
+    site: &Site,
     journal: &Shown,
     read: impl FnOnce(&Local) -> Result<T, DaemonError> + Send + 'static,
 ) -> Result<T, DaemonError> {
     let local = journal.local.clone();
     let crashed = || DaemonError::Network("a sync crashed".to_string());
+    let waited = site.reading.clone().acquire_owned().await;
+    let turn = waited.map_err(|_| crashed())?;
     tokio::task::spawn_blocking(move || {
+        let _turn = turn;
         let local = local.lock().map_err(|_| crashed())?;
         read(&local)
     })

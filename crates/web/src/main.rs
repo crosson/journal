@@ -9,7 +9,8 @@ use journal_daemon::hex::digest_hex;
 use journal_daemon::server::Server;
 use journal_daemon::{Home, Network};
 use journal_web::keyless::must_hold_no_keys;
-use journal_web::pages::{Site, router};
+use journal_web::limits::Limits;
+use journal_web::pages::{Site, serve};
 use journal_web::settings::Settings;
 use journal_web::shown::pick;
 use tokio::net::TcpListener;
@@ -66,8 +67,13 @@ async fn serve_pages(settings: &Settings, server: &Server) -> Result<(), String>
         "open http://{}:{}{}/",
         settings.address, settings.port, settings.path
     );
+    let limits = Limits {
+        total: settings.connections,
+        each: settings.connections_each,
+        ..Limits::default()
+    };
     tokio::select! {
-        ended = axum::serve(listener, router(Arc::new(site))) => ended.map_err(|e| e.to_string()),
+        ended = serve(listener, Arc::new(site), limits) => ended.map_err(|e| e.to_string()),
         stopped = wait_for_stop() => stopped,
     }
 }
