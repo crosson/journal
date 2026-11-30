@@ -18,10 +18,11 @@ use crate::session::{
 };
 use crate::wire::{Message, NONCE_LEN, Part, VERSIONS};
 
-/// What we log in with: who we are, our log, and our new admit. A fork's
+/// What we log in with: who we are, our log, and our new admit. With no
+/// `me` we only read, so a private journal turns us away. A fork's
 /// members need no admit: they came with the parent (SPEC §7.1).
 pub struct JoinLogin {
-    pub me: Me,
+    pub me: Option<Me>,
     pub log: Vec<SignedEnvelope>,
     pub admit: Option<SignedEnvelope>,
     /// If it is a fork, fetch its inherited history too: we have no copy
@@ -141,16 +142,10 @@ async fn subscribe(
             // Log heads are for a full sync; a join reads what it needs.
             Message::Hello { .. } | Message::Peers { .. } | Message::LogHeads { .. } => {}
             Message::Challenge { nonce } if our_nonce.is_none() => {
+                let me = login.me.as_ref().ok_or(NetError::Refused)?;
                 let mine = new_nonce().map_err(NetError::Session)?;
                 let admit = login.admit.as_ref().map(|a| a.to_bytes());
-                let auth = make_auth(
-                    &journal,
-                    &nodes,
-                    (&nonce, &mine),
-                    &login.me,
-                    &login.log,
-                    admit,
-                );
+                let auth = make_auth(&journal, &nodes, (&nonce, &mine), me, &login.log, admit);
                 write(send, &[auth]).await?;
                 our_nonce = Some(mine);
             }

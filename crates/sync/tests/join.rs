@@ -66,10 +66,10 @@ fn private() -> Journal {
 
 fn dave_login(admit: SignedEnvelope) -> JoinLogin {
     JoinLogin {
-        me: Me {
+        me: Some(Me {
             identity: DAVE.id(),
             device: DAVE.device(0),
-        },
+        }),
         log: DAVE.log(),
         admit: Some(admit),
         needs_history: true,

@@ -9,6 +9,7 @@ pub mod delete_local;
 pub mod devices;
 pub mod error;
 pub mod export;
+pub mod follow;
 pub mod fork;
 pub mod fork_join;
 pub mod found;

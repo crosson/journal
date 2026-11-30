@@ -33,6 +33,8 @@ pub enum DaemonError {
     /// Someone picked who isn't a member here.
     NotAMember,
     NoInviteInLink,
+    /// A private journal, which only members may read.
+    PrivateJournal,
     NoSuchInvite,
     /// You already have this journal here.
     AlreadyHere,
@@ -105,6 +107,7 @@ impl fmt::Display for DaemonError {
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
             DaemonError::NotAMember => f.write_str("that person isn't a member here"),
             DaemonError::NoInviteInLink => f.write_str("this link has no invite in it"),
+            DaemonError::PrivateJournal => f.write_str("it is private; only members can read it"),
             DaemonError::NoSuchInvite => {
                 f.write_str("the journal has no invite matching this link")
             }
