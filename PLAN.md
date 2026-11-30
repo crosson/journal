@@ -170,11 +170,13 @@ Built in this order:
 
 - **9a, read-only pages:**
   1. The `web` crate, settings, safety headers, and a front page.
-  2. Topics and post lists.
-  3. One post with its comments, names, and sigils.
-  4. Search.
-  5. The operator's look (CSS, header, footer), and a short hosting guide.
-  6. Boxed ads.
+  2. Follow public journals with no identity and no keys.
+  3. Topics and post lists.
+  4. One post with its comments, names, and sigils.
+  5. Search.
+  6. Caps on connections and slow visitors.
+  7. The operator's look (CSS, header, footer), and a short hosting guide.
+  8. Boxed ads.
 - **9b, pairing and posting** from the browser.
 - **9c, a second desktop** as the same person, and "I lost this device".
 
