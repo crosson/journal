@@ -1,0 +1,82 @@
+#![forbid(unsafe_code)]
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use journal_daemon::server::Server;
+use journal_daemon::{Home, Network};
+use journal_web::pages::{Site, router};
+use journal_web::settings::Settings;
+use journal_web::shown::pick;
+use tokio::net::TcpListener;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("journal-web: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), String> {
+    let file = std::env::args_os().nth(1);
+    let settings = Settings::load(file.as_deref().map(Path::new), |name| {
+        std::env::var(name).ok()
+    })
+    .map_err(|e| e.to_string())?;
+    let home = Home::at(settings.data.clone());
+    let server = Server::start(&home, Network::Internet)
+        .await
+        .map_err(|e| e.to_string())?;
+    for problem in &server.problems {
+        eprintln!("not serving {problem}");
+    }
+    let result = serve_pages(&settings, &server).await;
+    let closed = server.close(&home).await.map_err(|e| e.to_string());
+    result.and(closed)
+}
+
+async fn serve_pages(settings: &Settings, server: &Server) -> Result<(), String> {
+    let picked = pick(server.served(), &settings.journals);
+    for problem in &picked.problems {
+        eprintln!("not showing {problem}");
+    }
+    for journal in &picked.shown {
+        println!("showing {}", journal.name);
+    }
+    let site = Site {
+        name: settings.name.clone(),
+        path: settings.path.clone(),
+        journals: picked.shown,
+    };
+    let listener = TcpListener::bind((settings.address, settings.port))
+        .await
+        .map_err(|e| format!("could not listen on port {}: {e}", settings.port))?;
+    println!(
+        "open http://{}:{}{}/",
+        settings.address, settings.port, settings.path
+    );
+    tokio::select! {
+        ended = axum::serve(listener, router(Arc::new(site))) => ended.map_err(|e| e.to_string()),
+        stopped = wait_for_stop() => stopped,
+    }
+}
+
+/// Ctrl-C, or the stop signal hosts send.
+async fn wait_for_stop() -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut stop = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
+        tokio::select! {
+            pressed = tokio::signal::ctrl_c() => pressed.map_err(|e| e.to_string()),
+            _ = stop.recv() => Ok(()),
+        }
+    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await.map_err(|e| e.to_string())
+}

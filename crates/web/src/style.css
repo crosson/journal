@@ -1,0 +1,25 @@
+:root {
+  color-scheme: dark;
+  --ground: #16181b;
+  --text: #d9dce0;
+  --quiet: #8a9099;
+  --line: #2a2e33;
+  --accent: #7aa2c8;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0 auto;
+  max-width: 50rem;
+  padding: 0 1rem 2rem;
+  background: var(--ground);
+  color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+header { padding: 1rem 0; border-bottom: 1px solid var(--line); }
+a { color: var(--accent); }
+h2 { margin: 1rem 0 0; font-size: 1.1rem; }
+p { margin: 0.25rem 0; overflow-wrap: anywhere; white-space: pre-line; }
+.quiet { color: var(--quiet); }

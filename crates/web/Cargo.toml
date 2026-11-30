@@ -1,0 +1,20 @@
+[package]
+name = "journal-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+journal-core = { version = "0.1.0", path = "../core" }
+journal-daemon = { version = "0.1.0", path = "../daemon" }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "signal", "net"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54", features = ["io-util"] }
