@@ -11,6 +11,7 @@ use journal_core::journal::Knobs;
 use journal_daemon::info::description_of;
 use journal_daemon::journals::{OpenJournal, create_with, share};
 use journal_daemon::{Home, known_peers};
+use journal_web::ads::Ads;
 use journal_web::limits::Limits;
 use journal_web::look::Look;
 use journal_web::names::NameCache;
@@ -24,7 +25,13 @@ pub fn site(path: &str, journals: Vec<Shown>) -> Arc<Site> {
 }
 
 pub fn site_with(path: &str, journals: Vec<Shown>, look: Look) -> Arc<Site> {
-    Arc::new(Site::new("My <Site>", path, journals, look))
+    let ads = Ads::default();
+    Arc::new(Site::new("My <Site>", path, journals, look, ads))
+}
+
+pub fn site_with_ads(path: &str, journals: Vec<Shown>, ads: Ads) -> Arc<Site> {
+    let look = Look::default();
+    Arc::new(Site::new("My <Site>", path, journals, look, ads))
 }
 
 pub fn home(dir: &Path) -> Home {

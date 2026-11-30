@@ -15,6 +15,9 @@
 //! css = /etc/journal-web/site.css
 //! header = /etc/journal-web/header.html
 //! footer = /etc/journal-web/footer.html
+//! ad_top = /etc/journal-web/ad-top.html
+//! ad_side = /etc/journal-web/ad-side.html
+//! ad_bottom = /etc/journal-web/ad-bottom.html
 //! ```
 
 use std::fmt;
@@ -27,7 +30,7 @@ use journal_daemon::links::{Link, read_link};
 use crate::limits::Limits;
 use crate::look::LookFiles;
 
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 14] = [
     "name",
     "address",
     "port",
@@ -39,6 +42,9 @@ const KEYS: [&str; 11] = [
     "css",
     "header",
     "footer",
+    "ad_top",
+    "ad_side",
+    "ad_bottom",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,6 +171,9 @@ impl Found {
             "css" => self.look.css = file(value),
             "header" => self.look.header = file(value),
             "footer" => self.look.footer = file(value),
+            "ad_top" => self.look.ad_top = file(value),
+            "ad_side" => self.look.ad_side = file(value),
+            "ad_bottom" => self.look.ad_bottom = file(value),
             other => return Err(SettingsError::UnknownKey(other.to_string())),
         }
         Ok(())
@@ -276,7 +285,8 @@ mod tests {
     fn reads_every_key() {
         let text = "# mine\n\nname = A = B\naddress=0.0.0.0\nport = 99\npath = /forum/\n\
                     data = /d\nconnections = 9\nconnections_each = 0\n\
-                    css = /a.css\nheader = /h.html\nfooter =\n";
+                    css = /a.css\nheader = /h.html\nfooter =\n\
+                    ad_top = /t.html\nad_side =\nad_bottom = /b.html\n";
         let settings = read(text, no_env).unwrap();
         assert_eq!(settings.name, "A = B");
         assert_eq!(settings.address, IpAddr::V4(Ipv4Addr::UNSPECIFIED));
@@ -288,6 +298,9 @@ mod tests {
             css: Some(PathBuf::from("/a.css")),
             header: Some(PathBuf::from("/h.html")),
             footer: None,
+            ad_top: Some(PathBuf::from("/t.html")),
+            ad_side: None,
+            ad_bottom: Some(PathBuf::from("/b.html")),
         };
         assert_eq!(settings.look, look);
     }

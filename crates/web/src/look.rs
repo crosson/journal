@@ -18,12 +18,15 @@ pub struct Look {
     pub footer: String,
 }
 
-/// Where each part is, if set.
+/// Where each part is, if set. Ads are in `ads`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LookFiles {
     pub css: Option<PathBuf>,
     pub header: Option<PathBuf>,
     pub footer: Option<PathBuf>,
+    pub ad_top: Option<PathBuf>,
+    pub ad_side: Option<PathBuf>,
+    pub ad_bottom: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -57,7 +60,7 @@ impl Look {
     }
 }
 
-fn read(path: Option<&Path>) -> Result<String, LookError> {
+pub fn read(path: Option<&Path>) -> Result<String, LookError> {
     let Some(path) = path else {
         return Ok(String::new());
     };

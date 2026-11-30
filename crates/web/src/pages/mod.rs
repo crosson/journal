@@ -9,9 +9,9 @@ use std::io;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
-use axum::middleware::map_response;
+use axum::middleware::map_response_with_state;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
 
@@ -21,6 +21,7 @@ use journal_sync::session::Local;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
+use crate::ads::{self, Ads};
 use crate::html::escape;
 use crate::limits::{LimitedListener, Limits};
 use crate::look::Look;
@@ -31,6 +32,13 @@ const STYLE: &str = include_str!("../style.css");
 /// Nothing may load, run, or frame a page, but our own style sheet.
 const CSP: &str = "default-src 'none'; style-src 'self'; base-uri 'none'; \
                    form-action 'self'; frame-ancestors 'none'";
+
+/// Added when there are ads: a page may hold their boxes, and only ours.
+const CSP_FOR_ADS: &str = "; frame-src 'self'";
+
+/// Marks an answer that is an ad, for its own safety headers.
+#[derive(Clone)]
+struct AdBox;
 
 /// Reads wait for the journal's lock on a thread of their own, and go on
 /// even if the visitor hangs up. More than this wait their turn first.
@@ -43,6 +51,7 @@ pub struct Site {
     pub path: String,
     pub journals: Vec<Shown>,
     pub look: Look,
+    pub ads: Ads,
     /// Lets one search run at a time.
     searching: Arc<Semaphore>,
     /// Lets so many reads wait or run at once.
@@ -50,12 +59,13 @@ pub struct Site {
 }
 
 impl Site {
-    pub fn new(name: &str, path: &str, journals: Vec<Shown>, look: Look) -> Site {
+    pub fn new(name: &str, path: &str, journals: Vec<Shown>, look: Look, ads: Ads) -> Site {
         Site {
             name: name.to_string(),
             path: path.to_string(),
             journals,
             look,
+            ads,
             searching: Arc::new(Semaphore::new(1)),
             reading: Arc::new(Semaphore::new(MAX_READS)),
         }
@@ -90,6 +100,7 @@ pub fn router(site: Arc<Site>) -> Router {
         .route(&front, get(front_page))
         .route(&format!("{path}/style.css"), get(style))
         .route(&format!("{path}/site.css"), get(site_style))
+        .route(&format!("{path}/ad/{{slot}}"), get(ad))
         .route(&format!("{path}/j/{{journal}}"), get(journal::journal_page))
         .route(
             &format!("{path}/j/{{journal}}/t/{{topic}}"),
@@ -108,20 +119,34 @@ pub fn router(site: Arc<Site>) -> Router {
     }
     router
         .fallback(not_found)
-        .layer(map_response(add_safety_headers))
+        .layer(map_response_with_state(site.clone(), add_safety_headers))
         .with_state(site)
 }
 
-async fn add_safety_headers(mut response: Response) -> Response {
+async fn add_safety_headers(State(site): State<Arc<Site>>, mut response: Response) -> Response {
+    let is_ad = response.extensions().get::<AdBox>().is_some();
     let headers = response.headers_mut();
     // One request each, so a connection can be short (see `limits`).
     headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
     // Deleted words must not live on in a cache (SPEC §9.6).
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(CSP),
-    );
+    let mut csp = match is_ad {
+        true => ads::csp(),
+        false => CSP.to_string(),
+    };
+    if !is_ad && site.ads.any() {
+        csp.push_str(CSP_FOR_ADS);
+    }
+    if let Ok(csp) = HeaderValue::from_str(&csp) {
+        headers.insert(header::CONTENT_SECURITY_POLICY, csp);
+    }
+    if !is_ad {
+        // Else a tab an ad opened could send the reader's page elsewhere.
+        headers.insert(
+            HeaderName::from_static("cross-origin-opener-policy"),
+            HeaderValue::from_static("same-origin"),
+        );
+    }
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -233,6 +258,16 @@ async fn site_style(State(site): State<Arc<Site>>) -> Response {
     (kind, site.look.css.clone()).into_response()
 }
 
+/// What goes in an ad's box.
+async fn ad(State(site): State<Arc<Site>>, Path(slot): Path<String>) -> Response {
+    let Some(html) = site.ads.html(&slot) else {
+        return missing(&site);
+    };
+    let mut response = Html(ads::document(html)).into_response();
+    response.extensions_mut().insert(AdBox);
+    not_listed(response)
+}
+
 /// A page around `main`, which is already safe HTML.
 fn page(site: &Site, title: &str, main: &str) -> Response {
     let title = escape(title);
@@ -243,12 +278,13 @@ fn page(site: &Site, title: &str, main: &str) -> Response {
         false => format!("<link rel=\"stylesheet\" href=\"{path}/site.css\">\n"),
     };
     let Look { header, footer, .. } = &site.look;
+    let [top, side, bottom] = ["top", "side", "bottom"].map(|slot| site.ads.frame(path, slot));
     Html(format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <title>{title}</title>\n<link rel=\"stylesheet\" href=\"{path}/style.css\">\n\
          {own_style}</head>\n<body>\n{header}<header><a href=\"{path}/\">{name}</a></header>\n\
-         <main>\n{main}\n</main>\n{footer}</body>\n</html>\n"
+         {top}<main>\n{main}\n</main>\n{side}{bottom}{footer}</body>\n</html>\n"
     ))
     .into_response()
 }

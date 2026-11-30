@@ -44,6 +44,9 @@ connections_each = 64
 css =
 header =
 footer =
+ad_top =
+ad_side =
+ad_bottom =
 ```
 
 Each one can be a variable too, like `JOURNAL_WEB_PORT=9000`. Variables win.
@@ -146,3 +149,22 @@ Start `journal-web` again after a change.
 `header` and `footer` are HTML. Scripts, pictures, `style="…"`, and anything
 from another site won't load: that is what keeps readers safe. Put styles in
 the `css` file.
+
+## 7. Show ads, if you want
+
+Ads are off until you set one. `ad_top`, `ad_side`, and `ad_bottom` are paths
+to files. Paste the ad network's HTML into each file you want, then start
+`journal-web` again. The top and bottom boxes are 100 pixels tall; the side
+one is 160 wide and 600 tall. To change that, use your `css` file:
+
+```css
+.ad-top iframe { height: 250px; }
+```
+
+- Each ad is in a locked box. It can't see or change your pages. A click
+  opens a new tab.
+- **Use HTTPS.** Without it, a tab an ad opened can send the
+  reader's page somewhere else.
+- Some ad networks don't allow being in a box. Those won't work.
+- The ad network still learns each reader's internet address and browser, and
+  can learn your site's address, but not what page they are on.
