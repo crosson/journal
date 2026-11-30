@@ -84,7 +84,8 @@ Both clients wrap the same core library.
 **Fits many hosts** (a home box, a small VPS, a container, behind another web server):
 - It speaks plain HTTP on one port. The host or a reverse proxy in front does TLS. Posting needs HTTPS, because browsers only give WebCrypto to secure pages.
 - It works at the root of a site or under a path (`example.com/forum/`).
-- Settings come from one small file, and environment variables can override them: port, public address, path, data folder, journals to show.
+- Settings come from one small file, and environment variables can override them: site name, address and port to listen on, public address, path, data folder, journals to show.
+- **Nothing is shown until listed.** The operator lists each journal to show. A private journal is never shown to someone not signed in (§6.7), even if listed.
 - It needs a process that stays running, a disk that is kept, and outgoing UDP. No open UDP port is needed (§14.2). Hosts that only serve files, or that stop the program between requests, can't run it.
 - **Its own look:** operators can set a site name and add a CSS file, a header, and a footer. The header and footer are HTML with no scripts; the strict CSP still holds.
 
