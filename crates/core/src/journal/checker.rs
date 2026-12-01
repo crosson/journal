@@ -197,6 +197,17 @@ impl JournalChecker {
         }
     }
 
+    /// Hold entries that the next full check will judge.
+    pub fn hold(&mut self, entries: &[SignedEnvelope]) {
+        let mut fresh = Vec::new();
+        for entry in entries {
+            if self.entries.insert(entry.id, entry.clone()).is_none() {
+                fresh.push(entry.id);
+            }
+        }
+        self.note_bodies(&fresh);
+    }
+
     /// Check everything again, e.g. after identity logs change.
     pub fn check_all(
         &mut self,
