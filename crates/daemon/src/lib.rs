@@ -32,6 +32,7 @@ pub mod node_key;
 pub mod notices;
 pub mod offline;
 pub mod pair_code;
+pub mod pairing;
 pub mod peer;
 pub mod people_search;
 pub mod petnames;
