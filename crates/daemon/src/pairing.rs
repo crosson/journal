@@ -27,7 +27,7 @@ const SITES_TEMP_FILE: &str = "paired_sites.json.new";
 const MAX_SITES_BYTES: u64 = 1024 * 1024;
 
 /// What a browser may do: everything but moderate (SPEC §4.4).
-const WEB_ACTIONS: [Action; 6] = [
+pub const WEB_ACTIONS: [Action; 6] = [
     Action::Post,
     Action::Comment,
     Action::Star,

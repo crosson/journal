@@ -52,6 +52,7 @@ pub mod turn_off;
 pub mod votes;
 pub mod waiting;
 pub mod web_mentions;
+pub mod web_signup;
 pub mod web_write;
 pub mod write;
 

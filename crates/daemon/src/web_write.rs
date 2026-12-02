@@ -288,7 +288,7 @@ fn check_chain(store: &JournalStore, key: &PublicKey, last: Option<Id>) -> Resul
     }
 }
 
-fn shown_or_held(store: &JournalStore, id: &Id) -> HandedIn {
+pub(crate) fn shown_or_held(store: &JournalStore, id: &Id) -> HandedIn {
     match store.viewer().status(id) {
         Status::Held => HandedIn::Held,
         _ => HandedIn::Shown,

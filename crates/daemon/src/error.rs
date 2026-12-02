@@ -45,6 +45,8 @@ pub enum DaemonError {
     NoSuchEntry,
     /// Only the author may edit or delete.
     NotYourEntry,
+    /// Signing up on the web needs a journal anyone may join, for now.
+    NeedsInvite,
     /// Someone picked who isn't a member here.
     NotAMember,
     NoInviteInLink,
@@ -137,6 +139,7 @@ impl fmt::Display for DaemonError {
             DaemonError::NotForWeb => f.write_str("a browser can't write that here"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
             DaemonError::NoSuchEntry => f.write_str("there is no such post or comment"),
+            DaemonError::NeedsInvite => f.write_str("this journal needs an invite to join"),
             DaemonError::NotYourEntry => {
                 f.write_str("you can only change your own posts and comments")
             }
