@@ -30,8 +30,11 @@ async function startPairing(box) {
 }
 
 function show(box, hex, found) {
-  drawSigil(document.getElementById("pair-sigil"), found.key_sigil);
-  text("pair-key-name", found.key_name);
+  // Before the yes, the key's own picture, to match in the app. After it,
+  // the person this browser writes as.
+  const paired = found.state === "paired";
+  drawSigil(document.getElementById("pair-sigil"), paired ? found.person.sigil : found.key_sigil);
+  text("pair-key-name", paired ? who(found.person) : found.key_name);
   const waiting = found.state === "waiting";
   document.getElementById("pair-code-part").hidden = !waiting;
   document.getElementById("pair-again").hidden = found.state === "paired" || waiting;
@@ -41,7 +44,7 @@ function show(box, hex, found) {
     text("pair-state", "Waiting for your app to say yes…");
     keepAsking(box, hex);
   } else if (found.state === "paired") {
-    text("pair-state", `Paired. This browser posts as ${who(found.person)} until ${dateText(found.expires)}.`);
+    text("pair-state", `Paired. This browser posts as you, above, until ${dateText(found.expires)}.`);
   } else if (found.state === "ran_out") {
     text("pair-state", "This browser's pairing ran out. Start over to pair it again.");
   } else {
