@@ -53,6 +53,8 @@ pub enum DaemonError {
     OpenAndPrivate,
     /// Not a journal link.
     BadLink(String),
+    /// A pair code that can't be read, and why.
+    BadPairCode(&'static str),
     /// A peer typed wrong.
     BadPeer(String),
     BadNodeKeyFile,
@@ -137,6 +139,7 @@ impl fmt::Display for DaemonError {
                 f.write_str("a private journal can't let anyone in; pick invite or approval")
             }
             DaemonError::BadLink(link) => write!(f, "this is not a journal link: {link}"),
+            DaemonError::BadPairCode(why) => write!(f, "this pair code won't work: {why}"),
             DaemonError::BadPeer(text) => write!(
                 f,
                 "not a peer: {text} (use NODE_ID, NODE_ID@IP:PORT, or IP:PORT with join)"
