@@ -170,11 +170,8 @@ fn writable<'a>(
         .ok_or_else(|| Box::new(missing(site)))?;
     let origin = headers.get(header::ORIGIN).map(|v| v.as_bytes());
     if site.public.is_empty() || origin != Some(site.public.as_bytes()) {
-        return Err(Box::new(problem(
-            StatusCode::FORBIDDEN,
-            "bad",
-            "please write from this site's own pages",
-        )));
+        let why = wrong_origin(&site.public, origin);
+        return Err(Box::new(problem(StatusCode::FORBIDDEN, "bad", &why)));
     }
     let kind = headers.get(header::CONTENT_TYPE).map(|v| v.as_bytes());
     if !kind.is_some_and(|k| k.starts_with(b"application/json")) {
@@ -188,6 +185,21 @@ fn writable<'a>(
         )));
     }
     Ok(journal)
+}
+
+/// Says both addresses, so an operator who set `public` wrong can see it.
+fn wrong_origin(public: &str, origin: Option<&[u8]>) -> String {
+    let came: String = origin
+        .map(String::from_utf8_lossy)
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(100)
+        .collect();
+    format!(
+        "please write from this site's own pages: this site is set up as '{public}', \
+         but this page is at '{came}'"
+    )
 }
 
 /// A "too many" answer, if this address or the site used up its hour.

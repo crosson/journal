@@ -369,3 +369,21 @@ async fn the_write_page_runs_our_script_and_has_no_ads() {
         assert!(has_status(&page, 404), "{odd}");
     }
 }
+
+#[tokio::test]
+async fn a_wrong_origin_is_named_so_the_operator_can_fix_it() {
+    let setup = setup();
+    let site = writing_site(&setup);
+    let path = format!("POST /j/{}/prepare", id_to_hex(&setup.journal));
+    let headers = [
+        ("Origin", "http://127.0.0.1:8080"),
+        ("Content-Type", "application/json"),
+    ];
+    let words = new_post(&setup, None, "x").to_string();
+    let answer = send(&site, &path, &headers, &words, big_limits()).await;
+    let why = answer_json(&answer)["why"].as_str().unwrap().to_string();
+    assert!(
+        why.contains(ORIGIN) && why.contains("http://127.0.0.1:8080"),
+        "{why}"
+    );
+}
