@@ -47,7 +47,13 @@ footer =
 ad_top =
 ad_side =
 ad_bottom =
+writing = off
+public =
 ```
+
+`writing = paired` lets people pair a browser with their app and post from
+it. It needs HTTPS and a site of its own, so set `public` to the site's
+address, like `public = https://forum.example.com`, and leave `path` as `/`.
 
 Each one can be a variable too, like `JOURNAL_WEB_PORT=9000`. Variables win.
 `PORT` also works, since many hosts set it. The data folder must be its own:

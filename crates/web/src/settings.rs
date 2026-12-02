@@ -18,6 +18,8 @@
 //! ad_top = /etc/journal-web/ad-top.html
 //! ad_side = /etc/journal-web/ad-side.html
 //! ad_bottom = /etc/journal-web/ad-bottom.html
+//! writing = paired
+//! public = https://forum.example.com
 //! ```
 
 use std::fmt;
@@ -30,7 +32,7 @@ use journal_daemon::links::{Link, read_link};
 use crate::limits::Limits;
 use crate::look::LookFiles;
 
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 16] = [
     "name",
     "address",
     "port",
@@ -45,6 +47,8 @@ const KEYS: [&str; 14] = [
     "ad_top",
     "ad_side",
     "ad_bottom",
+    "writing",
+    "public",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +68,18 @@ pub struct Settings {
     /// isn't counted. Use 0 behind a proxy on another one.
     pub connections_each: usize,
     pub look: LookFiles,
+    pub writing: Writing,
+    /// Like "https://forum.example.com": no slash at the end. May be empty
+    /// while writing is off.
+    pub public: String,
+}
+
+/// Who may write through this site (SPEC §3). Sign-ups come later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Writing {
+    Off,
+    /// People who pair a browser with their app.
+    Paired,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -79,6 +95,10 @@ pub enum SettingsError {
     BadLink,
     InviteInLink,
     NoDataFolder,
+    /// Writing needs `public` to start with https://.
+    WritingNeedsHttps,
+    /// Writing needs a site of its own, not a path.
+    WritingUnderPath,
 }
 
 impl fmt::Display for SettingsError {
@@ -93,6 +113,12 @@ impl fmt::Display for SettingsError {
             ),
             SettingsError::BadValue(key) => write!(f, "the value of '{key}' doesn't work"),
             SettingsError::NoDataFolder => f.write_str("please set 'data' to your data folder"),
+            SettingsError::WritingNeedsHttps => f.write_str(
+                "writing needs 'public' set to this site's https:// address, like https://forum.example.com",
+            ),
+            SettingsError::WritingUnderPath => f.write_str(
+                "writing needs a site of its own: it can't be on when 'path' is set",
+            ),
         }
     }
 }
@@ -153,6 +179,8 @@ struct Found {
     connections: Option<usize>,
     connections_each: Option<usize>,
     look: LookFiles,
+    writing: Option<Writing>,
+    public: String,
 }
 
 impl Found {
@@ -174,6 +202,8 @@ impl Found {
             "ad_top" => self.look.ad_top = file(value),
             "ad_side" => self.look.ad_side = file(value),
             "ad_bottom" => self.look.ad_bottom = file(value),
+            "writing" => self.writing = Some(writing(value)?),
+            "public" => self.public = public(value)?,
             other => return Err(SettingsError::UnknownKey(other.to_string())),
         }
         Ok(())
@@ -186,6 +216,15 @@ impl Found {
             .or_else(default_data)
             .ok_or(SettingsError::NoDataFolder)?;
         let limits = Limits::default();
+        let writing = self.writing.unwrap_or(Writing::Off);
+        if writing != Writing::Off {
+            if !self.public.starts_with("https://") {
+                return Err(SettingsError::WritingNeedsHttps);
+            }
+            if !self.path.is_empty() {
+                return Err(SettingsError::WritingUnderPath);
+            }
+        }
         Ok(Settings {
             name: self.name.unwrap_or_else(|| "Journals".to_string()),
             address: self.address.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
@@ -196,6 +235,8 @@ impl Found {
             connections: self.connections.unwrap_or(limits.total),
             connections_each: self.connections_each.unwrap_or(limits.each),
             look: self.look,
+            writing,
+            public: self.public,
         })
     }
 }
@@ -244,6 +285,31 @@ fn clean_path(value: &str) -> Result<String, SettingsError> {
     Ok(path)
 }
 
+fn writing(value: &str) -> Result<Writing, SettingsError> {
+    match value {
+        "off" => Ok(Writing::Off),
+        "paired" => Ok(Writing::Paired),
+        _ => Err(bad("writing")),
+    }
+}
+
+/// `http(s)://host[:port]`, nothing after. A slash at the end is dropped.
+fn public(value: &str) -> Result<String, SettingsError> {
+    let value = value.strip_suffix('/').unwrap_or(value);
+    if value.is_empty() {
+        return Ok(String::new());
+    }
+    let host = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"))
+        .ok_or(bad("public"))?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']');
+    if host.is_empty() || !host.chars().all(plain) {
+        return Err(bad("public"));
+    }
+    Ok(value.to_ascii_lowercase())
+}
+
 /// Links, with commas between them.
 fn links(value: &str) -> Result<Vec<Link>, SettingsError> {
     let mut found = Vec::new();
@@ -279,6 +345,45 @@ mod tests {
         assert!(settings.journals.is_empty());
         let limits = (settings.connections, settings.connections_each);
         assert_eq!(limits, (256, 64));
+        assert_eq!(
+            (settings.writing, settings.public.as_str()),
+            (Writing::Off, "")
+        );
+    }
+
+    #[test]
+    fn writing_needs_https_and_a_site_of_its_own() {
+        let why = |text: &str| read(text, no_env).unwrap_err();
+        assert_eq!(why("writing = paired"), SettingsError::WritingNeedsHttps);
+        let http = "writing = paired\npublic = http://forum.example.com";
+        assert_eq!(why(http), SettingsError::WritingNeedsHttps);
+        let under = "writing = paired\npublic = https://example.com\npath = /forum";
+        assert_eq!(why(under), SettingsError::WritingUnderPath);
+        assert_eq!(why("writing = anyone"), bad("writing"));
+        assert_eq!(why("writing = yes"), bad("writing"));
+
+        let good = "data = /d\nwriting = paired\npublic = https://Forum.Example.com:8443/";
+        let settings = read(good, no_env).unwrap();
+        assert_eq!(settings.writing, Writing::Paired);
+        assert_eq!(settings.public, "https://forum.example.com:8443");
+        let off = read("data = /d\npath = /forum\npublic = http://x.org", no_env).unwrap();
+        assert_eq!(off.writing, Writing::Off);
+    }
+
+    #[test]
+    fn the_public_address_is_only_a_scheme_and_a_host() {
+        for odd in [
+            "forum.example.com",
+            "https://",
+            "https://a.org/forum",
+            "https://a.org?x",
+            "https://user@a.org",
+            "https://a b.org",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(public(odd), Err(bad("public")), "{odd}");
+        }
+        assert_eq!(public("https://[::1]:8443").unwrap(), "https://[::1]:8443");
     }
 
     #[test]
