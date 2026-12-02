@@ -24,11 +24,15 @@ struct Setup {
 }
 
 fn journal(admission: Admission) -> Setup {
+    let mut knobs = Knobs::defaults();
+    knobs.admission = admission;
+    journal_with(knobs)
+}
+
+fn journal_with(knobs: Knobs) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let home = Home::at(dir.path().to_path_buf());
     home.make_folders().unwrap();
-    let mut knobs = Knobs::defaults();
-    knobs.admission = admission;
     let seed = Seed::from_bytes([7; 32]);
     let mut open = journals::create_with(&home, &seed, "Test", "", knobs, None).unwrap();
     let rights = PostRights::Members;
@@ -471,4 +475,47 @@ fn an_invite_only_journal_needs_the_invite_for_someone_signed_up_too() {
     let made = web_write::prepare(&closed, &device, None, &join, now_ms()).unwrap();
     web_write::hand_in(&mut closed, &sign(&me.device, &made), None, now_ms()).unwrap();
     assert!(closed.store.state().current().is_member(&identity));
+}
+
+#[test]
+fn someone_on_the_web_makes_an_invite_that_works() {
+    // Newcomers on probation may not invite, by the journal's rules.
+    let on_probation = journal(Admission::Open);
+    let mut local = self::local(&on_probation);
+    let me = browser(1);
+    let (_, _, admit) = signed_up(&mut local, &me);
+    let secret = [42; 32];
+    let make = WebWrite::Invite {
+        invite_pub: invite_key(&secret).public_key(),
+        uses: 5,
+    };
+    let device = me.device.public_key();
+    let made = web_write::prepare(&local, &device, Some(admit), &make, now_ms()).unwrap();
+    let went = web_write::hand_in(&mut local, &sign(&me.device, &made), None, now_ms());
+    assert!(matches!(went, Err(DaemonError::Refused(_))), "{went:?}");
+
+    let mut knobs = Knobs::defaults();
+    knobs.admission = Admission::Open;
+    knobs.probation_posts = 0;
+    let setup = journal_with(knobs);
+    let mut local = self::local(&setup);
+    let (_, _, admit) = signed_up(&mut local, &me);
+    let made = web_write::prepare(&local, &device, Some(admit), &make, now_ms()).unwrap();
+    let went = web_write::hand_in(&mut local, &sign(&me.device, &made), None, now_ms());
+    assert!(went.is_ok(), "{went:?}");
+    let invite = made.id;
+
+    let friend = browser(2);
+    let first = web_signup::prepare(&local, &keys(&friend), now_ms()).unwrap();
+    let identity = first.inception.id;
+    let right = proof(&local, &secret, invite, &identity);
+    let device = friend.device.public_key();
+    let admit = web_signup::prepare_admit(&local, &identity, &device, Some(right)).unwrap();
+    let all = Made {
+        inception: first.inception,
+        cert: first.cert,
+        admit,
+    };
+    let (joined, _) = hand_in(&mut local, &signed(&friend, &all), now_ms()).unwrap();
+    assert!(local.store.state().current().is_member(&joined));
 }

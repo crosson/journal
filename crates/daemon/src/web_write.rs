@@ -50,6 +50,12 @@ pub enum WebWrite {
     Join {
         invite: Option<InviteProof>,
     },
+    /// An invite for `uses` people. The browser keeps the secret and sends
+    /// only the invite key's public half (SPEC §6.6).
+    Invite {
+        invite_pub: PublicKey,
+        uses: u16,
+    },
 }
 
 /// An entry for the browser to sign. `envelope` is its exact bytes, and
@@ -185,8 +191,10 @@ fn facts_of(store: &JournalStore, write: &WebWrite) -> Result<JournalFacts, Daem
             }
             Ok(JournalFacts::ContentDelete { target: *target })
         }
-        WebWrite::Join { invite } => Ok(JournalFacts::MemberAdmit {
-            invite: *invite,
+        WebWrite::Join { invite } => Ok(JournalFacts::MemberAdmit { invite: *invite }),
+        WebWrite::Invite { invite_pub, uses } => Ok(JournalFacts::InviteCreate {
+            invite_pub: *invite_pub,
+            uses: *uses,
         }),
     }
 }
@@ -232,7 +240,10 @@ fn words_of(store: &JournalStore, write: &WebWrite) -> Option<Value> {
             let (text, mentions) = to_saved(text, &before);
             Some(edit_words(title.as_deref(), &text, &mentions))
         }
-        WebWrite::Star { .. } | WebWrite::Delete { .. } | WebWrite::Join { .. } => None,
+        WebWrite::Star { .. }
+        | WebWrite::Delete { .. }
+        | WebWrite::Join { .. }
+        | WebWrite::Invite { .. } => None,
     }
 }
 
@@ -245,6 +256,7 @@ fn action_of(facts: &JournalFacts) -> Result<Action, DaemonError> {
         JournalFacts::ContentDelete { .. } => Ok(Action::Delete),
         // Joining needs `post`, as in the journal's rules.
         JournalFacts::MemberAdmit { .. } => Ok(Action::Post),
+        JournalFacts::InviteCreate { .. } => Ok(Action::Invite),
         _ => Err(DaemonError::NotForWeb),
     }
 }
