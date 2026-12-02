@@ -191,6 +191,9 @@ Built in this order:
 
 ## Step 10: Hardening (SPEC §15)
 
+First, in order:
+- **A. Announce new entries (SPEC §14.4).** Gossip announce was built in step 6, but nothing calls it, so new posts spread only on the 2-minute re-sync. Each app write command announces through one shared helper; the gateway announces after each hand-in. Tests: two peers with the re-sync timer set to an hour still see a post within seconds, and a test fails if a write command doesn't announce.
+
 Done when:
 - All fuzz targets run in CI.
 - `cargo audit` and `cargo vet` are clean.
