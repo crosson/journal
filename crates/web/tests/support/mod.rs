@@ -70,6 +70,7 @@ pub fn shown(home: &Home, name: &str, open: OpenJournal) -> Shown {
         description,
         local: share(home, open, peers).unwrap(),
         names: NameCache::default(),
+        sync_soon: None,
     }
 }
 

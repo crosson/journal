@@ -61,7 +61,10 @@ async fn serve_pages(
     server: &Server,
 ) -> Result<(), String> {
     let wanted: Vec<Id> = settings.journals.iter().map(|l| l.journal).collect();
-    let picked = pick(server.served(), &wanted);
+    let mut picked = pick(server.served(), &wanted);
+    for journal in &mut picked.shown {
+        journal.sync_soon = server.node().sync_soon_handle(&journal.id);
+    }
     for problem in &picked.problems {
         eprintln!("not showing {problem}");
     }

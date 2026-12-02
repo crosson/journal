@@ -5,6 +5,7 @@ use journal_core::Id;
 use journal_daemon::hex::digest_hex;
 use journal_daemon::info::description_of;
 use journal_daemon::server::Served;
+use journal_sync::live::SyncSoon;
 use journal_sync::net::Shared;
 
 use crate::names::NameCache;
@@ -17,6 +18,8 @@ pub struct Shown {
     /// The journal itself, shared with sync.
     pub local: Shared,
     pub names: NameCache,
+    /// Asks sync to share a new entry right away. None in tests.
+    pub sync_soon: Option<SyncSoon>,
 }
 
 #[derive(Default)]
@@ -59,5 +62,6 @@ fn pick_one(served: &[Served], id: &Id) -> Result<Shown, String> {
         description: description_of(&local.store).map_err(|e| e.to_string())?,
         local: found.local.clone(),
         names: NameCache::default(),
+        sync_soon: None,
     })
 }
