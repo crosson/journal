@@ -139,7 +139,7 @@ impl Addresses {
 }
 
 /// One home or office usually gets a whole IPv6 /64, so that counts as one.
-fn key_for(address: IpAddr) -> [u8; 8] {
+pub(crate) fn key_for(address: IpAddr) -> [u8; 8] {
     let mut key = [0; 8];
     match address.to_canonical() {
         // No real IPv6 address starts with these bytes.

@@ -3,6 +3,7 @@
 
 pub mod ads;
 pub mod capped;
+pub mod hourly;
 pub mod html;
 pub mod keyless;
 pub mod limits;
