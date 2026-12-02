@@ -17,7 +17,10 @@ use journal_daemon::sign::now_ms;
 use journal_sync::session::Local;
 use serde::Serialize;
 
-use super::{Site, missing, read_journal, trouble};
+use journal_core::limits::MAX_LABEL_CHARS;
+
+use super::{Site, UsesScript, missing, not_listed, page_without_ads, read_journal, trouble};
+use crate::html::escape;
 use crate::names::Names;
 use crate::settings::Writing;
 
@@ -186,5 +189,81 @@ fn drawing(id: &Id) -> SigilDrawing {
         tile: SIGIL_TILE,
         fill: sigil.color_hex(),
         cells,
+    }
+}
+
+/// `GET /j/<journal>/pair`: the script fills it in. No ads (SPEC §3).
+pub async fn pair_page(State(site): State<Arc<Site>>, Path(journal): Path<String>) -> Response {
+    if site.writing == Writing::Off {
+        return missing(&site);
+    }
+    let Some(journal) = site.journal(&journal) else {
+        return missing(&site);
+    };
+    let id = id_to_hex(&journal.id);
+    let main = format!(
+        "<h1 dir=\"auto\">Post from this browser</h1>\n\
+         <p dir=\"auto\">In <a href=\"{base}/j/{id}\">{name}</a>. You need the Journal app, with this journal in it.</p>\n\
+         <noscript><p>Pairing needs JavaScript. Reading works without it.</p></noscript>\n\
+         <p id=\"pair-problem\" class=\"problem\" hidden></p>\n\
+         <div id=\"pair\" data-journal=\"{id}\" data-base=\"{base}\" data-site=\"{site_name}\" hidden>\n\
+         <p class=\"pair-key\">{svg}<strong id=\"pair-key-name\"></strong></p>\n\
+         <p id=\"pair-state\" aria-live=\"polite\"></p>\n\
+         <div id=\"pair-code-part\" hidden>\n\
+         <p>In the app, open your page, find <b>Pair a browser</b>, and paste this code:</p>\n\
+         <p><input id=\"pair-code\" readonly aria-label=\"Pair code\"> <button id=\"pair-copy\" type=\"button\">Copy</button></p>\n\
+         <p class=\"quiet\">Check that the app shows the same picture and name. Saying yes there lets this browser post as you in this journal for 30 days.</p>\n\
+         </div>\n\
+         <p><button id=\"pair-again\" type=\"button\" hidden>Start over with a new key</button></p>\n\
+         </div>\n\
+         <script src=\"{base}/web.js\"></script>",
+        base = site.path,
+        name = escape(&journal.name),
+        site_name = escape(&code_site_name(&site.name)),
+        svg = EMPTY_SIGIL,
+    );
+    let mut response = not_listed(page_without_ads(&site, "Post from this browser", &main));
+    response.extensions_mut().insert(UsesScript);
+    response
+}
+
+/// `GET /web.js`, only while writing is on.
+pub async fn script(State(site): State<Arc<Site>>) -> Response {
+    if site.writing == Writing::Off {
+        return missing(&site);
+    }
+    let kind = [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")];
+    (kind, SCRIPT).into_response()
+}
+
+const SCRIPT: &str = include_str!("../web.js");
+
+/// The script draws into these two paths.
+const EMPTY_SIGIL: &str = "<svg id=\"pair-sigil\" class=\"sigil big\" viewBox=\"0 0 5 5\" aria-hidden=\"true\">\
+                           <path d=\"M0 0h5v5h-5z\"/><path/></svg> ";
+
+/// The site's name as a pair code may carry it (SPEC §4.4).
+fn code_site_name(name: &str) -> String {
+    let plain: String = name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_LABEL_CHARS)
+        .collect();
+    match plain.trim() {
+        "" => "a website".to_string(),
+        trimmed => trimmed.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_site_name_fits_a_pair_code() {
+        assert_eq!(code_site_name("RC Forums"), "RC Forums");
+        assert_eq!(code_site_name(&"é".repeat(70)).chars().count(), 64);
+        assert_eq!(code_site_name("a\nb\tc"), "abc");
+        assert_eq!(code_site_name("  "), "a website");
     }
 }

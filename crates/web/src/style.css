@@ -66,3 +66,9 @@ mark { background: none; color: var(--accent); font-weight: 600; }
 @media (min-width: 74rem) {
   .ad-side { position: absolute; top: 4rem; left: calc(50% + 26rem); width: 160px; }
 }
+
+/* The pair page (SPEC §4.4). */
+.sigil.big { width: 40px; height: 40px; vertical-align: middle; margin-right: 0.6rem; }
+.pair-key { display: flex; align-items: center; font-size: 1.2rem; }
+#pair-code { width: min(40rem, 100%); font-family: monospace; }
+.problem { color: #b3261e; }

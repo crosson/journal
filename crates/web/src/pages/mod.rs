@@ -38,9 +38,16 @@ const CSP: &str = "default-src 'none'; style-src 'self'; base-uri 'none'; \
 /// Added when there are ads: a page may hold their boxes, and only ours.
 const CSP_FOR_ADS: &str = "; frame-src 'self'";
 
+/// Added on the few pages that run our one script (SPEC §3).
+const CSP_FOR_SCRIPT: &str = "; script-src 'self'; connect-src 'self'";
+
 /// Marks an answer that is an ad, for its own safety headers.
 #[derive(Clone)]
 struct AdBox;
+
+/// Marks a page that runs our script.
+#[derive(Clone)]
+struct UsesScript;
 
 /// Reads wait for the journal's lock on a thread of their own, and go on
 /// even if the visitor hangs up. More than this wait their turn first.
@@ -122,7 +129,12 @@ pub fn router(site: Arc<Site>) -> Router {
         .route(
             &format!("{path}/j/{{journal}}/key/{{key}}"),
             get(pairing::key_check),
-        );
+        )
+        .route(
+            &format!("{path}/j/{{journal}}/pair"),
+            get(pairing::pair_page),
+        )
+        .route(&format!("{path}/web.js"), get(pairing::script));
     if !path.is_empty() {
         router = router.route(&path, get(|| async move { Redirect::permanent(&front) }));
     }
@@ -134,6 +146,7 @@ pub fn router(site: Arc<Site>) -> Router {
 
 async fn add_safety_headers(State(site): State<Arc<Site>>, mut response: Response) -> Response {
     let is_ad = response.extensions().get::<AdBox>().is_some();
+    let uses_script = response.extensions().get::<UsesScript>().is_some();
     let headers = response.headers_mut();
     // One request each, so a connection can be short (see `limits`).
     headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
@@ -145,6 +158,9 @@ async fn add_safety_headers(State(site): State<Arc<Site>>, mut response: Respons
     };
     if !is_ad && site.ads.any() {
         csp.push_str(CSP_FOR_ADS);
+    }
+    if uses_script && !is_ad {
+        csp.push_str(CSP_FOR_SCRIPT);
     }
     if let Ok(csp) = HeaderValue::from_str(&csp) {
         headers.insert(header::CONTENT_SECURITY_POLICY, csp);
@@ -220,8 +236,16 @@ fn journal_head(site: &Site, journal: &Shown, archived: bool, searched: &str) ->
         true => "<p class=\"quiet\">This journal is archived: it is read-only.</p>",
         false => "",
     };
+    let pair = match site.writing {
+        Writing::Off => String::new(),
+        Writing::Paired => format!(
+            "<p><a href=\"{}/j/{}/pair\">Post from this browser</a></p>\n",
+            site.path,
+            id_to_hex(&journal.id)
+        ),
+    };
     format!(
-        "<h1 dir=\"auto\"><a href=\"{}/j/{}\">{}</a></h1>\n<p dir=\"auto\">{}</p>\n{note}\n\
+        "<h1 dir=\"auto\"><a href=\"{}/j/{}\">{}</a></h1>\n<p dir=\"auto\">{}</p>\n{note}\n{pair}\
          <form action=\"{}/j/{}/search\" role=\"search\">\
          <input type=\"search\" name=\"q\" maxlength=\"100\" aria-label=\"Search this journal\" \
          placeholder=\"Search this journal\" value=\"{}\"> <button>Search</button></form>\n",
@@ -279,6 +303,15 @@ async fn ad(State(site): State<Arc<Site>>, Path(slot): Path<String>) -> Response
 
 /// A page around `main`, which is already safe HTML.
 fn page(site: &Site, title: &str, main: &str) -> Response {
+    page_with(site, title, main, true)
+}
+
+/// For pages where ads may not go: pairing and, later, sign-up (SPEC §3).
+fn page_without_ads(site: &Site, title: &str, main: &str) -> Response {
+    page_with(site, title, main, false)
+}
+
+fn page_with(site: &Site, title: &str, main: &str, with_ads: bool) -> Response {
     let title = escape(title);
     let name = escape(&site.name);
     let path = &site.path;
@@ -287,7 +320,10 @@ fn page(site: &Site, title: &str, main: &str) -> Response {
         false => format!("<link rel=\"stylesheet\" href=\"{path}/site.css\">\n"),
     };
     let Look { header, footer, .. } = &site.look;
-    let [top, side, bottom] = ["top", "side", "bottom"].map(|slot| site.ads.frame(path, slot));
+    let [top, side, bottom] = ["top", "side", "bottom"].map(|slot| match with_ads {
+        true => site.ads.frame(path, slot),
+        false => String::new(),
+    });
     Html(format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\

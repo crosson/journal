@@ -155,3 +155,82 @@ async fn with_writing_off_there_is_no_such_page() {
     let path = format!("GET /j/{}/key/{}", id_to_hex(&setup.journal), key_hex());
     assert!(has_status(&ask(&off, &path).await, 404));
 }
+
+fn csp(answer: &str) -> String {
+    answer
+        .lines()
+        .find(|line| line.to_lowercase().starts_with("content-security-policy:"))
+        .unwrap_or("")
+        .to_string()
+}
+
+/// A writing site with an ad in every slot.
+fn site_with_everything(setup: &Setup) -> std::sync::Arc<journal_web::pages::Site> {
+    let open = journals::open(&setup.home, "RC").unwrap();
+    let ads = journal_web::ads::Ads {
+        top: "<p>top ad</p>".into(),
+        side: "<p>side ad</p>".into(),
+        bottom: "<p>bottom ad</p>".into(),
+    };
+    let mut site = journal_web::pages::Site::new(
+        "Cliff's <b>Forum</b>",
+        "",
+        vec![shown(&setup.home, "RC", open)],
+        journal_web::look::Look::default(),
+        ads,
+    );
+    site.writing = journal_web::settings::Writing::Paired;
+    std::sync::Arc::new(site)
+}
+
+#[tokio::test]
+async fn the_pair_page_runs_our_script_and_has_no_ads() {
+    let setup = setup();
+    let site = site_with_everything(&setup);
+    let journal = id_to_hex(&setup.journal);
+    let answer = ask(&site, &format!("GET /j/{journal}/pair")).await;
+    assert!(has_status(&answer, 200), "{answer}");
+    let policy = csp(&answer);
+    assert!(policy.contains("script-src 'self'") && policy.contains("connect-src 'self'"));
+    assert!(policy.contains("default-src 'none'"), "{policy}");
+    assert!(!answer.contains("<iframe"), "no ads while pairing");
+    assert!(answer.to_lowercase().contains("x-robots-tag: noindex"));
+    assert!(answer.contains("<script src=\"/web.js\"></script>"));
+    assert!(answer.contains(&format!("data-journal=\"{journal}\"")));
+    assert!(
+        answer.contains("data-site=\"Cliff&#39;s &lt;b&gt;Forum&lt;/b&gt;\""),
+        "{answer}"
+    );
+    assert!(!answer.contains("<script>"), "no inline scripts");
+
+    let script = ask(&site, "GET /web.js").await;
+    assert!(has_status(&script, 200));
+    assert!(script.contains("text/javascript"));
+    assert!(script.contains("generateKey"));
+}
+
+#[tokio::test]
+async fn only_the_pair_page_may_run_scripts() {
+    let setup = setup();
+    let site = site_with_everything(&setup);
+    let journal = id_to_hex(&setup.journal);
+    let answer = ask(&site, &format!("GET /j/{journal}")).await;
+    assert!(answer.contains(&format!("href=\"/j/{journal}/pair\"")));
+    assert!(!csp(&answer).contains("script-src"), "{}", csp(&answer));
+    assert!(!answer.contains("<script"));
+}
+
+#[tokio::test]
+async fn with_writing_off_there_is_no_pairing_at_all() {
+    let setup = setup();
+    let open = journals::open(&setup.home, "RC").unwrap();
+    let off = site("", vec![shown(&setup.home, "RC", open)]);
+    let journal = id_to_hex(&setup.journal);
+    assert!(has_status(
+        &ask(&off, &format!("GET /j/{journal}/pair")).await,
+        404
+    ));
+    assert!(has_status(&ask(&off, "GET /web.js").await, 404));
+    let page = ask(&off, &format!("GET /j/{journal}")).await;
+    assert!(!page.contains("/pair"));
+}
