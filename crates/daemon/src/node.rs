@@ -167,6 +167,15 @@ impl Node {
         Ok(())
     }
 
+    /// Sync this journal with its peers at once, not at the next timer.
+    pub fn sync_soon(&self, journal: &Id) {
+        for (id, live) in &self.lives {
+            if id == journal {
+                live.sync_soon();
+            }
+        }
+    }
+
     /// Sync one journal with one peer, once.
     pub async fn sync_once(&self, local: &Shared, peer: &PeerAddr) -> Result<Ending, NodeError> {
         self.learn(peer)?;

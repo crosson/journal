@@ -131,6 +131,14 @@ impl Live {
         Ok(())
     }
 
+    /// Sync with every known peer at the next tick, not at the next timer.
+    /// For entries gossip doesn't carry, like a new cert in your log.
+    pub fn sync_soon(&self) {
+        if let Ok(mut schedule) = self.schedule.lock() {
+            schedule.resync_all();
+        }
+    }
+
     /// Public journals use gossip; private ones only re-sync on a timer.
     pub fn uses_gossip(&self) -> bool {
         self.sender.is_some()
