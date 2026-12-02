@@ -23,8 +23,8 @@ read the code, or question how it works.
 - **Communities make their own rules.** Mods handle abuse. Every mod action
   is signed, public, and needs a reason. Hidden posts are one click away.
 - **You can always leave and take the forum with you.** If a community
-  dislikes how a journal is run, it can fork it: keep the history and carry
-  on under new mods.
+  dislikes how a journal is run, anyone in it can fork it: keep the members
+  and history, and carry on under new admins.
 - **Works offline.** Write posts with no connection. They sync later.
 
 ## Design choices and their costs
@@ -36,40 +36,23 @@ think we got one wrong, please open an issue. The full reasoning is in
 | Choice | What it costs | How we handle it |
 |---|---|---|
 | No server; every member keeps a copy | Each member stores the whole journal | Journals stay small. Big ones archive and start a new volume with recent history (SPEC §7.2). |
-| No owned names | Someone can make a lookalike journal | Each journal and person has a picture made from its ID (a "sigil"), and you can give people your own nicknames (SPEC §4.7, §5.4). |
+| No owned names | Someone can make a lookalike journal | Each journal and person has a picture made from its ID (a "sigil"). Your app remembers the names you trust, called petnames (SPEC §4.7, §5.4). |
+| No directory, and forks are never listed | Journals, and forks of them, are harder to find | A journal spreads when people share its link: in a post, a blog, a flyer (SPEC §5.4, §7.4). |
 | No downvotes, no ranking | Less signal about bad posts | Mods hide and remove posts in the open. New members start on probation (SPEC §6.4). |
-| Mods have real power | A bad mod can still hide things | The mod log is public, and forking is cheap (SPEC §6.3, §7.1). |
+| Mods have real power | A bad mod can still hide things | The mod log is public, and anyone can fork. A fork starts with no mods (SPEC §6.3, §7.1). |
 | Deleting is a request, not a guarantee | Someone may have kept a copy before you deleted | Honest members' copies drop the words. No peer-to-peer system can force a stranger to forget (SPEC §9.5). |
+| Forks are a clean break | Deleting in one journal doesn't reach its forks | You are still a member of each fork, so you can delete there too (SPEC §7.1, §9.6). |
+| An archived journal is frozen for good | Once archived, not even authors can delete | Archiving needs a majority of the admins. Until then, authors can delete anytime, or leave and take their words with them (SPEC §6.9, §7.2). |
 | No account recovery | Lose your 24 words and your identity is gone | Write them down. Recovery through friends was turned down because it is easy to abuse (SPEC §16). |
 | Private journals are members-only, not end-to-end encrypted (yet) | Members' computers hold the plain text | Only members can fetch anything. Encrypted journals are planned for later (SPEC §6.7, §16). |
 | Peers connect directly | Peers can see your IP address | Use a VPN or Tor if that matters to you (SPEC §4.9). |
 
-## Project status
-
-"CLI" is the `journal` command-line tool. It is for testing, not real use.
-
-| Part | Status | In the CLI |
-|---|---|---|
-| Identities: 24-word seed, device keys | Done | Yes |
-| Journals: create, topics, invites, join | Done | Yes |
-| Posts, comments, edits, deletes, stars, search | Done | Yes |
-| Moderation: approve, hide, prune, pin, lock, mod log | Done | Yes |
-| Roles and admin votes | Done | Only `grant-mod` |
-| Public and private journals | Done | Yes |
-| Saving to disk, with a search index that can be rebuilt | Done | Yes |
-| Sharing by files (export and import) | Done | Yes |
-| Syncing over the network, on a LAN or the internet | Done | Yes |
-| Live updates while running | Done | Yes (`serve`) |
-| Forks and archives | In development | No |
-| Desktop app | In development | — |
-| Web client | In development (TBD) | — |
-| Hardening: fuzz tests in CI, audits, post-quantum review | Planned | — |
-
-[PLAN.md](PLAN.md) lists the build steps in order.
-
 ## Try it
 
-### Set up
+There are two ways in: the `journal` command-line tool (the CLI), and the
+desktop app. Both are for testing, not real use yet.
+
+### Set up the CLI
 
 You need [Rust](https://rustup.rs) 1.100 or newer. From the repo folder:
 
@@ -112,12 +95,35 @@ journal --home /tmp/bob RC export /tmp/usb
 journal --home /tmp/alice import /tmp/usb
 journal --home /tmp/alice RC approve <COMMENT>
 journal --home /tmp/alice RC show <POST>
+journal --home /tmp/alice RC export /tmp/usb
+
+# Bob takes in Alice's copy. Then he forks it: no one's say-so needed.
+journal --home /tmp/bob import /tmp/usb
+journal --home /tmp/bob RC fork RC2
+journal --home /tmp/bob journals
+journal --home /tmp/bob RC2 list
 ```
 
 Clean up with `rm -rf /tmp/alice /tmp/bob /tmp/usb`.
 
-[TRY.md](TRY.md) goes further: moderation, two machines, and syncing over the
-network. A test runs its steps, so they stay correct.
+[TRY.md](TRY.md) goes further: moderation, two machines, syncing over the
+network, and the desktop app. A test runs its CLI steps, so they stay correct.
+`journal help` lists every command.
+
+### The desktop app
+
+On Linux, the app needs a few system libraries first. On Debian or Ubuntu:
+
+```sh
+sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev
+cargo run -p journal-app
+```
+
+For Windows, GitHub Actions builds `journal-app.exe`; see TRY.md part 5.
+
+The app seals your 24 words with a passphrase. It keeps its data in
+`~/.journal`, like the CLI. Set `JOURNAL_HOME` to use another folder. Close
+the app before using the CLI on the same folder.
 
 ## How it works
 
@@ -132,6 +138,8 @@ network. A test runs its steps, so they stay correct.
   the same forum, no matter what order the entries arrived in.
 - On a network, peers connect by public key using [iroh](https://iroh.computer).
   It works on a LAN or across the internet.
+- The desktop app never touches the network or the journal files itself.
+  It asks a local sync process (the daemon), which does that work.
 
 **Never copy your `~/.journal` folder to another machine.** It holds your
 device keys. If two machines post with the same key, their posts clash and
@@ -145,7 +153,8 @@ are thrown out. Use `export` and `import` instead.
 - Security rules are in SPEC.md §15. In short: treat every peer as an
   attacker, never run anything from the network, and check every entry.
 
-Run the checks CI runs:
+Run the checks CI runs. They build the desktop app too, so install the Linux
+libraries above first:
 
 ```sh
 cargo fmt --all --check
