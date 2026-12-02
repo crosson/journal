@@ -111,7 +111,7 @@ pub fn entry_html(site: &Site, journal: &Shown, entry: &Entry, star: Option<bool
          {edit}\
          <p id=\"entry-state\" aria-live=\"polite\"></p>\n\
          </div>\n\
-         <script src=\"{base}/web.js\"></script>",
+         <script type=\"module\" src=\"{base}/web.js\"></script>",
         title = escape(&entry.post_title),
         kind = if entry.is_post() { "post" } else { "comment" },
         author = id_to_hex(&entry.author),

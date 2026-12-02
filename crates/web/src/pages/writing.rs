@@ -448,7 +448,7 @@ fn write_html(site: &Site, journal: &Shown, what: &WriteWhat, name: &str) -> Str
          <p><label>Words<br><textarea id=\"write-text\" rows=\"10\" required></textarea></label></p>\n\
          <p><button id=\"write-send\">Send</button> <span id=\"write-state\" aria-live=\"polite\"></span></p>\n\
          </form>\n\
-         <script src=\"{base}/web.js\"></script>",
+         <script type=\"module\" src=\"{base}/web.js\"></script>",
         name = escape(name),
     )
 }

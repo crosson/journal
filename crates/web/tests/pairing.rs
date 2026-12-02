@@ -195,7 +195,7 @@ async fn the_pair_page_runs_our_script_and_has_no_ads() {
     assert!(policy.contains("default-src 'none'"), "{policy}");
     assert!(!answer.contains("<iframe"), "no ads while pairing");
     assert!(answer.to_lowercase().contains("x-robots-tag: noindex"));
-    assert!(answer.contains("<script src=\"/web.js\"></script>"));
+    assert!(answer.contains("<script type=\"module\" src=\"/web.js\"></script>"));
     assert!(answer.contains(&format!("data-journal=\"{journal}\"")));
     assert!(
         answer.contains("data-site=\"Cliff&#39;s &lt;b&gt;Forum&lt;/b&gt;\""),

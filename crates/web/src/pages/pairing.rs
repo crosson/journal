@@ -240,7 +240,7 @@ pub async fn pair_page(State(site): State<Arc<Site>>, Path(journal): Path<String
          </div>\n\
          <p><button id=\"pair-again\" type=\"button\" hidden>Start over with a new key</button></p>\n\
          </div>\n\
-         <script src=\"{base}/web.js\"></script>",
+         <script type=\"module\" src=\"{base}/web.js\"></script>",
         base = site.path,
         name = escape(&journal.name),
         site_name = escape(&code_site_name(&site.name)),

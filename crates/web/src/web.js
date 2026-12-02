@@ -1,4 +1,5 @@
 // Pairing this browser with your app, and writing with it (SPEC §4.4).
+// A module: signup.js uses some of these.
 // The key is made so it can't be copied out, and stays in this browser's
 // own storage. Only textContent is ever set: nothing from the site is
 // read as HTML.
@@ -218,7 +219,7 @@ async function settle(where, chain) {
   return { ok: false, dropped: false, why };
 }
 
-async function postJson(where, what, body) {
+export async function postJson(where, what, body) {
   return fetch(`${where.base}/j/${where.journal}/${what}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -227,7 +228,7 @@ async function postJson(where, what, body) {
 }
 
 // The site's reason, in its own words. Remembers its code on the answer.
-async function whyNot(answer) {
+export async function whyNot(answer) {
   try {
     const problem = await answer.json();
     answer.code = problem.code;
@@ -239,7 +240,7 @@ async function whyNot(answer) {
 }
 
 // An entry's signature covers a fixed label, then its ID (SPEC §13.1).
-async function signEntry(pair, idHex) {
+export async function signEntry(pair, idHex) {
   const label = new TextEncoder().encode("jrnl entry v1\u0000");
   const id = fromHex(idHex);
   const message = new Uint8Array(label.length + id.length);
@@ -383,7 +384,7 @@ function closeLink(href, label) {
 
 // What the site knows about this key, and whether its person starred
 // `post`, if given. Null if it can't be asked.
-async function askKey(base, journal, hex, problemId, post) {
+export async function askKey(base, journal, hex, problemId, post) {
   try {
     const asking = post ? `?post=${post}` : "";
     const answer = await fetch(`${base}/j/${journal}/key/${hex}${asking}`);
@@ -395,15 +396,15 @@ async function askKey(base, journal, hex, problemId, post) {
   }
 }
 
-function who(person) {
+export function who(person) {
   return person.display ? `${person.display} ${person.name}` : person.name;
 }
 
-function text(id, words) {
+export function text(id, words) {
   document.getElementById(id).textContent = words;
 }
 
-function say(id, words) {
+export function say(id, words) {
   text(id, words);
   document.getElementById(id).hidden = false;
 }
@@ -412,7 +413,7 @@ function dateText(time) {
   return new Date(time).toLocaleDateString();
 }
 
-function toHex(bytes) {
+export function toHex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -422,18 +423,20 @@ function fromHex(hex) {
   return bytes;
 }
 
-async function publicHex(pair) {
+export async function publicHex(pair) {
   return toHex(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
 }
 
 // Keys live in IndexedDB, one for each journal. Beside each key: its last
-// entry, and one it signed but may not have handed in yet.
+// entry, and one it signed but may not have handed in yet. "me" holds
+// what signing up here made: the root key, and the identity's log.
 function openKeys() {
   return new Promise((done, failed) => {
-    const asked = indexedDB.open("journal-keys", 2);
+    const asked = indexedDB.open("journal-keys", 3);
     asked.onupgradeneeded = (event) => {
       if (event.oldVersion < 1) asked.result.createObjectStore("keys");
       if (event.oldVersion < 2) asked.result.createObjectStore("chain");
+      if (event.oldVersion < 3) asked.result.createObjectStore("me");
     };
     asked.onsuccess = () => done(asked.result);
     asked.onerror = () => failed(asked.error);
@@ -449,8 +452,20 @@ async function withStore(name, mode, work) {
   });
 }
 
-function loadKey(journal) {
+export function loadKey(journal) {
   return withStore("keys", "readonly", (keys) => keys.get(journal));
+}
+
+export function saveKey(journal, pair) {
+  return withStore("keys", "readwrite", (keys) => keys.put(pair, journal));
+}
+
+export function loadMe() {
+  return withStore("me", "readonly", (me) => me.get("site"));
+}
+
+export function saveMe(found) {
+  return withStore("me", "readwrite", (me) => me.put(found, "site"));
 }
 
 async function makeKey(journal) {
@@ -469,6 +484,6 @@ async function loadChain(journal) {
   return found || { last: null, sent: null };
 }
 
-function saveChain(journal, chain) {
+export function saveChain(journal, chain) {
   return withStore("chain", "readwrite", (store) => store.put(chain, journal));
 }
