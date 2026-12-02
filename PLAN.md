@@ -194,7 +194,10 @@ Built in this order:
      b. Gateway: joins that carry an invite, for a new sign-up and for someone signed up on the site already.
      c. Web: the invite page (uses, link, Copy).
      d. Web: the join page (join as you, sign up here, or the app link).
-  9. App: type in your words to move over.
+  9. App: type in your words to move over. In pieces:
+     a. Daemon: rotate to the next root.
+     b. Daemon: import from a web client: follow the journal, find the identity, rotate, app cert, turn off the devices not kept.
+     c. App: the first screen (make or import), and the import screens.
 - **9c, a second desktop** as the same person, and "I lost this device".
 
 ## Step 10: Hardening (SPEC §15)
