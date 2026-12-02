@@ -70,11 +70,12 @@ pub fn prepare(local: &Local, keys: &SignupKeys, now: u64) -> Result<SignupPrepa
 }
 
 /// Check all three, then keep the identity's log and take the join.
+/// Returns the new identity, and how its join went.
 pub fn hand_in(
     local: &mut Local,
     signed: &SignupSigned,
     now: u64,
-) -> Result<HandedIn, DaemonError> {
+) -> Result<(Id, HandedIn), DaemonError> {
     check_open(local)?;
     let inception = open_envelope(&signed.inception).map_err(DaemonError::Entry)?;
     let cert = open_envelope(&signed.cert).map_err(DaemonError::Entry)?;
@@ -101,7 +102,9 @@ pub fn hand_in(
     let id = admit.id;
     let batch = local.store.add_batch(&[admit], &[], &local.identities)?;
     match batch.entries.first() {
-        Some(Verdict::Accepted | Verdict::Known) => Ok(shown_or_held(&local.store, &id)),
+        Some(Verdict::Accepted | Verdict::Known) => {
+            Ok((identity, shown_or_held(&local.store, &id)))
+        }
         Some(Verdict::Refused(error)) => Err(DaemonError::Refused(*error)),
         Some(Verdict::Waiting | Verdict::PendingFull) => Err(DaemonError::SiteBehind),
         Some(Verdict::Void) | None => Err(DaemonError::NotAccepted),

@@ -88,9 +88,9 @@ fn a_browser_signs_up_joins_and_can_post() {
     let mut local = local(&setup);
     let me = browser(1);
     let prepared = prepare(&local, &keys(&me), now_ms()).unwrap();
-    let went = hand_in(&mut local, &signed(&me, &prepared), now_ms()).unwrap();
+    let (identity, went) = hand_in(&mut local, &signed(&me, &prepared), now_ms()).unwrap();
     assert_eq!(went, HandedIn::Shown);
-    let identity = prepared.inception.id;
+    assert_eq!(identity, prepared.inception.id);
     assert!(local.identities.contains_key(&identity));
     assert!(local.store.state().current().is_member(&identity));
 
