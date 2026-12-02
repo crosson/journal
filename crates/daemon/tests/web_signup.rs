@@ -234,6 +234,9 @@ fn a_signed_up_browser_renews_its_cert_and_writes_past_the_old_end() {
     let renewal = web_renew::prepare(&local, &identity, &device, cert, later).unwrap();
     assert_eq!((renewal.seq, renewal.prev), (2, Some(cert)));
     web_renew::hand_in(&mut local, &sign(&me.root, &renewal), later).unwrap();
+    // Handed in again, as after a lost answer: fine, and nothing changes.
+    web_renew::hand_in(&mut local, &sign(&me.root, &renewal), later).unwrap();
+    assert_eq!(local.identity_store.entries(&identity).unwrap().len(), 3);
 
     // Past the first cert's 30 days, the new one still lets it write.
     let topic = journal_daemon::read::topics(&local.store).unwrap()[0].id;

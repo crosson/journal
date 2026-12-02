@@ -95,6 +95,10 @@ pub fn hand_in(local: &mut Local, signed: &[u8], now: u64) -> Result<(), DaemonE
         return Err(DaemonError::NotForWeb);
     }
     let mut log = local.identity_store.entries(&identity)?;
+    // Handed in before, and the answer was lost: it is in already.
+    if log.iter().any(|e| e.id == entry.id) {
+        return Ok(());
+    }
     log.push(entry.clone());
     let after = build_identity(&identity, &log).map_err(|_| DaemonError::NotForWeb)?;
     if after.head != entry.id {
