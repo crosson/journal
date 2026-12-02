@@ -52,6 +52,7 @@ pub mod topics;
 pub mod turn_off;
 pub mod votes;
 pub mod waiting;
+pub mod web_import;
 pub mod web_mentions;
 pub mod web_renew;
 pub mod web_signup;

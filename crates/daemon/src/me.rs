@@ -31,7 +31,7 @@ pub(crate) const YEAR_MS: u64 = 365 * 24 * 60 * 60 * 1000;
 /// How far along your seed we look for your current root key.
 const MAX_ROTATIONS: u32 = 1024;
 
-const APP_ACTIONS: [Action; 7] = [
+pub(crate) const APP_ACTIONS: [Action; 7] = [
     Action::Post,
     Action::Comment,
     Action::Star,
@@ -83,6 +83,29 @@ pub fn new_identity(home: &Home, seed: &Seed) -> Result<MyIdentity, DaemonError>
         store.add(entry)?;
     }
     Ok(MyIdentity { branch, id, device })
+}
+
+/// Take on an identity made elsewhere, such as in a browser, as `branch`,
+/// with a new random device key here. Its log is in the shared folder
+/// already; the caller gives this key a cert.
+pub fn adopt(home: &Home, branch: u32, id: Id) -> Result<MyIdentity, DaemonError> {
+    let folder = branch_dir(home, branch);
+    // As in `new_identity`: never reuse a branch.
+    fs::create_dir_all(home.me_dir())?;
+    fs::create_dir(&folder)?;
+    let device_bytes = Zeroizing::new(random_32()?);
+    let device = SecretKey::from_bytes(&device_bytes);
+    write_private(
+        folder.join("device"),
+        &Zeroizing::new(to_hex(&*device_bytes)),
+    )?;
+    write_private(folder.join("identity"), &id_to_hex(&id))?;
+    Ok(MyIdentity { branch, id, device })
+}
+
+/// Does this home have any identity yet, even one half made?
+pub fn has_any(home: &Home) -> Result<bool, DaemonError> {
+    Ok(!branches(home)?.is_empty())
 }
 
 /// A new identity's log: its inception, then a one-year app cert for

@@ -27,7 +27,7 @@ use crate::net_join::{
 use crate::node::{Node, PeerAddr};
 use crate::peer::Via;
 
-const MARK: &str = "follow";
+pub(crate) const MARK: &str = "follow";
 
 /// Do we follow this journal, rather than being in it?
 pub fn is_followed(home: &Home, id: &Id) -> bool {
