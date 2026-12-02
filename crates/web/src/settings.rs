@@ -114,7 +114,7 @@ impl fmt::Display for SettingsError {
             SettingsError::BadValue(key) => write!(f, "the value of '{key}' doesn't work"),
             SettingsError::NoDataFolder => f.write_str("please set 'data' to your data folder"),
             SettingsError::WritingNeedsHttps => f.write_str(
-                "writing needs 'public' set to this site's https:// address, like https://forum.example.com",
+                "writing needs 'public' set to this site's https:// address, like https://forum.example.com (or http://localhost:PORT, to try it on this computer)",
             ),
             SettingsError::WritingUnderPath => f.write_str(
                 "writing needs a site of its own: it can't be on when 'path' is set",
@@ -218,7 +218,7 @@ impl Found {
         let limits = Limits::default();
         let writing = self.writing.unwrap_or(Writing::Off);
         if writing != Writing::Off {
-            if !self.public.starts_with("https://") {
+            if !is_secure(&self.public) {
                 return Err(SettingsError::WritingNeedsHttps);
             }
             if !self.path.is_empty() {
@@ -291,6 +291,21 @@ fn writing(value: &str) -> Result<Writing, SettingsError> {
         "paired" => Ok(Writing::Paired),
         _ => Err(bad("writing")),
     }
+}
+
+/// HTTPS, or this computer: browsers count it as secure, so writing can
+/// be tried without a certificate.
+fn is_secure(public: &str) -> bool {
+    if public.starts_with("https://") {
+        return true;
+    }
+    let Some(host) = public.strip_prefix("http://") else {
+        return false;
+    };
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|own| {
+        host.strip_prefix(own)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+    })
 }
 
 /// `http(s)://host[:port]`, nothing after. A slash at the end is dropped.
@@ -367,6 +382,30 @@ mod tests {
         assert_eq!(settings.writing, Writing::Paired);
         assert_eq!(settings.public, "https://forum.example.com:8443");
         let off = read("data = /d\npath = /forum\npublic = http://x.org", no_env).unwrap();
+        assert_eq!(off.writing, Writing::Off);
+    }
+
+    #[test]
+    fn writing_may_be_tried_on_this_computer_without_https() {
+        for own in [
+            "http://localhost",
+            "http://localhost:8095",
+            "http://127.0.0.1:8095",
+            "http://[::1]:8095",
+        ] {
+            let text = format!("data = /d\nwriting = paired\npublic = {own}");
+            assert!(read(&text, no_env).is_ok(), "{own}");
+        }
+        for other in [
+            "http://localhost.example.com",
+            "http://127.0.0.1.example.com",
+            "http://10.0.0.1",
+            "http://example.com/localhost",
+        ] {
+            let text = format!("data = /d\nwriting = paired\npublic = {other}");
+            assert!(read(&text, no_env).is_err(), "{other}");
+        }
+        let off = read("data = /d\npublic = http://x.org", no_env).unwrap();
         assert_eq!(off.writing, Writing::Off);
     }
 
