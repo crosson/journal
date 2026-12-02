@@ -4,11 +4,13 @@
 //! Signing up on the web: a new identity, its web cert, and its join, all
 //! signed in the browser (SPEC §4.4).
 
+use journal_core::identity::{Action, DeviceCert, DeviceKind, IdentityFacts, JournalScope};
 use journal_core::journal::{Admission, JournalFacts, Knobs, PostRights};
 use journal_core::{Id, SecretKey, Seed, next_root_hash, root_key};
 use journal_daemon::error::DaemonError;
 use journal_daemon::journals;
-use journal_daemon::sign::{now_ms, seal_draft};
+use journal_daemon::sign::{Draft, now_ms, seal_draft};
+use journal_daemon::web_renew;
 use journal_daemon::web_signup::{SignupKeys, SignupPrepared, SignupSigned, hand_in, prepare};
 use journal_daemon::web_write::{self, HandedIn, Prepared, WebWrite};
 use journal_daemon::write::draft_for;
@@ -209,4 +211,128 @@ fn an_old_prepared_cert_runs_out_the_same() {
     // from then, so it is taken.
     let later = now_ms() + 3600 * 1000;
     assert!(hand_in(&mut local, &signed(&me, &prepared), later).is_ok());
+}
+
+/// Sign up `me`; returns the identity and the end of its log (the cert).
+fn signed_up(local: &mut Local, me: &Browser) -> (Id, Id, Id) {
+    let prepared = prepare(local, &keys(me), now_ms()).unwrap();
+    let (identity, _) = hand_in(local, &signed(me, &prepared), now_ms()).unwrap();
+    (identity, prepared.cert.id, prepared.admit.id)
+}
+
+const DAY: u64 = 24 * 3600 * 1000;
+
+#[test]
+fn a_signed_up_browser_renews_its_cert_and_writes_past_the_old_end() {
+    let setup = journal(Admission::Open);
+    let mut local = local(&setup);
+    let me = browser(1);
+    let (identity, cert, admit) = signed_up(&mut local, &me);
+    let device = me.device.public_key();
+
+    let later = now_ms() + 20 * DAY;
+    let renewal = web_renew::prepare(&local, &identity, &device, cert, later).unwrap();
+    assert_eq!((renewal.seq, renewal.prev), (2, Some(cert)));
+    web_renew::hand_in(&mut local, &sign(&me.root, &renewal), later).unwrap();
+
+    // Past the first cert's 30 days, the new one still lets it write.
+    let topic = journal_daemon::read::topics(&local.store).unwrap()[0].id;
+    let post = WebWrite::Post {
+        topic,
+        title: "Still here".to_string(),
+        text: "After renewing".to_string(),
+    };
+    let much_later = now_ms() + 40 * DAY;
+    let made = web_write::prepare(&local, &device, Some(admit), &post, much_later).unwrap();
+    let went = web_write::hand_in(&mut local, &sign(&me.device, &made), made.body, much_later);
+    assert!(went.is_ok(), "{went:?}");
+
+    // And the next renewal follows on from this one.
+    let next = web_renew::prepare(&local, &identity, &device, renewal.id, much_later).unwrap();
+    assert_eq!(next.seq, 3);
+}
+
+#[test]
+fn a_renewal_must_follow_the_log_and_be_signed_by_the_root() {
+    let setup = journal(Admission::Open);
+    let mut local = local(&setup);
+    let me = browser(1);
+    let (identity, cert, _) = signed_up(&mut local, &me);
+    let device = me.device.public_key();
+
+    let unknown = Id::hash_of(b"not in the log");
+    let asked = web_renew::prepare(&local, &identity, &device, unknown, now_ms());
+    assert!(matches!(asked, Err(DaemonError::SiteBehind)), "{asked:?}");
+    let asked = web_renew::prepare(&local, &identity, &device, identity, now_ms());
+    assert!(matches!(asked, Err(DaemonError::OutOfStep)), "{asked:?}");
+    let stranger = SecretKey::from_bytes(&[77; 32]).public_key();
+    let asked = web_renew::prepare(&local, &identity, &stranger, cert, now_ms());
+    assert!(matches!(asked, Err(DaemonError::NotPaired)), "{asked:?}");
+
+    // The device key can't renew its own cert: only the root signs certs.
+    let renewal = web_renew::prepare(&local, &identity, &device, cert, now_ms()).unwrap();
+    let forged = sign(&me.device, &renewal);
+    assert!(web_renew::hand_in(&mut local, &forged, now_ms()).is_err());
+    assert_eq!(local.identity_store.entries(&identity).unwrap().len(), 2);
+}
+
+#[test]
+fn a_renewal_cannot_grant_more_than_the_old_cert() {
+    let setup = journal(Admission::Open);
+    let mut local = local(&setup);
+    let me = browser(1);
+    let (identity, cert, _) = signed_up(&mut local, &me);
+    let mut with_moderate = journal_daemon::pairing::WEB_ACTIONS.to_vec();
+    with_moderate.push(Action::Moderate);
+    let web = journal_daemon::pairing::WEB_ACTIONS.to_vec();
+    // More powers, or a whole year instead of 30 days.
+    for (actions, days) in [(with_moderate, 30), (web, 365)] {
+        let went = renew_with(&mut local, &me, identity, cert, actions, days);
+        assert!(
+            matches!(went, Err(DaemonError::NotForWeb)),
+            "{days}: {went:?}"
+        );
+    }
+    assert_eq!(local.identity_store.entries(&identity).unwrap().len(), 2);
+}
+
+/// A renewal signed by the root, with these actions and this many days.
+fn renew_with(
+    local: &mut Local,
+    me: &Browser,
+    identity: Id,
+    cert: Id,
+    actions: Vec<Action>,
+    days: u64,
+) -> Result<(), DaemonError> {
+    let facts = IdentityFacts::DeviceCert(DeviceCert {
+        device_pub: me.device.public_key(),
+        kind: DeviceKind::Web,
+        label: "web 1".to_string(),
+        journals: JournalScope::All,
+        actions,
+        expires: now_ms() + days * DAY,
+    });
+    let draft = Draft {
+        log: Some(identity),
+        author: Some(identity),
+        entry_type: facts.entry_type().to_string(),
+        facts: facts.to_value(),
+        seq: 2,
+        prev: Some(cert),
+        parents: vec![cert],
+        words: None,
+        not_before: now_ms(),
+        time: None,
+    };
+    let sealed = seal_draft(draft, me.root.public_key()).unwrap();
+    let envelope = sealed.envelope.encode().unwrap();
+    let bigger = Prepared {
+        id: Id::hash_of(&envelope),
+        seq: 2,
+        prev: Some(cert),
+        envelope,
+        body: None,
+    };
+    web_renew::hand_in(local, &sign(&me.root, &bigger), now_ms())
 }
