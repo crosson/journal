@@ -35,7 +35,8 @@ pub const MAX_WRITE_BYTES: usize = 192 * 1024;
 
 /// A post has `topic`, `title`, `text`; a comment `post`, `text`; a star
 /// `post`, `star`; an edit `edit`, `text`, and `title` for a post; a
-/// delete just `delete`; a join `join`, and maybe `invite`, `invite_sig`.
+/// delete just `delete`; a join `join`, and maybe `invite`, `invite_sig`;
+/// a new invite `invite_pub`, `uses`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PrepareAsk {
@@ -52,6 +53,9 @@ struct PrepareAsk {
     join: Option<bool>,
     invite: Option<String>,
     invite_sig: Option<String>,
+    /// A new invite: its key's public half, and for how many people.
+    invite_pub: Option<String>,
+    uses: Option<u16>,
 }
 
 #[derive(Serialize)]
@@ -246,14 +250,25 @@ fn web_write_of(asked: PrepareAsk) -> Option<WebWrite> {
         join,
         invite,
         invite_sig,
+        invite_pub,
+        uses,
         ..
     } = asked;
+    let others = [&topic, &post, &title, &text, &edit, &delete];
+    let only_these = |more: bool| more && star.is_none() && others.iter().all(|f| f.is_none());
+    if let Some(key) = invite_pub {
+        let alone = only_these(join.is_none() && invite.is_none() && invite_sig.is_none());
+        return alone.then_some(WebWrite::Invite {
+            invite_pub: read_key(&key)?,
+            uses: uses?,
+        });
+    }
+    if uses.is_some() {
+        return None;
+    }
     if join == Some(true) {
-        let plain = [&topic, &post, &title, &text, &edit, &delete]
-            .iter()
-            .all(|field| field.is_none());
         let invite = read_invite(invite.as_deref(), invite_sig.as_deref())?;
-        return (plain && star.is_none()).then_some(WebWrite::Join { invite });
+        return only_these(true).then_some(WebWrite::Join { invite });
     }
     if join.is_some() || invite.is_some() || invite_sig.is_some() {
         return None;

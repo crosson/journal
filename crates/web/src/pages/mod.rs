@@ -1,6 +1,7 @@
 //! The pages, and the safety headers every answer carries.
 
 mod entry;
+mod invite;
 mod journal;
 pub mod pairing;
 mod parts;
@@ -185,6 +186,10 @@ pub fn router(site: Arc<Site>) -> Router {
             get(signup::signup_page).post(signup::prepare),
         )
         .route(
+            &format!("{path}/j/{{journal}}/invite"),
+            get(invite::invite_page),
+        )
+        .route(
             &format!("{path}/j/{{journal}}/admit"),
             post(signup::prepare_admit),
         )
@@ -298,13 +303,15 @@ fn journal_head(site: &Site, journal: &Shown, archived: bool, searched: &str) ->
     let pair = match site.writing {
         Writing::Off => String::new(),
         Writing::Paired => format!(
-            "<p><a href=\"{}/j/{}/pair\">Post from this browser</a></p>\n",
+            "<p><a href=\"{0}/j/{1}/pair\">Post from this browser</a> · \
+             <a href=\"{0}/j/{1}/invite\">Invite someone</a></p>\n",
             site.path,
             id_to_hex(&journal.id)
         ),
         Writing::Anyone => format!(
             "<p><a href=\"{0}/j/{1}/signup\">Sign up</a> · \
-             <a href=\"{0}/j/{1}/pair\">Post from this browser</a></p>\n",
+             <a href=\"{0}/j/{1}/pair\">Post from this browser</a> · \
+             <a href=\"{0}/j/{1}/invite\">Invite someone</a></p>\n",
             site.path,
             id_to_hex(&journal.id)
         ),

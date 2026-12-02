@@ -124,7 +124,7 @@ async function startWriting(form) {
 }
 
 // `page` is "write" or "entry": the start of the page's element IDs.
-function unpaired(page, why) {
+export function unpaired(page, why) {
   text(`${page}-unpaired-why`, why);
   document.getElementById(`${page}-unpaired`).hidden = false;
 }
@@ -167,7 +167,7 @@ function sendWords(form, pair, hex) {
 // Prepare, check, sign, hand in. `where` has the site's base and the
 // journal; `nextFor(id)` is the page to go to after. Resolves to
 // { held, next }.
-async function writeEntry(where, pair, hex, what, nextFor) {
+export async function writeEntry(where, pair, hex, what, nextFor) {
   const journal = where.journal;
   let chain = await loadChain(journal);
   // Something signed before and not settled: settle it first. If it goes

@@ -427,3 +427,47 @@ async fn someone_signed_up_here_joins_another_journal_with_the_invite() {
     let answer = post_to(&two.site, &two.closed, "prepare", &odd).await;
     assert!(has_status(&answer, 400), "{answer}");
 }
+
+#[tokio::test]
+async fn the_invite_page_runs_our_script_and_has_no_ads() {
+    let mut open = open_journal(Admission::Open, Writing::Anyone);
+    Arc::get_mut(&mut open.site).unwrap().ads.top = "<p>top ad</p>".into();
+    let journal = id_to_hex(&open.journal);
+    let page = ask(&open.site, &format!("GET /j/{journal}/invite")).await;
+    assert!(has_status(&page, 200), "{page}");
+    assert!(page.contains("script-src 'self'") && !page.contains("<iframe"));
+    assert!(page.contains("<script type=\"module\" src=\"/js/invite.js\"></script>"));
+    assert!(page.contains("For 25 people") && page.contains("Make an invite"));
+    assert!(page.contains(&format!("data-public=\"{ORIGIN}\"")));
+    let head = ask(&open.site, &format!("GET /j/{journal}")).await;
+    assert!(head.contains(&format!("href=\"/j/{journal}/invite\">Invite someone</a>")));
+    assert!(has_status(&ask(&open.site, "GET /js/invite.js").await, 200));
+}
+
+#[tokio::test]
+async fn an_invite_request_carries_only_its_key_and_uses() {
+    let open = open_journal(Admission::Open, Writing::Anyone);
+    let me = browser(1);
+    let (answer, made) = sign_up(&open, &me).await;
+    assert!(has_status(&answer, 200), "{answer}");
+    let key = to_hex(me.device.public_key().as_bytes());
+    let invite_pub = to_hex(journal_core::invite_key(&[5; 32]).public_key().as_bytes());
+    let good =
+        json!({ "key": key, "last": made["admit"]["id"], "invite_pub": invite_pub, "uses": 5 });
+    let answer = post(&open, "prepare", &good).await;
+    assert!(has_status(&answer, 200), "{answer}");
+    for (field, value) in [
+        ("text", json!("x")),
+        ("join", json!(true)),
+        ("uses", json!(null)),
+    ] {
+        let mut odd = good.clone();
+        odd[field] = value;
+        let answer = post(&open, "prepare", &odd).await;
+        assert!(has_status(&answer, 400), "{field}: {answer}");
+    }
+    let mut no_key = good.clone();
+    no_key.as_object_mut().unwrap().remove("invite_pub");
+    let answer = post(&open, "prepare", &no_key).await;
+    assert!(has_status(&answer, 400), "{answer}");
+}
