@@ -48,6 +48,7 @@ pub mod sign;
 pub mod successor;
 pub mod sync_status;
 pub mod topics;
+pub mod turn_off;
 pub mod votes;
 pub mod waiting;
 pub mod write;

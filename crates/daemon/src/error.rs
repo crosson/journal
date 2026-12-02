@@ -29,6 +29,10 @@ pub enum DaemonError {
     TooManyMatches(String),
     /// A journal here with no identity of yours in it.
     NotYours(String),
+    /// No live device of yours has that cert.
+    NoSuchDevice,
+    /// Turning off the computer you use is "I lost this device" instead.
+    CantTurnOffThisDevice,
     NoSuchPost,
     /// Someone picked who isn't a member here.
     NotAMember,
@@ -106,6 +110,12 @@ impl fmt::Display for DaemonError {
                 "more than one journal matches '{which}'; type more of its ID"
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
+            DaemonError::NoSuchDevice => {
+                f.write_str("that device isn't one of yours, or it's already off")
+            }
+            DaemonError::CantTurnOffThisDevice => {
+                f.write_str("you can't turn off the computer you're using")
+            }
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
             DaemonError::NotAMember => f.write_str("that person isn't a member here"),
             DaemonError::NoInviteInLink => f.write_str("this link has no invite in it"),
