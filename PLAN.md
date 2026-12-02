@@ -168,6 +168,17 @@ Done when:
 
 ## Step 10: Hardening (SPEC §15)
 
+### Post-quantum cryptography review
+
+Review Journal's cryptographic design against the NSA's [Immediate Actions: Push Toward PQC](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF) and [Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks](https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks), along with current NIST PQC standards and guidance. Treat these as technical inputs to the project review, not as a claim that Journal is subject to federal requirements.
+
+Inventory and assess each cryptographic use, including Ed25519 signatures, BLAKE3 hashing and key derivation, BIP39 seed handling, and iroh's QUIC/TLS transport security. Check algorithm identifiers and versioning, signed historical data, device and root key rotation, network key establishment, and the implications of future end-to-end encryption. Evaluate standardized PQC or hybrid options for security, interoperability, wire and storage size, performance, and a safe migration path for existing journals.
+
+Done when:
+- The inventory and assessment are documented, with risks and recommendations for each use.
+- The review concludes whether changes are needed; if so, it includes a migration plan that preserves verification of existing data and avoids downgrade or algorithm-confusion risks.
+- Required design or implementation follow-up is added to the plan with compatibility tests and updated test vectors identified.
+
 Done when:
 - All fuzz targets run in CI.
 - `cargo audit` and `cargo vet` are clean.
