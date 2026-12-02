@@ -210,3 +210,46 @@ async fn sign_ups_are_capped_each_hour() {
     assert!(has_status(&answer, 429), "{answer}");
     assert_eq!(answer_json(&answer)["code"], "busy");
 }
+
+#[tokio::test]
+async fn the_sign_up_page_runs_our_script_and_has_no_ads() {
+    let mut open = open_journal(Admission::Open, Writing::Anyone);
+    Arc::get_mut(&mut open.site).unwrap().ads.top = "<p>top ad</p>".into();
+    let journal = id_to_hex(&open.journal);
+    let page = ask(&open.site, &format!("GET /j/{journal}/signup")).await;
+    assert!(has_status(&page, 200), "{page}");
+    assert!(page.contains("script-src 'self'"));
+    assert!(page.contains("<script type=\"module\" src=\"/js/signup.js\"></script>"));
+    assert!(!page.contains("<iframe"), "no ads on sign-up pages");
+    assert!(page.to_lowercase().contains("x-robots-tag: noindex"));
+    assert!(page.contains("Make my 24 words") && page.contains("I've saved them"));
+    assert!(page.contains("can't show them again"));
+
+    let head = ask(&open.site, &format!("GET /j/{journal}")).await;
+    assert!(
+        head.contains(&format!("href=\"/j/{journal}/signup\">Sign up</a>")),
+        "{head}"
+    );
+    let script = ask(&open.site, "GET /js/signup.js").await;
+    assert!(has_status(&script, 200));
+}
+
+#[tokio::test]
+async fn an_invite_only_journal_says_so_and_paired_sites_have_no_sign_up() {
+    let invite = open_journal(Admission::Invite, Writing::Anyone);
+    let journal = id_to_hex(&invite.journal);
+    let page = ask(&invite.site, &format!("GET /j/{journal}/signup")).await;
+    assert!(has_status(&page, 200), "{page}");
+    assert!(
+        page.contains("invite only") && !page.contains("<script"),
+        "{page}"
+    );
+    assert!(!page.contains("script-src"));
+
+    let paired = open_journal(Admission::Open, Writing::Paired);
+    let journal = id_to_hex(&paired.journal);
+    let page = ask(&paired.site, &format!("GET /j/{journal}/signup")).await;
+    assert!(has_status(&page, 404), "{page}");
+    let head = ask(&paired.site, &format!("GET /j/{journal}")).await;
+    assert!(!head.contains("/signup"));
+}

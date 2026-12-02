@@ -83,3 +83,5 @@ button.link.quiet { color: var(--quiet); }
 button.link.danger { color: #b3261e; }
 #entry-menu > * { margin-right: 1rem; }
 button:disabled { opacity: 0.6; }
+/* The 24 words, easy to select and write down, as in the app. */
+.seed-words { margin: 0.5rem 0; padding: 0.6rem 0.8rem; border-left: 2px solid var(--accent); font-family: ui-monospace, monospace; line-height: 1.7; color: var(--text); user-select: all; }

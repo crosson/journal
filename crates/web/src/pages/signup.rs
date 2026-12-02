@@ -8,6 +8,7 @@ use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use journal_core::journal::Admission;
 use journal_daemon::hex::{from_hex, id_from_hex, id_to_hex, to_hex};
 use journal_daemon::sign::now_ms;
 use journal_daemon::web_signup::{self, SignupKeys, SignupSigned};
@@ -16,8 +17,12 @@ use serde::{Deserialize, Serialize};
 
 use super::pairing::read_key;
 use super::writing::{bad, json, problem_from, take_turn, writable};
-use super::{Site, missing, read_journal, use_journal};
+use super::{
+    Site, UsesScript, missing, not_listed, page_without_ads, read_journal, trouble, use_journal,
+};
+use crate::html::escape;
 use crate::settings::Writing;
+use crate::shown::Shown;
 
 /// Sign-ups each address, and everyone, may make each hour.
 pub const SIGNUPS_EACH: u32 = 5;
@@ -59,6 +64,72 @@ struct JoinAsk {
 struct JoinAnswer {
     identity: String,
     held: bool,
+}
+
+/// `GET /j/<journal>/signup`: the sign-up page. The script makes the
+/// words and keys. No ads (SPEC §3).
+pub async fn signup_page(State(site): State<Arc<Site>>, Path(journal): Path<String>) -> Response {
+    if site.writing != Writing::Anyone {
+        return missing(&site);
+    }
+    let Some(journal) = site.journal(&journal) else {
+        return missing(&site);
+    };
+    let open = read_journal(&site, journal, |local| {
+        Ok(local.store.state().current().knobs.admission == Admission::Open)
+    })
+    .await;
+    let (main, script) = match open {
+        Ok(true) => (signup_html(&site, journal), true),
+        Ok(false) => (invite_only_html(&site, journal), false),
+        Err(_) => return trouble(&site),
+    };
+    let mut response = not_listed(page_without_ads(&site, "Sign up", &main));
+    if script {
+        response.extensions_mut().insert(UsesScript);
+    }
+    response
+}
+
+fn signup_html(site: &Site, journal: &Shown) -> String {
+    let base = &site.path;
+    let id = id_to_hex(&journal.id);
+    format!(
+        "<h1 dir=\"auto\">Sign up</h1>\n\
+         <p dir=\"auto\">Join <a href=\"{base}/j/{id}\">{name}</a> here, with no app.</p>\n\
+         <noscript><p>Signing up needs JavaScript. Reading works without it.</p></noscript>\n\
+         <p id=\"signup-problem\" class=\"problem\" hidden></p>\n\
+         <div id=\"signup\" data-journal=\"{id}\" data-base=\"{base}\" hidden>\n\
+         <div id=\"signup-start\">\n\
+         <p>Your keys are made here, in this browser. While you use this page, you trust this site; \
+         the Journal app doesn't need that. You can move to the app later with your 24 words.</p>\n\
+         <p><button id=\"signup-make\" type=\"button\">Make my 24 words</button></p>\n\
+         </div>\n\
+         <div id=\"signup-words\" hidden>\n\
+         <h2>Your 24 words</h2>\n\
+         <p>Save these somewhere safe: on paper, or in a password manager. They are the only way back in, \
+         and how you move to the app. This site never sees them, so it can't show them again.</p>\n\
+         <p id=\"signup-seed\" class=\"seed-words\"></p>\n\
+         <p><button id=\"signup-saved\" type=\"button\">I've saved them</button> \
+         <button id=\"signup-copy\" type=\"button\" class=\"link\">Copy</button></p>\n\
+         </div>\n\
+         <p id=\"signup-state\" aria-live=\"polite\"></p>\n\
+         <p id=\"signup-done\" hidden><a href=\"{base}/j/{id}\">Go to {name}</a></p>\n\
+         </div>\n\
+         <script type=\"module\" src=\"{base}/js/signup.js\"></script>",
+        name = escape(&journal.name),
+    )
+}
+
+fn invite_only_html(site: &Site, journal: &Shown) -> String {
+    format!(
+        "<h1 dir=\"auto\">Sign up</h1>\n\
+         <p dir=\"auto\"><a href=\"{}/j/{}\">{}</a> takes new people by invite only. \
+         Ask someone in it for an invite link.</p>",
+        site.path,
+        id_to_hex(&journal.id),
+        escape(&journal.name),
+    )
 }
 
 /// `POST /j/<journal>/signup`: seal the three entries for these keys.

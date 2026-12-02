@@ -181,7 +181,7 @@ pub fn router(site: Arc<Site>) -> Router {
         )
         .route(
             &format!("{path}/j/{{journal}}/signup"),
-            post(signup::prepare),
+            get(signup::signup_page).post(signup::prepare),
         )
         .route(&format!("{path}/j/{{journal}}/join"), post(signup::hand_in));
     if !path.is_empty() {
@@ -287,8 +287,14 @@ fn journal_head(site: &Site, journal: &Shown, archived: bool, searched: &str) ->
     };
     let pair = match site.writing {
         Writing::Off => String::new(),
-        Writing::Paired | Writing::Anyone => format!(
+        Writing::Paired => format!(
             "<p><a href=\"{}/j/{}/pair\">Post from this browser</a></p>\n",
+            site.path,
+            id_to_hex(&journal.id)
+        ),
+        Writing::Anyone => format!(
+            "<p><a href=\"{0}/j/{1}/signup\">Sign up</a> · \
+             <a href=\"{0}/j/{1}/pair\">Post from this browser</a></p>\n",
             site.path,
             id_to_hex(&journal.id)
         ),

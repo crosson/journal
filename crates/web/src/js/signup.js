@@ -1,0 +1,126 @@
+// Signing up here, with no app (SPEC §4.4). The 24 words and the keys are
+// made in this browser; the site prepares the new identity, its web cert,
+// and the join; this page signs them and hands them in. The words are
+// never sent or kept.
+
+import { importRoot, newSeed, nextRootHash, rootSecret, seedToWords, toHex } from "./keys.js";
+import {
+  askKey, loadKey, loadMe, postJson, publicHex, saveChain, saveKey, saveMe, say, signEntry, text, who, whyNot,
+} from "../web.js";
+
+const box = document.getElementById("signup");
+if (box) start(box);
+
+let seed = null;
+let busy = false;
+
+async function start(box) {
+  const where = box.dataset;
+  try {
+    if (await loadKey(where.journal)) {
+      say("signup-problem", "This browser already has a key for this journal. \"Post from this browser\" shows who it writes as.");
+      return;
+    }
+    if (await loadMe()) {
+      say("signup-problem", "This browser already signed up on this site. Joining more journals with it comes later.");
+      return;
+    }
+  } catch (error) {
+    say("signup-problem", "This browser can't keep keys here. Signing up needs a recent browser and an https:// site.");
+    return;
+  }
+  box.hidden = false;
+  document.getElementById("signup-make").addEventListener("click", makeWords);
+  document.getElementById("signup-copy").addEventListener("click", copyWords);
+  document.getElementById("signup-saved").addEventListener("click", () => signUp(where));
+}
+
+function makeWords() {
+  seed = newSeed();
+  text("signup-seed", seedToWords(seed));
+  document.getElementById("signup-start").hidden = true;
+  document.getElementById("signup-words").hidden = false;
+}
+
+async function copyWords() {
+  try {
+    await navigator.clipboard.writeText(seedToWords(seed));
+    text("signup-state", "Copied. Paste them somewhere safe, then clear your clipboard.");
+  } catch (error) {
+    text("signup-state", "This browser wouldn't copy them. Select the words and copy them yourself.");
+  }
+}
+
+async function signUp(where) {
+  if (busy || !seed) return;
+  busy = true;
+  const saved = document.getElementById("signup-saved");
+  saved.disabled = true;
+  document.getElementById("signup-problem").hidden = true;
+  text("signup-state", "Signing up…");
+  try {
+    await join(where);
+  } catch (error) {
+    text("signup-state", "");
+    say("signup-problem", error.message);
+    saved.disabled = false;
+  } finally {
+    busy = false;
+  }
+}
+
+async function join(where) {
+  const root = await rootKey(0);
+  // Root key 1 is only needed for its hash, the pre-rotation promise.
+  const next = await rootKey(1);
+  const device = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+  const deviceHex = await publicHex(device);
+  const keys = { root: toHex(root.publicKey), next_root_hash: nextRootHash(next.publicKey), device: deviceHex };
+  const answer = await postJson(where, "signup", keys);
+  if (!answer.ok) throw new Error(await whyNot(answer));
+  const made = await answer.json();
+  if (!inOrder(made)) throw new Error("The site's answer looks wrong, so nothing was signed. Please try again later.");
+  const signed = {
+    inception: made.inception.entry + (await signEntry(root, made.inception.id)),
+    cert: made.cert.entry + (await signEntry(root, made.cert.id)),
+    admit: made.admit.entry + (await signEntry(device, made.admit.id)),
+  };
+  const went = await postJson(where, "join", signed);
+  if (!went.ok) throw new Error(await whyNot(went));
+  const joined = await went.json();
+  await saveKey(where.journal, device);
+  await saveChain(where.journal, { last: { id: made.admit.id, seq: made.admit.seq }, sent: null });
+  await saveMe({ root: root.privateKey, device, identity: joined.identity, log: { id: made.cert.id, seq: made.cert.seq } });
+  forgetWords();
+  const found = await askKey(where.base, where.journal, deviceHex, "signup-problem");
+  const as = found && found.person ? ` You write here as ${who(found.person)}.` : "";
+  text("signup-state", `Signed up.${as}`);
+  document.getElementById("signup-done").hidden = false;
+}
+
+async function rootKey(number) {
+  const secret = rootSecret(seed, 0, number);
+  try {
+    return await importRoot(secret);
+  } finally {
+    secret.fill(0);
+  }
+}
+
+// The cert comes right after the inception, and the join starts this
+// device's chain.
+function inOrder(made) {
+  const id = /^[0-9a-f]{66}$/;
+  const parts = [made.inception, made.cert, made.admit];
+  return parts.every((part) => part && id.test(part.id))
+    && made.inception.seq === 0 && made.inception.prev === null
+    && made.cert.seq === 1 && made.cert.prev === made.inception.id
+    && made.admit.seq === 0 && made.admit.prev === null;
+}
+
+function forgetWords() {
+  seed.fill(0);
+  seed = null;
+  text("signup-seed", "");
+  document.getElementById("signup-words").hidden = true;
+}
