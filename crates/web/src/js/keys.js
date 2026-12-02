@@ -8,6 +8,8 @@ import { WORDS } from "./words.js";
 const SEED_LEN = 32;
 const ROOT_KEY_CONTEXT = new TextEncoder().encode("jrnl root key v1");
 const NEXT_ROOT_LABEL = new TextEncoder().encode("jrnl next root v1");
+const INVITE_KEY_CONTEXT = new TextEncoder().encode("jrnl invite key v1");
+const INVITE_LABEL = new TextEncoder().encode("jrnl invite v1");
 const BLAKE3_TAG = 0x01;
 
 // A new random seed.
@@ -61,8 +63,8 @@ export function nextRootHash(publicKey) {
   return toHex(Uint8Array.of(BLAKE3_TAG, ...blake3(message)));
 }
 
-// A root key the page can sign with but never read out, and its public
-// key. Ed25519 keys come in as PKCS #8: a fixed header, then the secret.
+// A key the page can sign with but never read out, and its public key:
+// a root key, or an invite key. Ed25519 keys come in as PKCS #8: a fixed header, then the secret.
 export async function importRoot(secret) {
   const header = [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20];
   const pkcs8 = Uint8Array.of(...header, ...secret);
@@ -73,6 +75,39 @@ export async function importRoot(secret) {
   const privateKey = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, false, ["sign"]);
   pkcs8.fill(0);
   return { privateKey, publicKey: fromBase64Url(jwk.x) };
+}
+
+// An invite's random secret. Only its key's public half goes to the site.
+export function newInviteSecret() {
+  return crypto.getRandomValues(new Uint8Array(32));
+}
+
+// The invite key from its secret (SPEC §6.6): a key the page can sign with,
+// and its public half.
+export async function inviteKey(secret) {
+  const bytes = blake3(secret, { context: INVITE_KEY_CONTEXT });
+  try {
+    return await importRoot(bytes);
+  } finally {
+    bytes.fill(0);
+  }
+}
+
+// `invite_sig`: the invite key signs its label, a zero byte, the journal
+// ID, then the joining identity's ID. Both IDs come in hex.
+export async function signInvite(key, journalHex, identityHex) {
+  const journal = fromHex(journalHex);
+  const identity = fromHex(identityHex);
+  const message = new Uint8Array(INVITE_LABEL.length + 1 + journal.length + identity.length);
+  message.set(INVITE_LABEL);
+  message.set(journal, INVITE_LABEL.length + 1);
+  message.set(identity, INVITE_LABEL.length + 1 + journal.length);
+  const signature = await crypto.subtle.sign({ name: "Ed25519" }, key.privateKey, message);
+  return toHex(new Uint8Array(signature));
+}
+
+export function fromHex(hex) {
+  return Uint8Array.from(hex.match(/../g) || [], (pair) => parseInt(pair, 16));
 }
 
 export function toHex(bytes) {

@@ -1,7 +1,8 @@
 // Checks crates/web/src/js/keys.js against the shared test vectors, so the
 // browser makes the same words and keys as the app. Run from the repo root:
 //   gjs -m tests/js/keys_test.js
-// Ed25519 (importRoot) needs a browser; it is checked in Firefox by hand.
+// Ed25519 (importRoot, inviteKey, signInvite) needs a browser; it is checked
+// in Firefox by hand against derive.txt and invite.txt.
 
 import GLib from "gi://GLib";
 import { seedToWords, wordsToSeed, nextRootHash, rootSecret, toHex } from "../../crates/web/src/js/keys.js";
