@@ -1,5 +1,6 @@
 //! The pages, and the safety headers every answer carries.
 
+mod entry;
 mod journal;
 pub mod pairing;
 mod parts;

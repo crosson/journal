@@ -74,6 +74,11 @@ mark { background: none; color: var(--accent); font-weight: 600; }
 .pair-key { display: flex; align-items: center; font-size: 1.2rem; }
 #pair-code { width: min(40rem, 100%); font-family: monospace; }
 .problem { color: #b3261e; }
-#write input, #write textarea { width: 100%; box-sizing: border-box; }
-#write textarea { resize: vertical; }
+#write input, #write textarea, #edit input, #edit textarea { width: 100%; box-sizing: border-box; }
+#write textarea, #edit textarea { resize: vertical; }
+/* Buttons that look like links, as in the app's menus. */
+button.link { border: 0; padding: 0; background: none; color: var(--accent); cursor: pointer; text-decoration: underline; }
+button.link.quiet { color: var(--quiet); }
+button.link.danger { color: #b3261e; }
+#entry-menu > * { margin-right: 1rem; }
 button:disabled { opacity: 0.6; }

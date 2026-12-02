@@ -10,6 +10,8 @@ const pairBox = document.getElementById("pair");
 if (pairBox) startPairing(pairBox);
 const writeForm = document.getElementById("write");
 if (writeForm) startWriting(writeForm);
+const entryBox = document.getElementById("entry");
+if (entryBox) startEntry(entryBox);
 
 // ---- Pairing ----
 
@@ -99,14 +101,14 @@ async function startWriting(form) {
     return;
   }
   if (!pair) {
-    unpaired("This browser isn't paired with this journal yet.");
+    unpaired("write", "This browser isn't paired with this journal yet.");
     return;
   }
   const hex = await publicHex(pair);
   const found = await askKey(form.dataset.base, journal, hex, "write-problem");
   if (!found) return;
   if (found.state !== "paired") {
-    unpaired("This browser's pairing ran out or was turned off.");
+    unpaired("write", "This browser's pairing ran out or was turned off.");
     return;
   }
   text("write-who", `Writing as ${who(found.person)}.`);
@@ -117,9 +119,10 @@ async function startWriting(form) {
   });
 }
 
-function unpaired(why) {
-  text("write-unpaired-why", why);
-  document.getElementById("write-unpaired").hidden = false;
+// `page` is "write" or "entry": the start of the page's element IDs.
+function unpaired(page, why) {
+  text(`${page}-unpaired-why`, why);
+  document.getElementById(`${page}-unpaired`).hidden = false;
 }
 
 let sending = false;
@@ -144,26 +147,35 @@ async function send(form, pair, hex) {
   }
 }
 
-// Prepare, check, sign, hand in. Resolves to { held, next }.
-async function sendWords(form, pair, hex) {
-  const journal = form.dataset.journal;
+function sendWords(form, pair, hex) {
+  const where = form.dataset;
+  const ask = { text: field("write-text") };
+  if (where.topic) {
+    ask.topic = where.topic;
+    ask.title = field("write-title");
+  } else {
+    ask.post = where.post;
+  }
+  const nextFor = (id) => (where.topic ? `${where.base}/j/${where.journal}/p/${id}` : where.back);
+  return writeEntry(where, pair, hex, ask, nextFor);
+}
+
+// Prepare, check, sign, hand in. `where` has the site's base and the
+// journal; `nextFor(id)` is the page to go to after. Resolves to
+// { held, next }.
+async function writeEntry(where, pair, hex, what, nextFor) {
+  const journal = where.journal;
   let chain = await loadChain(journal);
   // Something signed before and not settled: settle it first. If it goes
-  // in, that was this post, sent again.
+  // in, that was this same entry, sent again.
   if (chain.sent) {
-    const went = await settle(form, chain);
+    const went = await settle(where, chain);
     if (went.ok) return went;
     if (!went.dropped) throw new Error(went.why);
     chain = await loadChain(journal);
   }
-  const ask = { key: hex, last: chain.last ? chain.last.id : null, text: field("write-text") };
-  if (form.dataset.topic) {
-    ask.topic = form.dataset.topic;
-    ask.title = field("write-title");
-  } else {
-    ask.post = form.dataset.post;
-  }
-  const answer = await postJson(form, "prepare", ask);
+  const ask = { ...what, key: hex, last: chain.last ? chain.last.id : null };
+  const answer = await postJson(where, "prepare", ask);
   if (!answer.ok) throw new Error(await whyNot(answer));
   const made = await answer.json();
   // Never sign an entry that doesn't come right after our last one.
@@ -173,21 +185,21 @@ async function sendWords(form, pair, hex) {
     throw new Error("The site's answer doesn't follow this browser's last post, so it wasn't signed. Please try again later.");
   }
   const signature = await signEntry(pair, made.id);
-  const next = form.dataset.topic ? `${form.dataset.base}/j/${journal}/p/${made.id}` : form.dataset.back;
+  const next = nextFor(made.id);
   chain.sent = { id: made.id, seq: made.seq, entry: made.entry + signature, body: made.body, next };
   await saveChain(journal, chain);
-  const went = await settle(form, chain);
+  const went = await settle(where, chain);
   if (!went.ok) throw new Error(went.why);
   return went;
 }
 
 // Hand in the signed entry kept as sent, and remember how it went.
-async function settle(form, chain) {
-  const journal = form.dataset.journal;
+async function settle(where, chain) {
+  const journal = where.journal;
   const sent = chain.sent;
   let answer;
   try {
-    answer = await postJson(form, "send", { entry: sent.entry, body: sent.body });
+    answer = await postJson(where, "send", { entry: sent.entry, body: sent.body });
   } catch (error) {
     return { ok: false, dropped: false, why: "The site didn't answer. Please send again in a while." };
   }
@@ -206,8 +218,8 @@ async function settle(form, chain) {
   return { ok: false, dropped: false, why };
 }
 
-async function postJson(form, what, body) {
-  return fetch(`${form.dataset.base}/j/${form.dataset.journal}/${what}`, {
+async function postJson(where, what, body) {
+  return fetch(`${where.base}/j/${where.journal}/${what}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -241,12 +253,137 @@ function field(id) {
   return document.getElementById(id).value;
 }
 
+// ---- One post or comment: the app's "…" menu, and the star ----
+
+async function startEntry(box) {
+  const where = box.dataset;
+  let pair;
+  try {
+    pair = await loadKey(where.journal);
+  } catch (error) {
+    say("entry-problem", "This browser can't keep keys here. Writing needs a recent browser and an https:// site.");
+    return;
+  }
+  if (!pair) {
+    unpaired("entry", "This browser isn't paired with this journal yet.");
+    return;
+  }
+  const hex = await publicHex(pair);
+  const post = where.kind === "post" ? where.entry : null;
+  const found = await askKey(where.base, where.journal, hex, "entry-problem", post);
+  if (!found) return;
+  if (found.state !== "paired") {
+    unpaired("entry", "This browser's pairing ran out or was turned off.");
+    return;
+  }
+  text("entry-who", `Writing as ${who(found.person)}.`);
+  box.hidden = false;
+  const entry = { where, pair, hex, starred: found.starred === true, mine: found.person.id === where.author };
+  // "☆ Star" under a post: star it at once and go back, as in the app.
+  if (where.star === "1" && !entry.starred) {
+    act(entry, { post: where.entry, star: true });
+    return;
+  }
+  if (where.star === "1") text("entry-state", "You starred this already.");
+  showMenu(entry);
+  const form = document.getElementById("edit");
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    save(entry);
+  });
+  document.getElementById("edit-cancel")?.addEventListener("click", () => {
+    form.hidden = true;
+    showMenu(entry);
+  });
+}
+
+// Star or Unstar (posts only), then Edit and Delete if it is yours, then
+// Close: the app's choices, in its order.
+function showMenu(entry) {
+  const where = entry.where;
+  const menu = document.getElementById("entry-menu");
+  menu.replaceChildren();
+  menu.hidden = false;
+  if (where.kind === "post") {
+    const on = entry.starred;
+    menu.append(choice(on ? "Unstar" : "Star", () => act(entry, { post: where.entry, star: !on })));
+  }
+  if (entry.mine && where.editable === "1") menu.append(choice("Edit", () => startEdit()));
+  if (entry.mine && where.deleted !== "1") menu.append(choice("Delete", () => askDelete(entry)));
+  if (menu.children.length === 0) {
+    menu.append(document.createTextNode("Only the person who wrote this can change it. "));
+  }
+  menu.append(closeLink(where.back, "Close"));
+}
+
+function startEdit() {
+  document.getElementById("entry-menu").hidden = true;
+  document.getElementById("edit").hidden = false;
+  document.getElementById("edit-text").focus();
+}
+
+function askDelete(entry) {
+  const menu = document.getElementById("entry-menu");
+  menu.replaceChildren(
+    document.createTextNode("Delete this for good? "),
+    choice("Delete", () => act(entry, { delete: entry.where.entry }), "danger"),
+    choice("Keep", () => showMenu(entry), "quiet"),
+  );
+}
+
+function save(entry) {
+  const ask = { edit: entry.where.entry, text: field("edit-text") };
+  if (entry.where.kind === "post") ask.title = field("edit-title");
+  act(entry, ask);
+}
+
+let acting = false;
+
+// Write one entry, then go back to the post.
+async function act(entry, ask) {
+  if (acting) return;
+  acting = true;
+  document.getElementById("entry-problem").hidden = true;
+  text("entry-state", "Sending…");
+  try {
+    const done = await writeEntry(entry.where, entry.pair, entry.hex, ask, () => entry.where.back);
+    text("entry-state", done.held ? "Sent. It shows once a moderator lets it through." : "Sent.");
+    if (!done.held) location.assign(done.next);
+  } catch (error) {
+    text("entry-state", "");
+    say("entry-problem", error.message);
+    // Keep the edit box open, so the words aren't lost.
+    if (document.getElementById("edit")?.hidden !== false) showMenu(entry);
+  } finally {
+    acting = false;
+  }
+}
+
+function choice(label, pick, kind) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = kind ? `link ${kind}` : "link";
+  button.textContent = label;
+  button.addEventListener("click", pick);
+  return button;
+}
+
+function closeLink(href, label) {
+  const link = document.createElement("a");
+  link.href = href;
+  link.className = "quiet";
+  link.textContent = label;
+  return link;
+}
+
 // ---- Shared ----
 
-// What the site knows about this key. Null if it can't be asked.
-async function askKey(base, journal, hex, problemId) {
+// What the site knows about this key, and whether its person starred
+// `post`, if given. Null if it can't be asked.
+async function askKey(base, journal, hex, problemId, post) {
   try {
-    const answer = await fetch(`${base}/j/${journal}/key/${hex}`);
+    const asking = post ? `?post=${post}` : "";
+    const answer = await fetch(`${base}/j/${journal}/key/${hex}${asking}`);
     if (!answer.ok) throw new Error(String(answer.status));
     return await answer.json();
   } catch (error) {

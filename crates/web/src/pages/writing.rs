@@ -18,6 +18,7 @@ use journal_daemon::sign::now_ms;
 use journal_daemon::web_write::{HandedIn, WebWrite, hand_in as take_entry, prepare as seal};
 use serde::{Deserialize, Serialize};
 
+use super::entry::{entry_html, find_entry};
 use super::pairing::read_key;
 use super::{
     Site, UsesScript, missing, not_listed, page_without_ads, read_journal, trouble, use_journal,
@@ -321,8 +322,9 @@ enum WriteWhat {
     Comment { post: Id },
 }
 
-/// `GET /j/<journal>/write?topic=<id>` or `?post=<id>`. The script fills
-/// it in. No ads (SPEC §3).
+/// `GET /j/<journal>/write?topic=<id>` or `?post=<id>`, or for one post
+/// or comment `?entry=<id>` or `?star=<post>`. The script fills it in.
+/// No ads (SPEC §3).
 pub async fn write_page(
     State(site): State<Arc<Site>>,
     Path(journal): Path<String>,
@@ -334,6 +336,9 @@ pub async fn write_page(
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
+    if let Some((id, star)) = query.as_deref().and_then(read_entry) {
+        return entry_page(&site, journal, id, star).await;
+    }
     let Some(what) = query.as_deref().and_then(read_what) else {
         return missing(&site);
     };
@@ -366,6 +371,37 @@ pub async fn write_page(
     let mut response = not_listed(page_without_ads(&site, title, &main));
     response.extensions_mut().insert(UsesScript);
     response
+}
+
+async fn entry_page(site: &Site, journal: &Shown, id: Id, star: bool) -> Response {
+    let found = read_journal(site, journal, move |local| find_entry(&local.store, &id)).await;
+    let entry = match found {
+        Ok(entry) => entry,
+        Err(DaemonError::NoSuchEntry | DaemonError::NoSuchPost) => return missing(site),
+        Err(_) => return trouble(site),
+    };
+    if star && entry.id != entry.post {
+        return missing(site);
+    }
+    let main = entry_html(site, journal, &entry, star);
+    let title = match entry.id == entry.post {
+        true => "Post",
+        false => "Comment",
+    };
+    let mut response = not_listed(page_without_ads(site, title, &main));
+    response.extensions_mut().insert(UsesScript);
+    response
+}
+
+/// `entry=<id>`, or `star=<post>`: the ID, and whether to star.
+fn read_entry(query: &str) -> Option<(Id, bool)> {
+    let (name, value) = query.split_once('=')?;
+    let star = match name {
+        "entry" => false,
+        "star" => true,
+        _ => return None,
+    };
+    Some((id_from_hex(value)?, star))
 }
 
 fn read_what(query: &str) -> Option<WriteWhat> {
