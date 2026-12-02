@@ -91,7 +91,7 @@ Both clients wrap the same core library.
 - The operator picks journals by link. Visitors can't make a gateway follow anything. A link holding an invite secret is refused, so no secret sits on a web server.
 - Everything it gets is checked like any entry from any peer. With writing off, only `GET` and `HEAD` work, and there is no form but search. There are never cookies.
 - **Search** is the costliest thing a visitor can ask for, so on the web it takes a few words only, and one search runs at a time. Others are asked to try again.
-- **Floods:** it caps open connections, in all and from each address (an IPv6 /64 counts as one). Each connection carries one request, of about 32 KB at most. A visitor gets 10 seconds to ask and be answered, then 60 to read the answer. Reads wait in a short line, so many visitors can't pile up work. Nothing about a visitor is kept once their connection ends. A proxy or CDN in front can filter traffic, but must not store pages (§9.6).
+- **Floods:** it caps open connections, in all and from each address (an IPv6 /64 counts as one). Each connection carries one request, of about 32 KB at most (192 KB with writing on). A visitor gets 10 seconds to ask and be answered, then 60 to read the answer. Reads wait in a short line, so many visitors can't pile up work. Nothing about a visitor is kept once their connection ends, but a count for the writing caps (below). A proxy or CDN in front can filter traffic, but must not store pages (§9.6).
 - **Writing** (off by default) has three settings: `off`, `paired` (people who pair a browser with their app), and `anyone` (newcomers may also sign up).
   - It needs HTTPS and a site of its own, not a path: a browser shares its keys with every page of the same site. So it can't be on when `path` is set.
   - The operator gives the site's **public address**, like `https://forum.example.com`. With writing on, the gateway won't start unless it begins with `https://` and `path` is empty. `Origin` is checked against it.
@@ -212,6 +212,15 @@ jrnl-pair:<journal-id>?key=<public-key>&site=<site-name>
 **Signing in the browser:**
 - The gateway prepares each entry and the browser signs its ID. Nobody signs in and there are no sessions: anyone may ask for an entry to be prepared, and it is worth nothing without the key.
 - The browser remembers its last entry in each journal, and its log's last entry. It won't sign one that doesn't come right after. So a gateway restored from an old backup can't make an honest user sign two entries with one `seq` (§9.2, §4.3).
+- **How a post goes:**
+  1. You write on the journal's **write page** (`/j/<journal>/write?topic=…` or `?post=…`). It runs the script and has no ads. Reading pages keep no scripts.
+  2. The browser sends the words, its public key, and the ID of its last entry. The gateway checks the key has a live `web` cert here, builds the entry, and sends back the entry, its body, its ID, `seq`, and `prev`.
+  3. If the gateway's chain for that key doesn't end at the browser's last entry, it says so and prepares nothing: "this site is behind" if it lacks that entry.
+  4. The browser checks `seq` and `prev` come right after its last entry. It signs `"jrnl entry v1\0"` plus the ID (§13.1), and nothing else. It saves the signed entry as **sent**, then hands it in.
+  5. The gateway checks it like any entry from any peer. Only `post.create` and `comment.create` for now, signed by a `web` key. It answers: in, held for a moderator, refused, or "this site is behind".
+  6. In: the sent entry becomes the last one. Refused: the browser drops it, like the app does with a refused entry of its own. No answer, or behind: it keeps it, and hands it in again first next time.
+  7. The gateway syncs with its peers right away, so the app sees the post soon.
+- Write requests are JSON, from the site's own pages (`Origin` must be the public address), and may be up to about 192 KB. Each address may prepare 120 entries an hour and hand in 30. The whole site: 2,000 and 500. For these caps the gateway counts requests per address (an IPv6 /64 counts as one) for an hour, and then forgets them. It keeps at most so many addresses; when full, newcomers are told it is busy. Like the connection caps, this computer is not counted, since a proxy here speaks for many.
 - **Honest limit:** the gateway serves the page's code. A dishonest one could use a browser's keys while its page is open, or steal the words at sign-up. Moving to the app stops someone who has the keys, not someone who has the words. Only starting in the app avoids trusting a gateway; the sign-up page says so. A paired browser risks least: one journal, no moderating, 30 days.
 
 **Passkeys: skipped** for now (signature format awkwardness + current scrutiny).
