@@ -54,6 +54,7 @@ const COMMANDS: &[&str] = &[
     "renew_device",
     "preview_pair",
     "pair_browser",
+    "turn_off_device",
     "change_passphrase",
     "journal_info",
     "make_invite",

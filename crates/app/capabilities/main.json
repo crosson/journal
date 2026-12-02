@@ -13,6 +13,7 @@
     "allow-renew-device",
     "allow-preview-pair",
     "allow-pair-browser",
+    "allow-turn-off-device",
     "allow-change-passphrase",
     "allow-journal-info",
     "allow-make-invite",

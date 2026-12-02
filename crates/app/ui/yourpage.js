@@ -7,7 +7,7 @@ import { button, el } from "./dom.js";
 import { act, hooks, write } from "./hooks.js";
 import { person } from "./sigil.js";
 import { secretBox, showToggle } from "./secret.js";
-import { pairBox } from "./pairbox.js";
+import { pairBox, turnOffButton } from "./pairbox.js";
 import { forgotLink } from "./setuppage.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -64,14 +64,14 @@ export function mutedBox(mutes) {
 export function devicesBox(devices, redraw) {
   const box = el("div", "petname-form");
   box.append(el("h2", "", "Your devices here"));
-  for (const device of devices) box.append(deviceRow(device));
+  for (const device of devices) box.append(deviceRow(device, redraw));
   const mine = devices.find((d) => d.this_device);
   if (mine && !mine.revoked) box.append(renewForm(mine, redraw));
   box.append(pairBox(redraw));
   return box;
 }
 
-function deviceRow(device) {
+function deviceRow(device, redraw) {
   const row = el("div", "device");
   let name = device.label;
   if (device.this_device) name += " (this computer)";
@@ -80,6 +80,7 @@ function deviceRow(device) {
   const parts = [device.kind, `since ${dateText(device.since)}`];
   parts.push(device.revoked ? "revoked" : expiryText(device.expires));
   row.append(el("span", "meta", parts.join(" · ")));
+  if (!device.this_device && !device.revoked) row.append(turnOffButton(device, row, redraw));
   return row;
 }
 

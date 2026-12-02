@@ -119,6 +119,8 @@ export const renewDevice = (passphrase) => call("renew_device", { passphrase });
 export const previewPair = (code) => call("preview_pair", { code });
 // Let that browser post as you for 30 days. Needs your passphrase.
 export const pairBrowser = (code, passphrase) => call("pair_browser", { code, passphrase });
+// Turn off one of your devices. Needs your passphrase.
+export const turnOffDevice = (cert, passphrase) => call("turn_off_device", { cert, passphrase });
 export const changePassphrase = (old, next) => call("change_passphrase", { old, new: next });
 
 // The open journal's info page.

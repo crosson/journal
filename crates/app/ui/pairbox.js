@@ -1,5 +1,5 @@
 // Pairing a browser (SPEC §4.4): paste its code, check the picture
-// matches, then say yes with your passphrase.
+// matches, then say yes with your passphrase. And turning a device off.
 
 import * as api from "./api.js";
 import { button, clear, el } from "./dom.js";
@@ -53,4 +53,35 @@ function confirmPart(code, shown, redraw) {
   row.append(secret, showToggle([secret]), button("send", "Yes, pair it", () => act(pair())));
   part.append(row);
   return part;
+}
+
+// "Turn off" for one device: asks for your passphrase first, in place.
+export function turnOffButton(device, row, redraw) {
+  const start = () => {
+    if (row.nextElementSibling?.classList.contains("turn-off-ask")) return;
+    const ask = el("div", "renew turn-off-ask");
+    ask.append(
+      el(
+        "p",
+        "warning-text",
+        `Turn off ${device.label}? It can't post as you anymore. What it already wrote stays.`,
+      ),
+    );
+    const secret = secretBox("Your passphrase");
+    const turnOff = async () => {
+      await api.turnOffDevice(device.cert, secret.value);
+      hooks.report(`${device.label} is turned off.`);
+      redraw();
+    };
+    const buttons = el("div", "form-buttons");
+    buttons.append(
+      secret,
+      showToggle([secret]),
+      button("send", "Turn off", () => act(turnOff())),
+      button("link", "Cancel", () => ask.remove()),
+    );
+    ask.append(buttons);
+    row.after(ask);
+  };
+  return button("link", "Turn off", start);
 }

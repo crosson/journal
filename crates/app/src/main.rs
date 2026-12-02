@@ -99,6 +99,7 @@ fn main() {
             devices::renew_device,
             devices::preview_pair,
             devices::pair_browser,
+            devices::turn_off_device,
             devices::change_passphrase,
             info::journal_info,
             info::make_invite,
