@@ -1,6 +1,7 @@
 //! The pages, and the safety headers every answer carries.
 
 mod journal;
+pub mod pairing;
 mod parts;
 mod post;
 mod search;
@@ -25,6 +26,7 @@ use crate::ads::{self, Ads};
 use crate::html::escape;
 use crate::limits::{LimitedListener, Limits};
 use crate::look::Look;
+use crate::settings::Writing;
 use crate::shown::Shown;
 
 const STYLE: &str = include_str!("../style.css");
@@ -52,6 +54,8 @@ pub struct Site {
     pub journals: Vec<Shown>,
     pub look: Look,
     pub ads: Ads,
+    /// Off unless the operator turned writing on (SPEC §3).
+    pub writing: Writing,
     /// Lets one search run at a time.
     searching: Arc<Semaphore>,
     /// Lets so many reads wait or run at once.
@@ -66,6 +70,7 @@ impl Site {
             journals,
             look,
             ads,
+            writing: Writing::Off,
             searching: Arc::new(Semaphore::new(1)),
             reading: Arc::new(Semaphore::new(MAX_READS)),
         }
@@ -113,6 +118,10 @@ pub fn router(site: Arc<Site>) -> Router {
         .route(
             &format!("{path}/j/{{journal}}/p/{{post}}"),
             get(post::post_page),
+        )
+        .route(
+            &format!("{path}/j/{{journal}}/key/{{key}}"),
+            get(pairing::key_check),
         );
     if !path.is_empty() {
         router = router.route(&path, get(|| async move { Redirect::permanent(&front) }));

@@ -16,6 +16,7 @@ use journal_web::limits::Limits;
 use journal_web::look::Look;
 use journal_web::names::NameCache;
 use journal_web::pages::{Site, serve};
+use journal_web::settings::Writing;
 use journal_web::shown::Shown;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -32,6 +33,18 @@ pub fn site_with(path: &str, journals: Vec<Shown>, look: Look) -> Arc<Site> {
 pub fn site_with_ads(path: &str, journals: Vec<Shown>, ads: Ads) -> Arc<Site> {
     let look = Look::default();
     Arc::new(Site::new("My <Site>", path, journals, look, ads))
+}
+
+/// A site with writing on, as `writing = paired` gives.
+pub fn site_writing(journals: Vec<Shown>) -> Arc<Site> {
+    let mut site = Site::new("My <Site>", "", journals, Look::default(), Ads::default());
+    site.writing = Writing::Paired;
+    Arc::new(site)
+}
+
+/// The body of an answer: what comes after the headers.
+pub fn body(answer: &str) -> &str {
+    answer.split_once("\r\n\r\n").map_or("", |(_, body)| body)
 }
 
 pub fn home(dir: &Path) -> Home {

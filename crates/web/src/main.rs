@@ -68,7 +68,8 @@ async fn serve_pages(
     for journal in &picked.shown {
         println!("showing {}", journal.name);
     }
-    let site = Site::new(&settings.name, &settings.path, picked.shown, look, ads);
+    let mut site = Site::new(&settings.name, &settings.path, picked.shown, look, ads);
+    site.writing = settings.writing;
     let listener = TcpListener::bind((settings.address, settings.port))
         .await
         .map_err(|e| format!("could not listen on port {}: {e}", settings.port))?;
