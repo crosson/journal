@@ -519,3 +519,21 @@ fn someone_on_the_web_makes_an_invite_that_works() {
     let (joined, _) = hand_in(&mut local, &signed(&friend, &all), now_ms()).unwrap();
     assert!(local.store.state().current().is_member(&joined));
 }
+
+#[test]
+fn a_join_page_link_reads_back_with_its_peers_and_invite() {
+    let setup = journal(Admission::Invite);
+    let mut local = local(&setup);
+    let (secret, invite) = make_invite(&mut local);
+    let base = journal_daemon::links::peers_link(&local.store, &[[1; 32], [2; 32]]);
+    let link = format!(
+        "{base}&invite={}&entry={}",
+        journal_daemon::hex::to_hex(&secret),
+        journal_daemon::hex::id_to_hex(&invite)
+    );
+    let read = journal_daemon::links::read_link(&link).unwrap();
+    assert_eq!(read.journal, local.store.id());
+    assert_eq!(read.peers, vec![[1; 32], [2; 32]]);
+    assert_eq!(read.entry, Some(invite));
+    assert_eq!(read.secret, Some(secret));
+}
