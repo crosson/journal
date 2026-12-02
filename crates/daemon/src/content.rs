@@ -17,13 +17,18 @@ pub fn post(
     text: &str,
     mentions: &[Id],
 ) -> Result<Id, DaemonError> {
+    let facts = JournalFacts::PostCreate { topic: *topic };
+    write_as(writer, &facts, Some(post_words(title, text, mentions)))
+}
+
+/// A post's words, as its body holds them.
+pub fn post_words(title: &str, text: &str, mentions: &[Id]) -> Value {
     let mut pairs = vec![
         text_pair(post_words_key::TITLE, title),
         text_pair(post_words_key::BODY, text),
     ];
     pairs.extend(mention_pair(post_words_key::MENTIONS, mentions));
-    let facts = JournalFacts::PostCreate { topic: *topic };
-    write_as(writer, &facts, Some(Value::Map(pairs)))
+    Value::Map(pairs)
 }
 
 /// A comment on a post. It may quote other comments, or this post, by ID
@@ -36,14 +41,19 @@ pub fn comment(
     mentions: &[Id],
 ) -> Result<Id, DaemonError> {
     check_quotes(writer, post, quotes)?;
+    let facts = JournalFacts::CommentCreate { post: *post };
+    write_as(writer, &facts, Some(comment_words(text, quotes, mentions)))
+}
+
+/// A comment's words, as its body holds them.
+pub fn comment_words(text: &str, quotes: &[Id], mentions: &[Id]) -> Value {
     let mut pairs = vec![text_pair(comment_words_key::BODY, text)];
     if !quotes.is_empty() {
         let ids = quotes.iter().map(id_value).collect();
         pairs.push((Value::Uint(comment_words_key::QUOTES), Value::Array(ids)));
     }
     pairs.extend(mention_pair(comment_words_key::MENTIONS, mentions));
-    let facts = JournalFacts::CommentCreate { post: *post };
-    write_as(writer, &facts, Some(Value::Map(pairs)))
+    Value::Map(pairs)
 }
 
 /// A new version of your post or comment. Only posts may change the title.
