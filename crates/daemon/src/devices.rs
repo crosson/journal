@@ -65,22 +65,33 @@ pub fn expires(home: &Home, me: &MyIdentity) -> Result<Option<u64>, DaemonError>
 
 /// Give this device a fresh one-year cert, like the one it has.
 pub fn renew(home: &Home, seed: &Seed, me: &MyIdentity, now: u64) -> Result<Id, DaemonError> {
-    let (log, state) = read_log(home, me)?;
+    let (_, state) = read_log(home, me)?;
     let old = newest_cert(&state, &me.device.public_key())
         .filter(|record| record.revoked.is_none())
         .ok_or(DaemonError::BadMeFile(me.branch))?;
-    let root =
-        current_root(seed, me.branch, &state.root).ok_or(DaemonError::BadMeFile(me.branch))?;
     let facts = IdentityFacts::DeviceCert(DeviceCert {
         expires: now.saturating_add(YEAR_MS),
         ..old.cert.clone()
     });
+    add_to_log(home, seed, me, &facts)
+}
+
+/// Sign `facts` with your current root and add them to the end of your log.
+pub fn add_to_log(
+    home: &Home,
+    seed: &Seed,
+    me: &MyIdentity,
+    facts: &IdentityFacts,
+) -> Result<Id, DaemonError> {
+    let (log, state) = read_log(home, me)?;
+    let root =
+        current_root(seed, me.branch, &state.root).ok_or(DaemonError::BadMeFile(me.branch))?;
     let head = log
         .iter()
         .find(|e| e.id == state.head)
         .ok_or(DaemonError::BadMeFile(me.branch))?;
     let draft = identity_draft(
-        &facts,
+        facts,
         Some(me.id),
         Some(head.id),
         state.head_seq.saturating_add(1),
@@ -109,7 +120,7 @@ pub fn is_due(expires: u64, now: u64) -> bool {
     expires <= now.saturating_add(RENEW_WITHIN_MS)
 }
 
-fn read_log(
+pub fn read_log(
     home: &Home,
     me: &MyIdentity,
 ) -> Result<(Vec<SignedEnvelope>, IdentityState), DaemonError> {
@@ -119,7 +130,7 @@ fn read_log(
 }
 
 /// The cert for this key that lasts longest.
-fn newest_cert<'a>(state: &'a IdentityState, key: &PublicKey) -> Option<&'a CertRecord> {
+pub fn newest_cert<'a>(state: &'a IdentityState, key: &PublicKey) -> Option<&'a CertRecord> {
     state
         .certs
         .iter()
