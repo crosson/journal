@@ -5,6 +5,7 @@ mod journal;
 pub mod pairing;
 mod parts;
 mod post;
+pub mod scripts;
 mod search;
 mod writing;
 
@@ -157,6 +158,11 @@ pub fn router(site: Arc<Site>) -> Router {
             get(pairing::pair_page),
         )
         .route(&format!("{path}/web.js"), get(pairing::script))
+        .route(&format!("{path}/js/{{name}}"), get(scripts::script_file))
+        .route(
+            &format!("{path}/js/noble/{{name}}"),
+            get(scripts::noble_file),
+        )
         .route(
             &format!("{path}/j/{{journal}}/write"),
             get(writing::write_page),
