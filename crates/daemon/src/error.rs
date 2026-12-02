@@ -33,6 +33,14 @@ pub enum DaemonError {
     NoSuchDevice,
     /// Turning off the computer you use is "I lost this device" instead.
     CantTurnOffThisDevice,
+    /// The browser's key has no live `web` cert here (SPEC §4.4).
+    NotPaired,
+    /// This site lacks the browser's last entry, so it is behind.
+    SiteBehind,
+    /// The site's chain for this key doesn't end where the browser's does.
+    OutOfStep,
+    /// Something a browser may not write here, or not yet.
+    NotForWeb,
     NoSuchPost,
     /// Someone picked who isn't a member here.
     NotAMember,
@@ -116,6 +124,14 @@ impl fmt::Display for DaemonError {
             DaemonError::CantTurnOffThisDevice => {
                 f.write_str("you can't turn off the computer you're using")
             }
+            DaemonError::NotPaired => {
+                f.write_str("this browser isn't paired here, or its pairing ran out")
+            }
+            DaemonError::SiteBehind => f.write_str("this site is behind; please try again later"),
+            DaemonError::OutOfStep => f.write_str(
+                "this browser's key is out of step with the site; start over with a new key",
+            ),
+            DaemonError::NotForWeb => f.write_str("a browser can't write that here"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
             DaemonError::NotAMember => f.write_str("that person isn't a member here"),
             DaemonError::NoInviteInLink => f.write_str("this link has no invite in it"),
