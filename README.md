@@ -27,26 +27,6 @@ read the code, or question how it works.
   and history, and carry on under new admins.
 - **Works offline.** Write posts with no connection. They sync later.
 
-## Design choices and their costs
-
-Every choice above costs something. We would rather say so up front. If you
-think we got one wrong, please open an issue. The full reasoning is in
-[SPEC.md](SPEC.md).
-
-| Choice | What it costs | How we handle it |
-|---|---|---|
-| No server; every member keeps a copy | Each member stores the whole journal | Journals stay small. Big ones archive and start a new volume with recent history (SPEC §7.2). |
-| No owned names | Someone can make a lookalike journal | Each journal and person has a picture made from its ID (a "sigil"). Your app remembers the names you trust, called petnames (SPEC §4.7, §5.4). |
-| No directory, and forks are never listed | Journals, and forks of them, are harder to find | A journal spreads when people share its link: in a post, a blog, a flyer (SPEC §5.4, §7.4). |
-| No downvotes, no ranking | Less signal about bad posts | Mods hide and remove posts in the open. New members start on probation (SPEC §6.4). |
-| Mods have real power | A bad mod can still hide things | The mod log is public, and anyone can fork. A fork starts with no mods (SPEC §6.3, §7.1). |
-| Deleting is a request, not a guarantee | Someone may have kept a copy before you deleted | Honest members' copies drop the words. No peer-to-peer system can force a stranger to forget (SPEC §9.5). |
-| Forks are a clean break | Deleting in one journal doesn't reach its forks | You are still a member of each fork, so you can delete there too (SPEC §7.1, §9.6). |
-| An archived journal is frozen for good | Once archived, not even authors can delete | Archiving needs a majority of the admins. Until then, authors can delete anytime, or leave and take their words with them (SPEC §6.9, §7.2). |
-| No account recovery | Lose your 24 words and your identity is gone | Write them down. Recovery through friends was turned down because it is easy to abuse (SPEC §16). |
-| Private journals are members-only, not end-to-end encrypted (yet) | Members' computers hold the plain text | Only members can fetch anything. Encrypted journals are planned for later (SPEC §6.7, §16). |
-| Peers connect directly | Peers can see your IP address | Use a VPN or Tor if that matters to you (SPEC §4.9). |
-
 ## Try it
 
 There are two ways in: the `journal` command-line tool (the CLI), and the
