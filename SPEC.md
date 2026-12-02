@@ -94,7 +94,8 @@ Both clients wrap the same core library.
 - **Floods:** it caps open connections, in all and from each address (an IPv6 /64 counts as one). Each connection carries one request, of about 32 KB at most. A visitor gets 10 seconds to ask and be answered, then 60 to read the answer. Reads wait in a short line, so many visitors can't pile up work. Nothing about a visitor is kept once their connection ends. A proxy or CDN in front can filter traffic, but must not store pages (§9.6).
 - **Writing** (off by default) has three settings: `off`, `paired` (people who pair a browser with their app), and `anyone` (newcomers may also sign up).
   - It needs HTTPS and a site of its own, not a path: a browser shares its keys with every page of the same site. So it can't be on when `path` is set.
-  - Pages that need it load one script file of ours: `script-src 'self'; connect-src 'self'`, and no inline scripts. Reading still works without scripts.
+  - The operator gives the site's **public address**, like `https://forum.example.com`. With writing on, the gateway won't start unless it begins with `https://` and `path` is empty. `Origin` is checked against it.
+  - Pages that need it load one script file of ours: `script-src 'self'; connect-src 'self'`, and no inline scripts. Every other page keeps no scripts at all. Reading still works without scripts.
   - Only signed JSON is taken, from the site's own pages (`Origin` is checked). Every entry is validated like one from any peer, and must be signed by a `web` key. Log entries must be signed by that identity's root and belong to someone in, or just joining, a shown journal.
   - Requests may be bigger than when reading, up to the biggest entry the journal allows. There are caps, for each address and in all, on entries prepared and handed in each hour.
   - **Sign-ups are capped**, for each address and in all, each hour, so a gateway can't be used to mass-produce accounts. The journal's own admission rules still apply (§6.4, §6.6).
@@ -181,7 +182,9 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
 - Clients show device labels ("posted from web").
 
 **Pairing a browser** (you have the app):
-1. On the journal's page, the browser makes a non-extractable Ed25519 key with WebCrypto and shows a **pair code**: the journal, the public key, and the site's name. Each journal gets its own key, so pairing never links two of your identities.
+1. On the journal's page, the browser makes a non-extractable Ed25519 key with WebCrypto and shows a **pair code**: the journal, the public key, and the site's name. Each journal gets its own key, so pairing never links two of your identities. The browser keeps the key in its own storage (IndexedDB).
+   - **The gateway draws the key's sigil and name**, from the same code as the app, so the two always match. The script sends it the public key, which is no secret. (The gateway serves the script anyway, so this asks for no new trust.)
+   - **Seeing the yes:** while the page is open, the script asks the gateway every 5 seconds, for up to 15 minutes, whether the key has a live cert in this journal. It's a read-only question about public data, under the same caps as any visit. On later visits the page asks once, and says who the browser posts as and until when, or that it ran out.
 2. You paste the code into the app. It shows the journal, the site's name **as the code claims it**, and the key's sigil, which the browser shows too. If they match and you say yes, the app signs a `web` cert: this journal only, no `moderate`, 30 days. Its label is generic ("web 1"); the app remembers the site's name on its own disk.
 3. The cert reaches the gateway by normal sync, and the app syncs right away. The gateway and the app never talk to each other directly.
 4. The app lists paired browsers. "Turn off" revokes one (§4.5). After 30 days, pair again.
