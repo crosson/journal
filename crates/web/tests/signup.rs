@@ -253,3 +253,32 @@ async fn an_invite_only_journal_says_so_and_paired_sites_have_no_sign_up() {
     let head = ask(&paired.site, &format!("GET /j/{journal}")).await;
     assert!(!head.contains("/signup"));
 }
+
+#[tokio::test]
+async fn a_signed_up_browser_renews_its_cert() {
+    let open = open_journal(Admission::Open, Writing::Anyone);
+    let me = browser(1);
+    let (answer, made) = sign_up(&open, &me).await;
+    let identity = answer_json(&answer)["identity"].clone();
+    let ask = json!({
+        "identity": identity,
+        "device": to_hex(me.device.public_key().as_bytes()),
+        "last": made["cert"]["id"],
+    });
+    let answer = post(&open, "renew", &ask).await;
+    assert!(has_status(&answer, 200), "{answer}");
+    let renewal = answer_json(&answer);
+    assert_eq!(renewal["seq"], 2);
+    assert_eq!(renewal["prev"], made["cert"]["id"]);
+    let signed = json!({ "entry": sign(&me.root, &renewal) });
+    for _ in 0..2 {
+        let answer = post(&open, "renewed", &signed).await;
+        assert!(has_status(&answer, 200), "{answer}");
+    }
+    // The log moved on, so the old end is out of step now.
+    let answer = post(&open, "renew", &ask).await;
+    assert!(has_status(&answer, 409), "{answer}");
+    assert_eq!(answer_json(&answer)["code"], "out_of_step");
+    let answer = post(&open, "renewed", &json!({ "entry": "zz" })).await;
+    assert!(has_status(&answer, 400), "{answer}");
+}

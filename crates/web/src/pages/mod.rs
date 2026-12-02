@@ -5,6 +5,7 @@ mod journal;
 pub mod pairing;
 mod parts;
 mod post;
+mod renew;
 pub mod scripts;
 mod search;
 mod signup;
@@ -183,7 +184,12 @@ pub fn router(site: Arc<Site>) -> Router {
             &format!("{path}/j/{{journal}}/signup"),
             get(signup::signup_page).post(signup::prepare),
         )
-        .route(&format!("{path}/j/{{journal}}/join"), post(signup::hand_in));
+        .route(&format!("{path}/j/{{journal}}/join"), post(signup::hand_in))
+        .route(&format!("{path}/j/{{journal}}/renew"), post(renew::prepare))
+        .route(
+            &format!("{path}/j/{{journal}}/renewed"),
+            post(renew::hand_in),
+        );
     if !path.is_empty() {
         router = router.route(&path, get(|| async move { Redirect::permanent(&front) }));
     }

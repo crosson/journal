@@ -106,7 +106,10 @@ async function startWriting(form) {
     return;
   }
   const hex = await publicHex(pair);
-  const found = await askKey(form.dataset.base, journal, hex, "write-problem");
+  let found = await askKey(form.dataset.base, journal, hex, "write-problem");
+  if (await renewIfDue(form.dataset, hex, found)) {
+    found = await askKey(form.dataset.base, journal, hex, "write-problem");
+  }
   if (!found) return;
   if (found.state !== "paired") {
     unpaired("write", "This browser's pairing ran out or was turned off.");
@@ -271,7 +274,10 @@ async function startEntry(box) {
   }
   const hex = await publicHex(pair);
   const post = where.kind === "post" ? where.entry : null;
-  const found = await askKey(where.base, where.journal, hex, "entry-problem", post);
+  let found = await askKey(where.base, where.journal, hex, "entry-problem", post);
+  if (await renewIfDue(where, hex, found)) {
+    found = await askKey(where.base, where.journal, hex, "entry-problem", post);
+  }
   if (!found) return;
   if (found.state !== "paired") {
     unpaired("entry", "This browser's pairing ran out or was turned off.");
@@ -378,6 +384,55 @@ function closeLink(href, label) {
   link.className = "quiet";
   link.textContent = label;
   return link;
+}
+
+// ---- Renewing a signed-up browser's cert ----
+
+const RENEW_WITHIN_MS = 15 * 24 * 60 * 60 * 1000;
+
+// A browser that signed up here renews its 30-day cert when 15 days or
+// fewer are left, or once it ran out (SPEC §4.4). Its root key signs. A
+// paired browser is renewed from the app instead. True if renewed.
+export async function renewIfDue(where, hex, found) {
+  if (!found || !found.person || !found.expires) return false;
+  const due = found.state === "ran_out" || (found.state === "paired" && found.expires - Date.now() <= RENEW_WITHIN_MS);
+  if (!due) return false;
+  try {
+    const me = await loadMe();
+    if (!me || me.identity !== found.person.id || (await publicHex(me.device)) !== hex) return false;
+    // One signed before and not settled: settle it first.
+    if (me.sent && !(await handInRenewal(where, me))) return false;
+    const ask = { identity: me.identity, device: hex, last: me.log.id };
+    const answer = await postJson(where, "renew", ask);
+    if (!answer.ok) return false;
+    const made = await answer.json();
+    // Never sign one that doesn't come right after the log's last entry.
+    if (made.seq !== me.log.seq + 1 || made.prev !== me.log.id || !/^[0-9a-f]{66}$/.test(made.id)) return false;
+    const signature = await signEntry({ privateKey: me.root }, made.id);
+    me.sent = { id: made.id, seq: made.seq, entry: made.entry + signature };
+    await saveMe(me);
+    return await handInRenewal(where, me);
+  } catch (error) {
+    return false;
+  }
+}
+
+// Hand in the renewal kept as sent. In: it becomes the log's last entry.
+// Refused for good: drop it. Otherwise keep it for next time.
+async function handInRenewal(where, me) {
+  const answer = await postJson(where, "renewed", { entry: me.sent.entry });
+  if (answer.ok) {
+    me.log = { id: me.sent.id, seq: me.sent.seq };
+    me.sent = null;
+    await saveMe(me);
+    return true;
+  }
+  await whyNot(answer);
+  if (answer.code === "refused" || answer.code === "bad" || answer.code === "not_paired") {
+    me.sent = null;
+    await saveMe(me);
+  }
+  return false;
 }
 
 // ---- Shared ----
