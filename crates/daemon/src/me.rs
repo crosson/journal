@@ -171,9 +171,12 @@ pub fn sign_profile(
 /// Your root key now: the first one from your seed whose public half the
 /// log names. Each rotation moves one step along (SPEC §4.1).
 pub(crate) fn current_root(seed: &Seed, branch: u32, root: &PublicKey) -> Option<SecretKey> {
-    (0..MAX_ROTATIONS)
-        .map(|n| root_key(seed, branch, n))
-        .find(|key| key.public_key() == *root)
+    root_number(seed, branch, root).map(|n| root_key(seed, branch, n))
+}
+
+/// Which root key of this branch `root` is: 0 for the inception's.
+pub(crate) fn root_number(seed: &Seed, branch: u32, root: &PublicKey) -> Option<u32> {
+    (0..MAX_ROTATIONS).find(|n| root_key(seed, branch, *n).public_key() == *root)
 }
 
 pub(crate) fn identity_draft(

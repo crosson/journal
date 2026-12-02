@@ -41,6 +41,7 @@ pub mod put_away;
 pub mod quorum;
 pub mod read;
 pub mod roles;
+pub mod rotate;
 pub mod seed_store;
 pub mod server;
 pub mod settings;
