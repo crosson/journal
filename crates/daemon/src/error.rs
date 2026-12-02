@@ -42,6 +42,9 @@ pub enum DaemonError {
     /// Something a browser may not write here, or not yet.
     NotForWeb,
     NoSuchPost,
+    NoSuchEntry,
+    /// Only the author may edit or delete.
+    NotYourEntry,
     /// Someone picked who isn't a member here.
     NotAMember,
     NoInviteInLink,
@@ -133,6 +136,10 @@ impl fmt::Display for DaemonError {
             ),
             DaemonError::NotForWeb => f.write_str("a browser can't write that here"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::NoSuchEntry => f.write_str("there is no such post or comment"),
+            DaemonError::NotYourEntry => {
+                f.write_str("you can only change your own posts and comments")
+            }
             DaemonError::NotAMember => f.write_str("that person isn't a member here"),
             DaemonError::NoInviteInLink => f.write_str("this link has no invite in it"),
             DaemonError::PrivateJournal => f.write_str("it is private; only members can read it"),

@@ -5,7 +5,7 @@
 //! gateway takes it back (SPEC §4.4).
 
 use journal_core::cbor::Value;
-use journal_core::journal::{JournalFacts, PostRights};
+use journal_core::journal::{JournalFacts, PostRights, Status};
 use journal_core::registry::topic_words_key;
 use journal_core::{Id, PublicKey, SecretKey, Seed};
 use journal_daemon::error::DaemonError;
@@ -15,7 +15,9 @@ use journal_daemon::sign::now_ms;
 use journal_daemon::sign::seal_draft;
 use journal_daemon::web_write::{HandedIn, Prepared, WebWrite, hand_in, prepare};
 use journal_daemon::write::{draft_for, write_entry};
-use journal_daemon::{Home, known_peers, pairing, turn_off};
+use journal_daemon::{
+    Home, content, export, known_peers, links, offline, pairing, turn_off, web_mentions,
+};
 use journal_sync::session::Local;
 
 struct Setup {
@@ -248,4 +250,203 @@ fn a_browser_writes_only_for_whoever_paired_it() {
     let signed = sign(&setup.browser, &prepared);
     let went = hand_in(&mut local, &signed, prepared.body, now_ms());
     assert!(matches!(went, Err(DaemonError::NotPaired)), "{went:?}");
+}
+
+fn hand(setup: &Setup, local: &mut Local, last: Option<Id>, write: &WebWrite) -> Id {
+    let key = setup.browser.public_key();
+    let prepared = prepare(local, &key, last, write, now_ms()).unwrap();
+    let signed = sign(&setup.browser, &prepared);
+    hand_in(local, &signed, prepared.body.clone(), now_ms()).unwrap();
+    prepared.id
+}
+
+/// Who the founder is. Call before opening `local`: it holds a lock.
+fn me(setup: &Setup) -> Id {
+    let journal = local(setup).store.id();
+    journals::me_in(&setup.home, &journal).unwrap().id
+}
+
+#[test]
+fn a_browser_stars_and_unstars_a_post() {
+    let setup = paired();
+    let me = me(&setup);
+    let mut local = local(&setup);
+    let first = post_as_browser(&setup, &mut local, None, "First");
+    let star = WebWrite::Star {
+        post: first,
+        on: true,
+    };
+    let starred = hand(&setup, &mut local, Some(first), &star);
+    assert!(local.store.viewer().starred(&first, &me));
+    let unstar = WebWrite::Star {
+        post: first,
+        on: false,
+    };
+    hand(&setup, &mut local, Some(starred), &unstar);
+    assert!(!local.store.viewer().starred(&first, &me));
+}
+
+#[test]
+fn a_browser_edits_and_deletes_its_own_words() {
+    let setup = paired();
+    let mut local = local(&setup);
+    let first = post_as_browser(&setup, &mut local, None, "First");
+    let edit = WebWrite::Edit {
+        target: first,
+        title: Some("Better".to_string()),
+        text: "New words".to_string(),
+    };
+    let edited = hand(&setup, &mut local, Some(first), &edit);
+    let shown = local.store.viewer().post(&first).unwrap();
+    assert_eq!(
+        (shown.title.as_str(), shown.words.as_str()),
+        ("Better", "New words")
+    );
+
+    let comment = WebWrite::Comment {
+        post: first,
+        text: "A comment".to_string(),
+    };
+    let said = hand(&setup, &mut local, Some(edited), &comment);
+    let fix = WebWrite::Edit {
+        target: said,
+        title: None,
+        text: "Fixed".to_string(),
+    };
+    let fixed = hand(&setup, &mut local, Some(said), &fix);
+    assert_eq!(local.store.viewer().comment(&said).unwrap().words, "Fixed");
+
+    let gone = hand(
+        &setup,
+        &mut local,
+        Some(fixed),
+        &WebWrite::Delete { target: said },
+    );
+    assert_eq!(local.store.viewer().status(&said), Status::Deleted);
+
+    // Deleted is done: no more edits or deletes, as in the app.
+    let key = setup.browser.public_key();
+    let again = prepare(
+        &local,
+        &key,
+        Some(gone),
+        &WebWrite::Delete { target: said },
+        now_ms(),
+    );
+    assert!(
+        matches!(again, Err(DaemonError::NothingToChange)),
+        "{again:?}"
+    );
+    let late = prepare(&local, &key, Some(gone), &fix, now_ms());
+    assert!(
+        matches!(late, Err(DaemonError::NothingToChange)),
+        "{late:?}"
+    );
+}
+
+#[test]
+fn only_a_post_has_a_title_and_missing_entries_are_refused() {
+    let setup = paired();
+    let mut local = local(&setup);
+    let key = setup.browser.public_key();
+    let first = post_as_browser(&setup, &mut local, None, "First");
+    let untitled = WebWrite::Edit {
+        target: first,
+        title: None,
+        text: "x".to_string(),
+    };
+    let asked = prepare(&local, &key, Some(first), &untitled, now_ms());
+    assert!(matches!(asked, Err(DaemonError::NotForWeb)), "{asked:?}");
+    let nothing = Id::hash_of(b"nothing");
+    let asked = prepare(
+        &local,
+        &key,
+        Some(first),
+        &WebWrite::Delete { target: nothing },
+        now_ms(),
+    );
+    assert!(matches!(asked, Err(DaemonError::NoSuchEntry)), "{asked:?}");
+    let star = WebWrite::Star {
+        post: nothing,
+        on: true,
+    };
+    let asked = prepare(&local, &key, Some(first), &star, now_ms());
+    assert!(matches!(asked, Err(DaemonError::NoSuchPost)), "{asked:?}");
+}
+
+/// Bob joins from an export and posts; the founder takes in his export.
+/// Then the founder's app posts, mentioning Bob. Returns both posts and Bob.
+fn bob_joins(setup: &Setup, dir: &std::path::Path) -> (Id, Id, Id) {
+    let mut open = journals::open(&setup.home, "Test").unwrap();
+    let link = links::invite(&mut open.writer(), 1, &[3; 32]).unwrap();
+    let founder_export = dir.join("founder");
+    export::export(&setup.home, &open, &founder_export).unwrap();
+    drop(open);
+
+    let bob_home = Home::at(dir.join("bob"));
+    bob_home.make_folders().unwrap();
+    let bob_seed = Seed::from_bytes([8; 32]);
+    let mut bob = offline::join(&bob_home, &bob_seed, &link, &founder_export).unwrap();
+    let bobs = content::post(&mut bob.writer(), &setup.topic, "Bob's", "mine", &[]).unwrap();
+    let bob_id = bob.me.id;
+    let bob_export = dir.join("bob-export");
+    export::export(&bob_home, &bob, &bob_export).unwrap();
+    drop(bob);
+    offline::import(&setup.home, &bob_export).unwrap();
+
+    let mut open = journals::open(&setup.home, "Test").unwrap();
+    let words = "thanks @[1]!";
+    let mine = content::post(&mut open.writer(), &setup.topic, "Hi", words, &[bob_id]).unwrap();
+    (bobs, mine, bob_id)
+}
+
+#[test]
+fn a_browser_cannot_change_someone_elses_words() {
+    let setup = paired();
+    let dir = tempfile::tempdir().unwrap();
+    let (bobs, _, _) = bob_joins(&setup, dir.path());
+    let local = local(&setup);
+    let key = setup.browser.public_key();
+    let edit = WebWrite::Edit {
+        target: bobs,
+        title: Some("Mine now".to_string()),
+        text: "x".to_string(),
+    };
+    for write in [edit, WebWrite::Delete { target: bobs }] {
+        let asked = prepare(&local, &key, None, &write, now_ms());
+        assert!(matches!(asked, Err(DaemonError::NotYourEntry)), "{asked:?}");
+    }
+    // Starring someone else's post is fine.
+    let star = WebWrite::Star {
+        post: bobs,
+        on: true,
+    };
+    assert!(prepare(&local, &key, None, &star, now_ms()).is_ok());
+}
+
+#[test]
+fn an_edit_keeps_the_mentions_still_named() {
+    let setup = paired();
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mine, bob) = bob_joins(&setup, dir.path());
+    let mut local = local(&setup);
+    let editable = web_mentions::to_editable("thanks @[1]!", &[bob]);
+    let edit = WebWrite::Edit {
+        target: mine,
+        title: Some("Hi".to_string()),
+        text: editable.replace("thanks", "many thanks"),
+    };
+    hand(&setup, &mut local, None, &edit);
+    let viewer = local.store.viewer();
+    assert_eq!(viewer.post(&mine).unwrap().words, "many thanks @[1]!");
+    assert_eq!(viewer.shown_mentions(&mine), vec![bob]);
+
+    let edit = WebWrite::Edit {
+        target: mine,
+        title: Some("Hi".to_string()),
+        text: "no names".to_string(),
+    };
+    let last = local.store.placed().last().map(|e| e.id);
+    hand(&setup, &mut local, last, &edit);
+    assert!(local.store.viewer().shown_mentions(&mine).is_empty());
 }

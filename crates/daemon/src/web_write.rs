@@ -2,6 +2,7 @@
 //! for the browser's key, the browser signs its ID, and it comes back to be
 //! checked like an entry from any peer.
 
+use journal_core::cbor::Value;
 use journal_core::identity::{Action, DeviceKind, IdentityState, LogStatus};
 use journal_core::journal::{
     Identities, JournalFacts, Status, check_journal_words, read_journal_facts,
@@ -11,13 +12,14 @@ use journal_core::{Id, PublicKey, check_body, open_envelope};
 use journal_store::{JournalStore, Verdict};
 use journal_sync::session::Local;
 
-use crate::content::{comment_words, post_words};
+use crate::content::{comment_words, edit_words, post_words};
 use crate::error::DaemonError;
 use crate::read::topics;
 use crate::sign::seal_draft;
+use crate::web_mentions::to_saved;
 use crate::write::{draft_for, last_entry_by, refuse_bad_body};
 
-/// What a browser may write, for now.
+/// What a browser may write, for now (SPEC §4.4).
 pub enum WebWrite {
     Post {
         topic: Id,
@@ -27,6 +29,20 @@ pub enum WebWrite {
     Comment {
         post: Id,
         text: String,
+    },
+    Star {
+        post: Id,
+        on: bool,
+    },
+    /// New words for your post or comment. Only a post has a title.
+    /// Mentions come as `@~name` (see `web_mentions`).
+    Edit {
+        target: Id,
+        title: Option<String>,
+        text: String,
+    },
+    Delete {
+        target: Id,
     },
 }
 
@@ -61,11 +77,13 @@ pub fn prepare(
     now: u64,
 ) -> Result<Prepared, DaemonError> {
     let store = &local.store;
-    let (facts, words) = facts_and_words(store, write)?;
+    let facts = facts_of(store, write)?;
     let author = web_author(&local.identities, key, &store.id(), action_of(&facts)?, now)
         .ok_or(DaemonError::NotPaired)?;
+    check_yours(store, write, &author)?;
     check_chain(store, key, last)?;
-    let draft = draft_for(store, author, key, &facts, Some(words), None);
+    let words = words_of(store, write);
+    let draft = draft_for(store, author, key, &facts, words, None);
     let sealed = seal_draft(draft, *key)?;
     let envelope = sealed.envelope.encode().map_err(DaemonError::Entry)?;
     if envelope.len() > MAX_ENTRY_BYTES {
@@ -125,25 +143,88 @@ pub fn hand_in(
     }
 }
 
-fn facts_and_words(
-    store: &JournalStore,
-    write: &WebWrite,
-) -> Result<(JournalFacts, journal_core::cbor::Value), DaemonError> {
+/// The entry's facts. What it points at must be here.
+fn facts_of(store: &JournalStore, write: &WebWrite) -> Result<JournalFacts, DaemonError> {
+    let viewer = store.viewer();
     match write {
-        WebWrite::Post { topic, title, text } => {
+        WebWrite::Post { topic, .. } => {
             if !topics(store)?.iter().any(|t| t.id == *topic) {
                 return Err(DaemonError::NoSuchTopic);
             }
-            let facts = JournalFacts::PostCreate { topic: *topic };
-            Ok((facts, post_words(title, text, &[])))
+            Ok(JournalFacts::PostCreate { topic: *topic })
         }
-        WebWrite::Comment { post, text } => {
-            if store.viewer().post(post).is_none() {
-                return Err(DaemonError::NoSuchPost);
+        WebWrite::Comment { post, .. } => {
+            viewer.post(post).ok_or(DaemonError::NoSuchPost)?;
+            Ok(JournalFacts::CommentCreate { post: *post })
+        }
+        WebWrite::Star { post, on } => {
+            viewer.post(post).ok_or(DaemonError::NoSuchPost)?;
+            Ok(JournalFacts::StarSet {
+                post: *post,
+                on: *on,
+            })
+        }
+        WebWrite::Edit { target, title, .. } => {
+            let is_post = viewer.post(target).is_some();
+            if !is_post && viewer.comment(target).is_none() {
+                return Err(DaemonError::NoSuchEntry);
             }
-            let facts = JournalFacts::CommentCreate { post: *post };
-            Ok((facts, comment_words(text, &[], &[])))
+            if title.is_some() != is_post {
+                return Err(DaemonError::NotForWeb);
+            }
+            Ok(JournalFacts::ContentEdit { target: *target })
         }
+        WebWrite::Delete { target } => {
+            if viewer.post(target).is_none() && viewer.comment(target).is_none() {
+                return Err(DaemonError::NoSuchEntry);
+            }
+            Ok(JournalFacts::ContentDelete { target: *target })
+        }
+    }
+}
+
+/// Edit and delete are for your own words, as in the app: edit only
+/// while shown, delete until deleted.
+fn check_yours(store: &JournalStore, write: &WebWrite, author: &Id) -> Result<(), DaemonError> {
+    let (target, editing) = match write {
+        WebWrite::Edit { target, .. } => (target, true),
+        WebWrite::Delete { target } => (target, false),
+        _ => return Ok(()),
+    };
+    let viewer = store.viewer();
+    let found = match viewer.post(target) {
+        Some(post) => Some((post.author, post.status)),
+        None => viewer.comment(target).map(|c| (c.author, c.status)),
+    };
+    let (owner, status) = found.ok_or(DaemonError::NoSuchEntry)?;
+    if owner != *author {
+        return Err(DaemonError::NotYourEntry);
+    }
+    let done = if editing {
+        status != Status::Shown
+    } else {
+        status == Status::Deleted
+    };
+    if done {
+        return Err(DaemonError::NothingToChange);
+    }
+    Ok(())
+}
+
+fn words_of(store: &JournalStore, write: &WebWrite) -> Option<Value> {
+    match write {
+        WebWrite::Post { title, text, .. } => Some(post_words(title, text, &[])),
+        WebWrite::Comment { text, .. } => Some(comment_words(text, &[], &[])),
+        WebWrite::Edit {
+            target,
+            title,
+            text,
+        } => {
+            let before = store.viewer().shown_mentions(target);
+            let (text, mentions) = to_saved(text, &before);
+            Some(edit_words(title.as_deref(), &text, &mentions))
+        }
+        WebWrite::Star { .. } | WebWrite::Delete { .. } => None,
     }
 }
 
@@ -151,6 +232,9 @@ fn action_of(facts: &JournalFacts) -> Result<Action, DaemonError> {
     match facts {
         JournalFacts::PostCreate { .. } => Ok(Action::Post),
         JournalFacts::CommentCreate { .. } => Ok(Action::Comment),
+        JournalFacts::StarSet { .. } => Ok(Action::Star),
+        JournalFacts::ContentEdit { .. } => Ok(Action::Edit),
+        JournalFacts::ContentDelete { .. } => Ok(Action::Delete),
         _ => Err(DaemonError::NotForWeb),
     }
 }

@@ -64,13 +64,17 @@ pub fn edit(
     text: &str,
     mentions: &[Id],
 ) -> Result<Id, DaemonError> {
+    let facts = JournalFacts::ContentEdit { target: *target };
+    write_as(writer, &facts, Some(edit_words(title, text, mentions)))
+}
+
+pub fn edit_words(title: Option<&str>, text: &str, mentions: &[Id]) -> Value {
     let mut pairs = vec![text_pair(edit_words_key::BODY, text)];
     if let Some(title) = title {
         pairs.push(text_pair(edit_words_key::TITLE, title));
     }
     pairs.extend(mention_pair(edit_words_key::MENTIONS, mentions));
-    let facts = JournalFacts::ContentEdit { target: *target };
-    write_as(writer, &facts, Some(Value::Map(pairs)))
+    Value::Map(pairs)
 }
 
 /// Who the words mention, if anyone (SPEC §12.1). Core checks the count
