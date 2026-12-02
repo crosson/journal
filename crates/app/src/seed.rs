@@ -111,7 +111,7 @@ pub async fn set_my_name(
 }
 
 /// Words as people type or paste them: any spacing, any case.
-fn tidy_words(words: &str) -> String {
+pub(crate) fn tidy_words(words: &str) -> String {
     words
         .split_whitespace()
         .map(str::to_lowercase)

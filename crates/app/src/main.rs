@@ -12,6 +12,7 @@ mod create;
 mod devices;
 mod forking;
 mod guard;
+mod importing;
 mod info;
 mod join;
 mod keeping;
@@ -91,6 +92,9 @@ fn main() {
             seed::set_my_name,
             create::create_journal,
             join::join_journal,
+            importing::import_fetch,
+            importing::import_find,
+            importing::import_finish,
             forking::members,
             forking::fork_journal,
             status::sync_state,

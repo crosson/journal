@@ -1,15 +1,18 @@
-// First run: make or restore your seed, then seal it with a passphrase
-// (SPEC §4.1). Also: protect the CLI's unprotected seed. The words leave
-// the page's memory as soon as they are sealed.
+// First run: make a new identity, or import one made on a website, then
+// seal the seed with a passphrase (SPEC §4.1, §4.4). Restoring the app's
+// own 24 words is here too, and protecting the CLI's unprotected seed. The
+// words leave the page's memory as soon as they are sealed.
 
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
 import { secretBox, showToggle } from "./secret.js";
+import { sigil } from "./sigil.js";
 import { state } from "./state.js";
 
 let page = null;
-// Where we are: { step, words, done } while setting up.
+// Where we are: { step, words, done } while setting up. Importing adds
+// { link, journal, found, keep }.
 let flow = null;
 
 const MIN_PASSPHRASE = 8;
@@ -37,6 +40,9 @@ function draw() {
     welcome,
     show: showWords,
     restore,
+    importWords,
+    importDevices,
+    importPassphrase,
     passphrase,
     protect,
     reset,
@@ -57,9 +63,93 @@ function welcome() {
     el("h1", "", "Welcome"),
     el("p", "", "All your keys come from one secret: 24 words. Write them on paper and keep them safe. With them you can get everything back on a new computer."),
     buttonRow([
-      ["Make a new seed", () => act(makeWords()), "send"],
-      ["I have my 24 words", () => go("restore"), "link"],
+      ["Make a new identity", () => act(makeWords()), "send"],
+      ["Import from a web client", () => go("importWords"), "send"],
     ]),
+    buttonRow([["Restoring this app's 24 words? Start here.", () => go("restore"), "link quiet"]]),
+  ];
+}
+
+// Import, 1 of 3: the words from the website, and the journal's link.
+function importWords() {
+  const words = el("textarea", "text-box");
+  words.rows = 4;
+  words.placeholder = "Your 24 words, in order";
+  words.value = flow.words;
+  words.addEventListener("input", () => {
+    flow.words = words.value;
+  });
+  const link = el("input", "text-box");
+  link.placeholder = "jrnl:…";
+  link.value = flow.link ?? "";
+  link.addEventListener("input", () => {
+    flow.link = link.value;
+  });
+  const next = async () => {
+    const count = flow.words.trim().split(/\s+/).filter(Boolean).length;
+    if (count !== 24) return hooks.report(`That's ${count} words; a seed has 24.`);
+    if (!(flow.link ?? "").trim()) return hooks.report("Paste the journal's link too.");
+    hooks.report("Fetching the journal…");
+    flow.journal = await api.importFetch(flow.link);
+    flow.found = await api.importFind(flow.journal, flow.words);
+    flow.keep = new Set();
+    go("importDevices");
+  };
+  return [
+    el("h1", "", "Import from a web client"),
+    el("p", "", "Type the 24 words you got when you signed up on the website."),
+    words,
+    el("p", "", "And the journal's link. On the website, the journal's page shows it as its app link."),
+    link,
+    buttonRow([
+      ["Next", () => act(next()), "send"],
+      ["Back", () => go("welcome"), "link"],
+    ]),
+  ];
+}
+
+// Import, 2 of 3: is this you, and which devices to keep.
+function importDevices() {
+  const who = el("p", "person");
+  who.append(sigil(flow.found.sigil), " ", el("b", "", flow.found.name));
+  const lines = [
+    el("h1", "", "Is this you?"),
+    who,
+    el("p", "", "This computer becomes one of your devices. Your others are below. Tick the ones to keep; the rest are turned off."),
+  ];
+  for (const device of flow.found.devices) {
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = flow.keep.has(device.cert);
+    box.addEventListener("change", () => {
+      if (box.checked) flow.keep.add(device.cert);
+      else flow.keep.delete(device.cert);
+    });
+    const row = el("label", "choice");
+    row.append(box, el("span", "", `Keep ${device.label} (${device.kind})`));
+    lines.push(row);
+  }
+  lines.push(el("p", "quiet hint", "A kept browser still writes until its pairing runs out, but can't renew it. Pair it from this app to keep it going."));
+  lines.push(buttonRow([
+    ["Next", () => go("importPassphrase"), "send"],
+    ["Back", () => go("importWords"), "link"],
+  ]));
+  return lines;
+}
+
+// Import, 3 of 3: lock the seed here, and bring the identity in.
+function importPassphrase() {
+  const save = async (secret) => {
+    hooks.report("Importing…");
+    await api.importFinish(flow.journal, flow.words, secret, [...flow.keep]);
+    hooks.report("Imported. You are the same person, now in this app.");
+    finish();
+  };
+  return [
+    el("h1", "", "Pick a passphrase"),
+    el("p", "", "Your seed is locked with it on this computer. You type it when you start or join a journal, or change your name. If you forget it, your 24 words get you back in."),
+    ...passphraseFields(save, "Import"),
+    buttonRow([["Back", () => go("importDevices"), "link"]]),
   ];
 }
 

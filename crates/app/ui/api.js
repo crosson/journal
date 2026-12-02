@@ -76,6 +76,13 @@ export const setNotifyLevel = (level) => call("set_notify_level", { level });
 export const seedState = () => call("seed_state");
 export const newSeedWords = () => call("new_seed_words");
 export const saveSeed = (words, passphrase) => call("save_seed", { words, passphrase });
+
+// Import an identity made on a website (SPEC §4.4): fetch the journal,
+// find who the words made, then import and lock the seed.
+export const importFetch = (link) => call("import_fetch", { link });
+export const importFind = (journal, words) => call("import_find", { journal, words });
+export const importFinish = (journal, words, passphrase, keep) =>
+  call("import_finish", { journal, words, passphrase, keep });
 export const protectSeed = (passphrase) => call("protect_seed", { passphrase });
 // Your 24 words again, to back them up. Needs your passphrase.
 export const seedWords = (passphrase) => call("seed_words", { passphrase });
