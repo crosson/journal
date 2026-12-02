@@ -184,7 +184,11 @@ Built in this order:
   4. Web: the key and the pair code, and seeing the yes.
   5. Web: post and comment.
   6. Web: star, edit, delete.
-  7. Web: sign up, with the 24 words.
+  7. Web: sign up, with the 24 words. In pieces:
+     a. Browser keys: BLAKE3 (a pinned copy of `@noble/hashes`), the 24 words, root key 0, checked against the Rust code with test vectors.
+     b. Gateway: take identity entries (inception, profile, cert) and the join, with sign-up caps.
+     c. The sign-up page, for journals anyone may join.
+     d. Renew the browser's 30-day cert on a visit.
   8. Web: invite links.
   9. App: type in your words to move over.
 - **9c, a second desktop** as the same person, and "I lost this device".
