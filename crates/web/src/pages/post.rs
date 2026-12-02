@@ -14,9 +14,10 @@ use journal_daemon::sign::now_ms;
 use journal_store::JournalStore;
 
 use super::parts::{comment_count, fill_mentions, note_html, person, post_meta};
-use super::{Site, journal_head, missing, not_listed, page, read_journal, trouble, write_link};
+use super::{Site, journal_head, missing, not_listed, page, read_journal, trouble};
 use crate::html::escape;
 use crate::names::Names;
+use crate::settings::Writing;
 use crate::time::ago;
 
 /// A quote shows this much; the rest is at the comment itself. Without
@@ -125,11 +126,11 @@ pub async fn post_page(
         post: id,
         ask: contents.ask,
         now,
+        writes: site.writing != Writing::Off && !contents.archived,
     };
     let ask = contents.ask;
-    let comment = write_link(&site, journal, contents.archived, "post", &id, "Comment");
     let main = format!(
-        "{}{}{comment}{}",
+        "{}{}{}",
         journal_head(&site, journal, contents.archived, ""),
         post_html(&contents, &here),
         comments_html(&contents, &here)
@@ -292,6 +293,8 @@ struct Here {
     post: Id,
     ask: Ask,
     now: u64,
+    /// Writing is on here, so star, comment, and "…" show.
+    writes: bool,
 }
 
 impl Here {
@@ -304,6 +307,44 @@ impl Here {
             ask.query()
         )
     }
+
+    /// A link to the write page. It runs the script; this page doesn't.
+    fn write(&self, what: &str, id: &Id, words: &str) -> String {
+        format!(
+            "<a href=\"{}/write?{what}={}\" rel=\"nofollow\">{words}</a>",
+            self.base,
+            id_to_hex(id)
+        )
+    }
+
+    /// "…": the app's menu, on the write page.
+    fn more(&self, id: &Id) -> String {
+        format!(
+            "<a class=\"more\" href=\"{}/write?entry={}\" rel=\"nofollow\" title=\"More\" aria-label=\"More\">…</a>",
+            self.base,
+            id_to_hex(id)
+        )
+    }
+}
+
+/// Under a post, as in the app: star, comment, "…".
+fn post_actions(item: &read::PostItem, here: &Here) -> String {
+    if !here.writes {
+        return String::new();
+    }
+    let mut links = Vec::new();
+    let deleted = item
+        .note
+        .as_ref()
+        .is_some_and(|n| n.status == Status::Deleted);
+    if !deleted {
+        links.push(here.write("star", &item.id, "☆ Star"));
+    }
+    links.push(here.write("post", &item.id, "Comment"));
+    if !deleted {
+        links.push(here.more(&item.id));
+    }
+    format!("<p class=\"actions\">{}</p>\n", links.join(" · "))
 }
 
 fn post_html(contents: &Contents, here: &Here) -> String {
@@ -314,7 +355,7 @@ fn post_html(contents: &Contents, here: &Here) -> String {
     };
     format!(
         "<p><a href=\"{}/t/{}\" dir=\"auto\">{}</a></p>\n\
-         <article><h2 dir=\"auto\">{title}</h2>\n{}\n{}</article>\n",
+         <article><h2 dir=\"auto\">{title}</h2>\n{}\n{}{}</article>\n",
         here.base,
         id_to_hex(&item.topic),
         escape(&contents.topic),
@@ -325,7 +366,8 @@ fn post_html(contents: &Contents, here: &Here) -> String {
             contents.words.as_ref(),
             &contents.names,
             here
-        )
+        ),
+        post_actions(item, here)
     )
 }
 
@@ -384,8 +426,16 @@ fn comment_html(comment: &Comment, names: &Names, here: &Here) -> String {
     for quote in &comment.quotes {
         quotes.push_str(&quote_html(quote, names));
     }
+    let deleted = item
+        .note
+        .as_ref()
+        .is_some_and(|n| n.status == Status::Deleted);
+    let more = match here.writes && !deleted {
+        true => format!(" · {}", here.more(&item.id)),
+        false => String::new(),
+    };
     format!(
-        "<li id=\"c-{}\"><span class=\"quiet meta\">{} · {}</span>\n{quotes}{}</li>\n",
+        "<li id=\"c-{}\"><span class=\"quiet meta\">{} · {}{more}</span>\n{quotes}{}</li>\n",
         id_to_hex(&item.id),
         person(&item.author, names),
         ago(item.time, here.now),

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use journal_daemon::hex::{id_to_hex, to_hex};
 use journal_web::pages::Site;
+use journal_web::settings::Writing;
 use serde_json::{Value, json};
 use support::writer::*;
 use support::*;
@@ -113,4 +114,34 @@ async fn odd_requests_are_refused() {
     let answer = post_json(&site, &setup, "prepare", &ask).await;
     assert!(has_status(&answer, 404), "{answer}");
     assert_eq!(answer_json(&answer)["code"], "missing");
+}
+
+#[tokio::test]
+async fn the_post_page_links_star_comment_and_more_like_the_app() {
+    let setup = setup();
+    let site = writing_site(&setup);
+    let post = id_to_hex(&setup.post);
+    let comment = write(&site, &setup, json!({ "post": post, "text": "hi" }), None).await;
+    let page = post_page(&site, &setup).await;
+    let base = format!("/j/{}/write", id_to_hex(&setup.journal));
+    let star = format!("href=\"{base}?star={post}\"");
+    let reply = format!("href=\"{base}?post={post}\"");
+    let more = format!("href=\"{base}?entry={post}\"");
+    let at = |part: &str| page.find(part).unwrap_or_else(|| panic!("{part}: {page}"));
+    assert!(
+        at(&star) < at(&reply) && at(&reply) < at(&more),
+        "app order"
+    );
+    assert!(page.contains(&format!("href=\"{base}?entry={comment}\"")));
+    assert!(!page.contains("<script"), "reading pages keep no scripts");
+
+    // A deleted comment has nothing left to do.
+    write(&site, &setup, json!({ "delete": comment }), Some(&comment)).await;
+    let page = post_page(&site, &setup).await;
+    assert!(!page.contains(&format!("?entry={comment}")));
+
+    // The server's tasks may still hold the first site, so use a new journal.
+    let other = support::writer::setup();
+    let reading = new_site(&other, |site| site.writing = Writing::Off);
+    assert!(!post_page(&reading, &other).await.contains("/write?"));
 }
