@@ -186,7 +186,18 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
 3. The cert reaches the gateway by normal sync, and the app syncs right away. The gateway and the app never talk to each other directly.
 4. The app lists paired browsers. "Turn off" revokes one (§4.5). After 30 days, pair again.
 
-Only paste a code you just made yourself: a yes lets that key post as you.
+Only paste a code you just made yourself: a yes lets that key post as you. The paste screen says so.
+
+**The pair code** is one line:
+```
+jrnl-pair:<journal-id>?key=<public-key>&site=<site-name>
+```
+- The journal ID (33 bytes) and the key (32 bytes) are lowercase hex. The site name is percent-encoded UTF-8: 1–64 characters, no control characters.
+- Each field appears once; anything else makes the code bad.
+- The key's sigil follows §4.7, using the BLAKE3 hash of the key as `d`.
+- The code holds no secret: the private key never leaves the browser. Pasting it in the wrong place only shows the journal and the key.
+- `jrnl-pair:` is never registered as a link type, so no page can pair by a click. You paste it into the app yourself.
+- The app refuses a code for a journal you're not in, or a key that is already one of your devices.
 
 **Starting on the web** (no app yet):
 1. **The browser** makes the seed, shows the 24 words, and asks for a few of them back. The words are never sent or stored. Identity 0, root key 0 is used.
