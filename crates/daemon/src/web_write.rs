@@ -5,7 +5,7 @@
 use journal_core::cbor::Value;
 use journal_core::identity::{Action, DeviceKind, IdentityState, LogStatus};
 use journal_core::journal::{
-    Identities, JournalFacts, Status, check_journal_words, read_journal_facts,
+    Identities, InviteProof, JournalFacts, Status, check_journal_words, read_journal_facts,
 };
 use journal_core::limits::MAX_ENTRY_BYTES;
 use journal_core::{Id, PublicKey, check_body, open_envelope};
@@ -17,6 +17,7 @@ use crate::error::DaemonError;
 use crate::read::topics;
 use crate::sign::seal_draft;
 use crate::web_mentions::to_saved;
+use crate::web_signup::check_join;
 use crate::write::{draft_for, last_entry_by, refuse_bad_body};
 
 /// What a browser may write, for now (SPEC §4.4).
@@ -43,6 +44,11 @@ pub enum WebWrite {
     },
     Delete {
         target: Id,
+    },
+    /// Join this journal as someone signed up on the site already, with an
+    /// invite's proof if it needs one.
+    Join {
+        invite: Option<InviteProof>,
     },
 }
 
@@ -78,9 +84,13 @@ pub fn prepare(
 ) -> Result<Prepared, DaemonError> {
     let store = &local.store;
     let facts = facts_of(store, write)?;
-    let author = web_author(&local.identities, key, &store.id(), action_of(&facts)?, now)
+    let action = action_of(&facts)?;
+    let author = web_author(&local.identities, key, &store.id(), action, now)
         .ok_or(DaemonError::NotPaired)?;
     check_yours(store, write, &author)?;
+    if let WebWrite::Join { invite } = write {
+        check_join(local, &author, invite.as_ref())?;
+    }
     check_chain(store, key, last)?;
     let words = words_of(store, write);
     let draft = draft_for(store, author, key, &facts, words, None);
@@ -116,13 +126,8 @@ pub fn hand_in(
     }
     let facts = read_journal_facts(&entry.envelope).map_err(DaemonError::Refused)?;
     let action = action_of(&facts)?;
-    let author = web_author(
-        &local.identities,
-        &entry.envelope.signer,
-        &journal,
-        action,
-        now,
-    );
+    let signer = entry.envelope.signer;
+    let author = web_author(&local.identities, &signer, &journal, action, now);
     if author.is_none() || author != entry.envelope.author {
         return Err(DaemonError::NotPaired);
     }
@@ -180,6 +185,9 @@ fn facts_of(store: &JournalStore, write: &WebWrite) -> Result<JournalFacts, Daem
             }
             Ok(JournalFacts::ContentDelete { target: *target })
         }
+        WebWrite::Join { invite } => Ok(JournalFacts::MemberAdmit {
+            invite: *invite,
+        }),
     }
 }
 
@@ -224,7 +232,7 @@ fn words_of(store: &JournalStore, write: &WebWrite) -> Option<Value> {
             let (text, mentions) = to_saved(text, &before);
             Some(edit_words(title.as_deref(), &text, &mentions))
         }
-        WebWrite::Star { .. } | WebWrite::Delete { .. } => None,
+        WebWrite::Star { .. } | WebWrite::Delete { .. } | WebWrite::Join { .. } => None,
     }
 }
 
@@ -235,6 +243,8 @@ fn action_of(facts: &JournalFacts) -> Result<Action, DaemonError> {
         JournalFacts::StarSet { .. } => Ok(Action::Star),
         JournalFacts::ContentEdit { .. } => Ok(Action::Edit),
         JournalFacts::ContentDelete { .. } => Ok(Action::Delete),
+        // Joining needs `post`, as in the journal's rules.
+        JournalFacts::MemberAdmit { .. } => Ok(Action::Post),
         _ => Err(DaemonError::NotForWeb),
     }
 }

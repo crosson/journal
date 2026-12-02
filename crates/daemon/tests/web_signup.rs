@@ -5,13 +5,14 @@
 //! signed in the browser (SPEC §4.4).
 
 use journal_core::identity::{Action, DeviceCert, DeviceKind, IdentityFacts, JournalScope};
-use journal_core::journal::{Admission, JournalFacts, Knobs, PostRights};
-use journal_core::{Id, SecretKey, Seed, next_root_hash, root_key};
+use journal_core::journal::{Admission, InviteProof, JournalFacts, Knobs, PostRights};
+use journal_core::{Id, SecretKey, Seed, invite_key, next_root_hash, root_key};
 use journal_daemon::error::DaemonError;
+use journal_daemon::hex::{from_hex, id_from_hex};
 use journal_daemon::journals;
 use journal_daemon::sign::{Draft, now_ms, seal_draft};
 use journal_daemon::web_renew;
-use journal_daemon::web_signup::{SignupKeys, SignupPrepared, SignupSigned, hand_in, prepare};
+use journal_daemon::web_signup::{self, SignupKeys, SignupSigned, hand_in};
 use journal_daemon::web_write::{self, HandedIn, Prepared, WebWrite};
 use journal_daemon::write::draft_for;
 use journal_daemon::{Home, known_peers, topics};
@@ -76,7 +77,35 @@ fn sign(key: &SecretKey, prepared: &Prepared) -> Vec<u8> {
     signed
 }
 
-fn signed(browser: &Browser, prepared: &SignupPrepared) -> SignupSigned {
+/// All three entries of a sign-up, ready to sign.
+#[derive(Debug)]
+struct Made {
+    inception: Prepared,
+    cert: Prepared,
+    admit: Prepared,
+}
+
+/// Both prepare steps: the identity, then its join with this invite.
+fn prepare_with(
+    local: &Local,
+    keys: &SignupKeys,
+    invite: Option<InviteProof>,
+) -> Result<Made, DaemonError> {
+    let first = web_signup::prepare(local, keys, now_ms())?;
+    let identity = first.inception.id;
+    let admit = web_signup::prepare_admit(local, &identity, &keys.device, invite)?;
+    Ok(Made {
+        inception: first.inception,
+        cert: first.cert,
+        admit,
+    })
+}
+
+fn prepare(local: &Local, keys: &SignupKeys, _now: u64) -> Result<Made, DaemonError> {
+    prepare_with(local, keys, None)
+}
+
+fn signed(browser: &Browser, prepared: &Made) -> SignupSigned {
     SignupSigned {
         inception: sign(&browser.root, &prepared.inception),
         cert: sign(&browser.root, &prepared.cert),
@@ -338,4 +367,108 @@ fn renew_with(
         body: None,
     };
     web_renew::hand_in(local, &sign(&me.root, &bigger), now_ms())
+}
+
+/// A second journal in the same home, so the same identity folder.
+fn second_journal(setup: &Setup, admission: Admission) -> Local {
+    let mut knobs = Knobs::defaults();
+    knobs.admission = admission;
+    let seed = Seed::from_bytes([7; 32]);
+    journals::create_with(&setup.home, &seed, "Second", "", knobs, None).unwrap();
+    let open = journals::open(&setup.home, "Second").unwrap();
+    let id = open.store.id();
+    let peers = known_peers::load(&setup.home, &id).unwrap();
+    let shared = journals::share(&setup.home, open, peers).unwrap();
+    std::sync::Arc::into_inner(shared)
+        .unwrap()
+        .into_inner()
+        .unwrap()
+}
+
+/// The founder makes an invite: its secret and its entry.
+fn make_invite(local: &mut Local) -> ([u8; 32], Id) {
+    let mut writer = journal_daemon::write::writer_for(local).unwrap();
+    let link = journal_daemon::links::invite(&mut writer, 5, &[3; 32]).unwrap();
+    let part = |name: &str| {
+        let start = link.find(&format!("{name}=")).unwrap() + name.len() + 1;
+        link[start..].split('&').next().unwrap().to_string()
+    };
+    let secret: [u8; 32] = from_hex(&part("invite")).unwrap().try_into().unwrap();
+    (secret, id_from_hex(&part("entry")).unwrap())
+}
+
+fn proof(local: &Local, secret: &[u8; 32], invite: Id, identity: &Id) -> InviteProof {
+    InviteProof {
+        invite,
+        sig: invite_key(secret).sign_invite(&local.store.id(), identity),
+    }
+}
+
+#[test]
+fn a_newcomer_signs_up_with_an_invite() {
+    let setup = journal(Admission::Invite);
+    let mut local = local(&setup);
+    let (secret, invite) = make_invite(&mut local);
+    let me = browser(1);
+    let first = web_signup::prepare(&local, &keys(&me), now_ms()).unwrap();
+    let identity = first.inception.id;
+
+    // Signed for someone else, the invite doesn't work.
+    let wrong = proof(&local, &secret, invite, &Id::hash_of(b"someone else"));
+    let asked = web_signup::prepare_admit(&local, &identity, &me.device.public_key(), Some(wrong));
+    assert!(matches!(asked, Err(DaemonError::NoSuchInvite)), "{asked:?}");
+
+    let right = proof(&local, &secret, invite, &identity);
+    let admit =
+        web_signup::prepare_admit(&local, &identity, &me.device.public_key(), Some(right)).unwrap();
+    let made = Made {
+        inception: first.inception,
+        cert: first.cert,
+        admit,
+    };
+    let (joined, _) = hand_in(&mut local, &signed(&me, &made), now_ms()).unwrap();
+    assert!(local.store.state().current().is_member(&joined));
+}
+
+#[test]
+fn someone_signed_up_here_joins_another_journal() {
+    let setup = journal(Admission::Open);
+    let me = browser(1);
+    let (identity, _, _) = signed_up(&mut local(&setup), &me);
+    let device = me.device.public_key();
+
+    // Open: no invite needed. Their web cert covers every journal.
+    let mut open = second_journal(&setup, Admission::Open);
+    let join = WebWrite::Join { invite: None };
+    let made = web_write::prepare(&open, &device, None, &join, now_ms()).unwrap();
+    assert_eq!(made.seq, 0);
+    web_write::hand_in(&mut open, &sign(&me.device, &made), None, now_ms()).unwrap();
+    assert!(open.store.state().current().is_member(&identity));
+    let again = web_write::prepare(&open, &device, Some(made.id), &join, now_ms());
+    assert!(matches!(again, Err(DaemonError::AlreadyHere)), "{again:?}");
+}
+
+#[test]
+fn an_invite_only_journal_needs_the_invite_for_someone_signed_up_too() {
+    let setup = journal(Admission::Open);
+    let me = browser(1);
+    let (identity, _, _) = signed_up(&mut local(&setup), &me);
+    let device = me.device.public_key();
+    let mut closed = second_journal(&setup, Admission::Invite);
+    let asked = web_write::prepare(
+        &closed,
+        &device,
+        None,
+        &WebWrite::Join { invite: None },
+        now_ms(),
+    );
+    assert!(matches!(asked, Err(DaemonError::NeedsInvite)), "{asked:?}");
+
+    let (secret, invite) = make_invite(&mut closed);
+    let join = WebWrite::Join {
+        invite: Some(proof(&closed, &secret, invite, &identity)),
+    };
+    let made = web_write::prepare(&closed, &device, None, &join, now_ms()).unwrap();
+    web_write::hand_in(&mut closed, &sign(&me.device, &made), None, now_ms()).unwrap();
+    assert!(closed.store.state().current().is_member(&identity));
 }

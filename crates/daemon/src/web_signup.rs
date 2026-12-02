@@ -1,12 +1,13 @@
-//! Signing up on the web (SPEC §4.4): a new identity, its 30-day `web`
-//! cert, and its join, all made at once. The gateway seals them; the
-//! browser signs the first two with its root key and the join with its
-//! device key. Nothing is kept until all three check out.
+//! Signing up on the web (SPEC §4.4): a new identity and its 30-day `web`
+//! cert, then its join. The join comes second because an invite's
+//! signature names the new identity. The gateway seals them; the browser
+//! signs the first two with its root key and the join with its device
+//! key. Nothing is kept until all three check out.
 
 use journal_core::identity::{
     DeviceCert, DeviceKind, IdentityFacts, JournalScope, build_identity, read_identity_facts,
 };
-use journal_core::journal::{Admission, JournalFacts, read_journal_facts};
+use journal_core::journal::{Admission, InviteProof, JournalFacts, read_journal_facts};
 use journal_core::{Id, PublicKey, SignedEnvelope, open_envelope};
 use journal_store::Verdict;
 use journal_sync::session::Local;
@@ -26,12 +27,12 @@ pub struct SignupKeys {
     pub device: PublicKey,
 }
 
-/// The three entries to sign, in order.
+/// The new identity's first two entries, to sign in order. Its ID is the
+/// inception's.
 #[derive(Debug)]
 pub struct SignupPrepared {
     pub inception: Prepared,
     pub cert: Prepared,
-    pub admit: Prepared,
 }
 
 /// The three entries, each signed: the envelope, then its signature.
@@ -46,7 +47,6 @@ pub struct SignupSigned {
 const CERT_SLACK_MS: u64 = 10 * 60 * 1000;
 
 pub fn prepare(local: &Local, keys: &SignupKeys, now: u64) -> Result<SignupPrepared, DaemonError> {
-    check_open(local)?;
     check_new(local, keys)?;
     let inception = IdentityFacts::Inception {
         root_pub: keys.root,
@@ -59,14 +59,48 @@ pub fn prepare(local: &Local, keys: &SignupKeys, now: u64) -> Result<SignupPrepa
         identity_draft(&cert, Some(identity), Some(identity), 1, ts),
         keys.root,
     )?;
-    let admit = JournalFacts::MemberAdmit { invite: None };
-    let draft = draft_for(&local.store, identity, &keys.device, &admit, None, None);
-    let (third, _) = seal(draft, keys.device)?;
     Ok(SignupPrepared {
         inception: first,
         cert: second,
-        admit: third,
     })
+}
+
+/// Seal the join for `identity`, with an invite's proof if it has one.
+/// The identity may be new, so its log isn't needed here.
+pub fn prepare_admit(
+    local: &Local,
+    identity: &Id,
+    device: &PublicKey,
+    invite: Option<InviteProof>,
+) -> Result<Prepared, DaemonError> {
+    check_join(local, identity, invite.as_ref())?;
+    let admit = JournalFacts::MemberAdmit { invite };
+    let draft = draft_for(&local.store, *identity, device, &admit, None, None);
+    Ok(seal(draft, *device)?.0)
+}
+
+/// Without an invite, the journal must let anyone join. With one, the
+/// invite must be here and its signature must name this identity. The
+/// journal's rules check again when the join goes in.
+pub fn check_join(
+    local: &Local,
+    identity: &Id,
+    invite: Option<&InviteProof>,
+) -> Result<(), DaemonError> {
+    let state = local.store.state();
+    if state.current().is_member(identity) {
+        return Err(DaemonError::AlreadyHere);
+    }
+    let Some(proof) = invite else {
+        return check_open(local);
+    };
+    let facts = state.accepted.get(&proof.invite).map(|e| &e.facts);
+    let Some(JournalFacts::InviteCreate { invite_pub, .. }) = facts else {
+        return Err(DaemonError::NoSuchInvite);
+    };
+    invite_pub
+        .verify_invite(&local.store.id(), identity, &proof.sig)
+        .map_err(|_| DaemonError::NoSuchInvite)
 }
 
 /// Check all three, then keep the identity's log and take the join.
@@ -76,7 +110,6 @@ pub fn hand_in(
     signed: &SignupSigned,
     now: u64,
 ) -> Result<(Id, HandedIn), DaemonError> {
-    check_open(local)?;
     let inception = open_envelope(&signed.inception).map_err(DaemonError::Entry)?;
     let cert = open_envelope(&signed.cert).map_err(DaemonError::Entry)?;
     let admit = open_envelope(&signed.admit).map_err(DaemonError::Entry)?;
@@ -177,17 +210,19 @@ fn check_log(
     Ok(())
 }
 
-/// A plain join into this journal, by the new identity, with no body.
+/// A join into this journal, by the new identity, with no body.
 fn check_admit(local: &Local, identity: &Id, admit: &SignedEnvelope) -> Result<(), DaemonError> {
     let facts = read_journal_facts(&admit.envelope).map_err(DaemonError::Refused)?;
-    let plain = matches!(facts, JournalFacts::MemberAdmit { invite: None });
+    let JournalFacts::MemberAdmit { invite } = facts else {
+        return Err(DaemonError::NotForWeb);
+    };
     let right = admit.envelope.log == Some(local.store.id())
         && admit.envelope.author == Some(*identity)
         && admit.envelope.body_hash.is_none();
-    match plain && right {
-        true => Ok(()),
-        false => Err(DaemonError::NotForWeb),
+    if !right {
+        return Err(DaemonError::NotForWeb);
     }
+    check_join(local, identity, invite.as_ref())
 }
 
 /// The entry to sign, and its time: the next entry comes no earlier.
