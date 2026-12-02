@@ -31,6 +31,9 @@ use crate::shown::Shown;
 /// The most a write request may carry: an entry and its body, in hex.
 pub const MAX_WRITE_BYTES: usize = 192 * 1024;
 
+/// A post has `topic`, `title`, `text`; a comment `post`, `text`; a star
+/// `post`, `star`; an edit `edit`, `text`, and `title` for a post; a
+/// delete just `delete`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PrepareAsk {
@@ -39,7 +42,10 @@ struct PrepareAsk {
     topic: Option<String>,
     post: Option<String>,
     title: Option<String>,
-    text: String,
+    text: Option<String>,
+    star: Option<bool>,
+    edit: Option<String>,
+    delete: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -215,23 +221,53 @@ fn take_turn(cap: &HourlyCap, address: SocketAddr) -> Option<Response> {
 /// The key, the browser's last entry, and what to write.
 fn read_prepare(asked: PrepareAsk) -> Option<(journal_core::PublicKey, Option<Id>, WebWrite)> {
     let key = read_key(&asked.key)?;
-    let last = match asked.last {
-        Some(text) => Some(id_from_hex(&text)?),
+    let last = match &asked.last {
+        Some(text) => Some(id_from_hex(text)?),
         None => None,
     };
-    let write = match (asked.topic, asked.post, asked.title) {
-        (Some(topic), None, Some(title)) => WebWrite::Post {
+    Some((key, last, web_write_of(asked)?))
+}
+
+fn web_write_of(asked: PrepareAsk) -> Option<WebWrite> {
+    let PrepareAsk {
+        topic,
+        post,
+        title,
+        text,
+        star,
+        edit,
+        delete,
+        ..
+    } = asked;
+    let write = match (topic, post, star, edit, delete) {
+        (Some(topic), None, None, None, None) => WebWrite::Post {
             topic: id_from_hex(&topic)?,
-            title,
-            text: asked.text,
+            title: title?,
+            text: text?,
         },
-        (None, Some(post), None) => WebWrite::Comment {
+        (None, Some(post), None, None, None) if title.is_none() => WebWrite::Comment {
             post: id_from_hex(&post)?,
-            text: asked.text,
+            text: text?,
         },
+        (None, Some(post), Some(on), None, None) if title.is_none() && text.is_none() => {
+            WebWrite::Star {
+                post: id_from_hex(&post)?,
+                on,
+            }
+        }
+        (None, None, None, Some(target), None) => WebWrite::Edit {
+            target: id_from_hex(&target)?,
+            title,
+            text: text?,
+        },
+        (None, None, None, None, Some(target)) if title.is_none() && text.is_none() => {
+            WebWrite::Delete {
+                target: id_from_hex(&target)?,
+            }
+        }
         _ => return None,
     };
-    Some((key, last, write))
+    Some(write)
 }
 
 fn problem_from(error: &DaemonError) -> Response {
@@ -239,7 +275,12 @@ fn problem_from(error: &DaemonError) -> Response {
         DaemonError::NotPaired => (StatusCode::FORBIDDEN, "not_paired"),
         DaemonError::SiteBehind => (StatusCode::CONFLICT, "behind"),
         DaemonError::OutOfStep => (StatusCode::CONFLICT, "out_of_step"),
-        DaemonError::NoSuchPost | DaemonError::NoSuchTopic => (StatusCode::NOT_FOUND, "missing"),
+        DaemonError::NoSuchPost | DaemonError::NoSuchTopic | DaemonError::NoSuchEntry => {
+            (StatusCode::NOT_FOUND, "missing")
+        }
+        DaemonError::NotYourEntry | DaemonError::NothingToChange => {
+            (StatusCode::UNPROCESSABLE_ENTITY, "refused")
+        }
         DaemonError::Refused(_) | DaemonError::Entry(_) => {
             (StatusCode::UNPROCESSABLE_ENTITY, "refused")
         }

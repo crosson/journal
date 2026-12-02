@@ -4,13 +4,13 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use journal_core::display::{SIGIL_TILE, proquint_name, sigil};
 use journal_core::identity::{Action, IdentityState, LogStatus};
 use journal_core::{Id, PublicKey};
-use journal_daemon::hex::{from_hex, id_to_hex};
+use journal_daemon::hex::{from_hex, id_from_hex, id_to_hex};
 use journal_daemon::pair_code::key_id;
 use journal_daemon::read::name_of;
 use journal_daemon::sign::now_ms;
@@ -54,12 +54,16 @@ pub struct KeyCheck {
     pub person: Option<Person>,
     /// When its cert runs out, in ms.
     pub expires: Option<u64>,
+    /// Whether that person starred the post asked about, if one was.
+    pub starred: Option<bool>,
 }
 
 /// `GET /j/<journal>/key/<key in hex>`, only while writing is on.
+/// `?post=<id>` also asks whether the key's person starred that post.
 pub async fn key_check(
     State(site): State<Arc<Site>>,
     Path((journal, key)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
 ) -> Response {
     if site.writing == Writing::Off {
         return missing(&site);
@@ -70,10 +74,22 @@ pub async fn key_check(
     let Some(key) = read_key(&key) else {
         return missing(&site);
     };
+    let post = match query.as_deref().map(|q| q.strip_prefix("post=")) {
+        None => None,
+        Some(Some(hex)) => match id_from_hex(hex) {
+            Some(post) => Some(post),
+            None => return missing(&site),
+        },
+        Some(None) => return missing(&site),
+    };
     let names = journal.names.clone();
     let id = journal.id;
     let found = read_journal(&site, journal, move |local| {
-        Ok(check_key(local, &names.get(local), &id, &key, now_ms()))
+        let mut check = check_key(local, &names.get(local), &id, &key, now_ms());
+        if let Some(post) = post {
+            check.starred = starred(local, &check, &post);
+        }
+        Ok(check)
     })
     .await;
     match found
@@ -83,6 +99,13 @@ pub async fn key_check(
         Some(text) => ([(header::CONTENT_TYPE, "application/json")], text).into_response(),
         None => trouble(&site),
     }
+}
+
+/// Whether the key's person starred `post`. None if it isn't paired.
+pub fn starred(local: &Local, check: &KeyCheck, post: &Id) -> Option<bool> {
+    let person = check.person.as_ref()?;
+    let id = id_from_hex(&person.id)?;
+    Some(local.store.viewer().starred(post, &id))
 }
 
 /// Lowercase hex of a real Ed25519 key, or nothing.
@@ -122,6 +145,7 @@ pub fn check_key(
         state,
         person,
         expires,
+        starred: None,
     }
 }
 
