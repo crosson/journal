@@ -163,7 +163,7 @@ pub async fn hand_in(
 
 /// The journal, if this is a write request we take: writing is on, it
 /// comes from our own pages, and it is JSON of a size we take.
-fn writable<'a>(
+pub(super) fn writable<'a>(
     site: &'a Site,
     journal: &str,
     headers: &HeaderMap,
@@ -210,7 +210,7 @@ fn wrong_origin(public: &str, origin: Option<&[u8]>) -> String {
 }
 
 /// A "too many" answer, if this address or the site used up its hour.
-fn take_turn(cap: &HourlyCap, address: SocketAddr) -> Option<Response> {
+pub(super) fn take_turn(cap: &HourlyCap, address: SocketAddr) -> Option<Response> {
     let why = match cap.take(address.ip(), Instant::now()) {
         Ok(()) => return None,
         Err(Busy::FromYou) => "you have written a lot this hour; please wait a while",
@@ -271,7 +271,7 @@ fn web_write_of(asked: PrepareAsk) -> Option<WebWrite> {
     Some(write)
 }
 
-fn problem_from(error: &DaemonError) -> Response {
+pub(super) fn problem_from(error: &DaemonError) -> Response {
     let (status, code) = match error {
         DaemonError::NotPaired => (StatusCode::FORBIDDEN, "not_paired"),
         DaemonError::SiteBehind => (StatusCode::CONFLICT, "behind"),
@@ -286,6 +286,9 @@ fn problem_from(error: &DaemonError) -> Response {
             (StatusCode::UNPROCESSABLE_ENTITY, "refused")
         }
         DaemonError::NotForWeb => (StatusCode::BAD_REQUEST, "bad"),
+        DaemonError::NeedsInvite | DaemonError::AlreadyHere => {
+            (StatusCode::UNPROCESSABLE_ENTITY, "refused")
+        }
         _ => (StatusCode::INTERNAL_SERVER_ERROR, "trouble"),
     };
     let why = match code {
@@ -295,7 +298,7 @@ fn problem_from(error: &DaemonError) -> Response {
     problem(status, code, &why)
 }
 
-fn bad() -> Response {
+pub(super) fn bad() -> Response {
     problem(
         StatusCode::BAD_REQUEST,
         "bad",
@@ -308,7 +311,7 @@ fn problem(status: StatusCode, code: &'static str, why: &str) -> Response {
     json(status, &Problem { code, why })
 }
 
-fn json(status: StatusCode, value: &impl Serialize) -> Response {
+pub(super) fn json(status: StatusCode, value: &impl Serialize) -> Response {
     match serde_json::to_string(value) {
         Ok(text) => (status, [(header::CONTENT_TYPE, "application/json")], text).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),

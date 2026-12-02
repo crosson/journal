@@ -98,7 +98,7 @@ Both clients wrap the same core library.
   - Pages that need it load one script file of ours: `script-src 'self'; connect-src 'self'`, and no inline scripts. Every other page keeps no scripts at all. Reading still works without scripts.
   - Only signed JSON is taken, from the site's own pages (`Origin` is checked). Every entry is validated like one from any peer, and must be signed by a `web` key. Log entries must be signed by that identity's root and belong to someone in, or just joining, a shown journal.
   - Requests may be bigger than when reading, up to the biggest entry the journal allows. There are caps, for each address and in all, on entries prepared and handed in each hour.
-  - **Sign-ups are capped**, for each address and in all, each hour, so a gateway can't be used to mass-produce accounts. The journal's own admission rules still apply (§6.4, §6.6).
+  - **Sign-ups are capped**, for each address and in all, each hour, so a gateway can't be used to mass-produce accounts: 5 an hour from each address, and 100 for the whole site. The journal's own admission rules still apply (§6.4, §6.6).
 - **Honest limit:** a dishonest gateway can leave posts out, or show wrong words on its own pages. It can't put them into the journal without a key: the app checks every signature, so anyone can compare. §4.4 says what it could do to the browsers that use it.
 
 **Fits many hosts** (a home box, a small VPS, a container, behind another web server):

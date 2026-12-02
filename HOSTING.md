@@ -57,6 +57,10 @@ address, like `public = https://forum.example.com`, and leave `path` as `/`.
 To try it on your own computer, `public = http://localhost:8080` works too.
 Each address may write 30 posts or comments an hour, and the whole site 500.
 
+`writing = anyone` also lets newcomers sign up here, with no app, in a
+journal anyone may join. Each address may sign up 5 times an hour, and the
+whole site 100.
+
 Each one can be a variable too, like `JOURNAL_WEB_PORT=9000`. Variables win.
 `PORT` also works, since many hosts set it. The data folder must be its own:
 never one that holds your seed or keys.

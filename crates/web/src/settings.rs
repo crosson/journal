@@ -74,12 +74,14 @@ pub struct Settings {
     pub public: String,
 }
 
-/// Who may write through this site (SPEC §3). Sign-ups come later.
+/// Who may write through this site (SPEC §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Writing {
     Off,
     /// People who pair a browser with their app.
     Paired,
+    /// Newcomers may also sign up here.
+    Anyone,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -289,6 +291,7 @@ fn writing(value: &str) -> Result<Writing, SettingsError> {
     match value {
         "off" => Ok(Writing::Off),
         "paired" => Ok(Writing::Paired),
+        "anyone" => Ok(Writing::Anyone),
         _ => Err(bad("writing")),
     }
 }
@@ -374,13 +377,14 @@ mod tests {
         assert_eq!(why(http), SettingsError::WritingNeedsHttps);
         let under = "writing = paired\npublic = https://example.com\npath = /forum";
         assert_eq!(why(under), SettingsError::WritingUnderPath);
-        assert_eq!(why("writing = anyone"), bad("writing"));
         assert_eq!(why("writing = yes"), bad("writing"));
 
         let good = "data = /d\nwriting = paired\npublic = https://Forum.Example.com:8443/";
         let settings = read(good, no_env).unwrap();
         assert_eq!(settings.writing, Writing::Paired);
         assert_eq!(settings.public, "https://forum.example.com:8443");
+        let anyone = good.replace("paired", "anyone");
+        assert_eq!(read(&anyone, no_env).unwrap().writing, Writing::Anyone);
         let off = read("data = /d\npath = /forum\npublic = http://x.org", no_env).unwrap();
         assert_eq!(off.writing, Writing::Off);
     }

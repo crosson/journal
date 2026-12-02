@@ -7,6 +7,7 @@ mod parts;
 mod post;
 pub mod scripts;
 mod search;
+mod signup;
 mod writing;
 
 pub use writing::MAX_WRITE_BYTES;
@@ -82,6 +83,8 @@ pub struct Site {
     /// Entries prepared, and handed in, each hour.
     pub prepares: HourlyCap,
     pub hand_ins: HourlyCap,
+    /// Sign-ups each hour (SPEC §3).
+    pub signups: HourlyCap,
     /// Lets one search run at a time.
     searching: Arc<Semaphore>,
     /// Lets so many reads wait or run at once.
@@ -100,6 +103,7 @@ impl Site {
             public: String::new(),
             prepares: HourlyCap::new(PREPARES_EACH, PREPARES_ALL),
             hand_ins: HourlyCap::new(HAND_INS_EACH, HAND_INS_ALL),
+            signups: HourlyCap::new(signup::SIGNUPS_EACH, signup::SIGNUPS_ALL),
             searching: Arc::new(Semaphore::new(1)),
             reading: Arc::new(Semaphore::new(MAX_READS)),
         }
@@ -174,7 +178,12 @@ pub fn router(site: Arc<Site>) -> Router {
         .route(
             &format!("{path}/j/{{journal}}/send"),
             post(writing::hand_in),
-        );
+        )
+        .route(
+            &format!("{path}/j/{{journal}}/signup"),
+            post(signup::prepare),
+        )
+        .route(&format!("{path}/j/{{journal}}/join"), post(signup::hand_in));
     if !path.is_empty() {
         router = router.route(&path, get(|| async move { Redirect::permanent(&front) }));
     }
@@ -278,7 +287,7 @@ fn journal_head(site: &Site, journal: &Shown, archived: bool, searched: &str) ->
     };
     let pair = match site.writing {
         Writing::Off => String::new(),
-        Writing::Paired => format!(
+        Writing::Paired | Writing::Anyone => format!(
             "<p><a href=\"{}/j/{}/pair\">Post from this browser</a></p>\n",
             site.path,
             id_to_hex(&journal.id)
