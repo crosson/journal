@@ -189,7 +189,11 @@ Built in this order:
      b. Gateway: take identity entries (inception, profile, cert) and the join, with sign-up caps.
      c. The sign-up page, for journals anyone may join.
      d. Renew the browser's 30-day cert on a visit.
-  8. Web: invite links.
+  8. Web: invite links. In pieces:
+     a. Browser: the invite key from a secret, and `invite_sig`, checked against the Rust code.
+     b. Gateway: joins that carry an invite, for a new sign-up and for someone signed up on the site already.
+     c. Web: the invite page (uses, link, Copy).
+     d. Web: the join page (join as you, sign up here, or the app link).
   9. App: type in your words to move over.
 - **9c, a second desktop** as the same person, and "I lost this device".
 
