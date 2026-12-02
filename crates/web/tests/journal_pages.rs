@@ -211,3 +211,21 @@ async fn a_journal_that_crashed_says_little() {
     assert!(has_status(&answer, 500));
     assert!(answer.contains("Something went wrong") && !answer.contains("crashed"));
 }
+
+#[tokio::test]
+async fn the_front_page_shows_the_app_link() {
+    let mut planes = None;
+    let (_dir, site, club) = club("", |open| {
+        planes = Some(topic(open, "Planes"));
+    });
+    let journal = club.trim_start_matches("/j/").to_string();
+    let front = ask(&site, &format!("GET {club}")).await;
+    let wanted = format!("App link: <code class=\"invite-link\">jrnl:{journal}?");
+    assert!(front.contains(&wanted), "{front}");
+    let topic = ask(
+        &site,
+        &format!("GET {club}/t/{}", id_to_hex(&planes.unwrap())),
+    )
+    .await;
+    assert!(!topic.contains("App link"));
+}

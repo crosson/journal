@@ -7,6 +7,7 @@ use axum::response::Response;
 use journal_core::Id;
 use journal_daemon::DaemonError;
 use journal_daemon::hex::{id_from_hex, id_to_hex};
+use journal_daemon::links::peers_link;
 use journal_daemon::mutes::Muted;
 use journal_daemon::read::{self, PostItem, PostList, TopicItem};
 use journal_daemon::sign::now_ms;
@@ -24,7 +25,12 @@ struct Contents {
     posts: PostList,
     archived: bool,
     names: Names,
+    /// The journal's link for the app, naming a few of its peers.
+    app_link: String,
 }
+
+/// The app link names this many of the journal's peers.
+const LINK_PEERS: usize = 3;
 
 pub async fn journal_page(
     State(site): State<Arc<Site>>,
@@ -58,7 +64,16 @@ async fn posts_page(
     let now = now_ms();
     let cache = journal.names.clone();
     let read = read_journal(site, journal, move |local| {
-        contents(&local.store, topic, listing, cache.get(local), now)
+        let peers: Vec<[u8; 32]> = local.peers.ids().into_iter().take(LINK_PEERS).collect();
+        let app_link = peers_link(&local.store, &peers);
+        contents(
+            &local.store,
+            topic,
+            listing,
+            cache.get(local),
+            now,
+            app_link,
+        )
     })
     .await;
     let Ok(contents) = read else {
@@ -86,8 +101,16 @@ async fn posts_page(
         ),
         None => String::new(),
     };
+    // On the front page: the link to paste into the app (SPEC §4.4).
+    let app_link = match topic {
+        None => format!(
+            "<p class=\"quiet app-link\">App link: <code class=\"invite-link\">{}</code></p>\n",
+            escape(&contents.app_link)
+        ),
+        Some(_) => String::new(),
+    };
     let main = format!(
-        "{}{}{new_post}{}",
+        "{}{}{new_post}{}{app_link}",
         journal_head(site, journal, contents.archived, ""),
         topic_list(&contents.topics, &here),
         post_list(&contents, open, &here)
@@ -101,6 +124,7 @@ fn contents(
     listing: Listing,
     names: Names,
     now: u64,
+    app_link: String,
 ) -> Result<Contents, DaemonError> {
     let start = usize::try_from(listing.start).unwrap_or(usize::MAX);
     let nobody = Muted::default();
@@ -109,6 +133,7 @@ fn contents(
         posts: read::posts(store, topic.as_ref(), listing.sort, start, &nobody, now)?,
         archived: read::archived(store).is_some(),
         names,
+        app_link,
     })
 }
 
