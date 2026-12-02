@@ -1,20 +1,22 @@
 // Signing up here, with no app (SPEC §4.4). The 24 words and the keys are
-// made in this browser; the site prepares the new identity, its web cert,
-// and the join; this page signs them and hands them in. The words are
-// never sent or kept.
+// made in this browser; the site prepares the new identity and its web
+// cert, then the join, which may carry an invite; this page signs them and
+// hands them in. The words are never sent or kept.
 
-import { importRoot, newSeed, nextRootHash, rootSecret, seedToWords, toHex } from "./keys.js";
+import { importRoot, inviteKey, newSeed, nextRootHash, rootSecret, seedToWords, signInvite, toHex } from "./keys.js";
 import {
   askKey, loadKey, loadMe, postJson, publicHex, saveChain, saveKey, saveMe, say, signEntry, text, who, whyNot,
 } from "../web.js";
 
 const box = document.getElementById("signup");
-if (box) start(box);
+// The join page starts it, with an invite.
+if (box && !box.dataset.invited) start(box, null);
 
 let seed = null;
 let busy = false;
 
-async function start(box) {
+// `invite` is { entry, secret } from an invite link, or null.
+export async function start(box, invite) {
   const where = box.dataset;
   try {
     if (await loadKey(where.journal)) {
@@ -32,7 +34,7 @@ async function start(box) {
   box.hidden = false;
   document.getElementById("signup-make").addEventListener("click", makeWords);
   document.getElementById("signup-copy").addEventListener("click", copyWords);
-  document.getElementById("signup-saved").addEventListener("click", () => signUp(where));
+  document.getElementById("signup-saved").addEventListener("click", () => signUp(where, invite));
 }
 
 function makeWords() {
@@ -51,7 +53,7 @@ async function copyWords() {
   }
 }
 
-async function signUp(where) {
+async function signUp(where, invite) {
   if (busy || !seed) return;
   busy = true;
   const saved = document.getElementById("signup-saved");
@@ -59,7 +61,7 @@ async function signUp(where) {
   document.getElementById("signup-problem").hidden = true;
   text("signup-state", "Signing up…");
   try {
-    await join(where);
+    await join(where, invite);
   } catch (error) {
     text("signup-state", "");
     say("signup-problem", error.message);
@@ -69,7 +71,7 @@ async function signUp(where) {
   }
 }
 
-async function join(where) {
+async function join(where, invite) {
   const root = await rootKey(0);
   // Root key 1 is only needed for its hash, the pre-rotation promise.
   const next = await rootKey(1);
@@ -79,6 +81,15 @@ async function join(where) {
   const answer = await postJson(where, "signup", keys);
   if (!answer.ok) throw new Error(await whyNot(answer));
   const made = await answer.json();
+  // The join comes second: an invite's signature names the new identity.
+  const admitAsk = { identity: made.inception && made.inception.id, device: deviceHex };
+  if (invite) {
+    admitAsk.invite = invite.entry;
+    admitAsk.invite_sig = await signInvite(await inviteKey(invite.secret), where.journal, admitAsk.identity);
+  }
+  const admitAnswer = await postJson(where, "admit", admitAsk);
+  if (!admitAnswer.ok) throw new Error(await whyNot(admitAnswer));
+  made.admit = await admitAnswer.json();
   if (!inOrder(made)) throw new Error("The site's answer looks wrong, so nothing was signed. Please try again later.");
   const signed = {
     inception: made.inception.entry + (await signEntry(root, made.inception.id)),

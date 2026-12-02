@@ -97,10 +97,21 @@ fn sign(key: &SecretKey, part: &Value) -> String {
 }
 
 /// Prepare, sign, and join. Returns the join's answer.
+/// The join for the identity the site just prepared, with no invite.
+fn admit_ask(me: &Browser, made: &Value) -> Value {
+    json!({
+        "identity": made["inception"]["id"],
+        "device": to_hex(me.device.public_key().as_bytes()),
+    })
+}
+
 async fn sign_up(open: &Open, me: &Browser) -> (String, Value) {
     let answer = post(open, "signup", &keys(me)).await;
     assert!(has_status(&answer, 200), "{answer}");
-    let made = answer_json(&answer);
+    let mut made = answer_json(&answer);
+    let answer = post(open, "admit", &admit_ask(me, &made)).await;
+    assert!(has_status(&answer, 200), "{answer}");
+    made["admit"] = answer_json(&answer);
     let signed = json!({
         "inception": sign(&me.root, &made["inception"]),
         "cert": sign(&me.root, &made["cert"]),
@@ -153,12 +164,15 @@ async fn a_newcomer_signs_up_and_posts() {
 #[tokio::test]
 async fn sign_up_needs_writing_anyone_and_an_open_journal() {
     let paired = open_journal(Admission::Open, Writing::Paired);
-    for what in ["signup", "join"] {
+    for what in ["signup", "admit", "join"] {
         let answer = post(&paired, what, &keys(&browser(1))).await;
         assert!(has_status(&answer, 404), "{what}: {answer}");
     }
     let invite = open_journal(Admission::Invite, Writing::Anyone);
-    let answer = post(&invite, "signup", &keys(&browser(1))).await;
+    let me = browser(1);
+    let answer = post(&invite, "signup", &keys(&me)).await;
+    assert!(has_status(&answer, 200), "{answer}");
+    let answer = post(&invite, "admit", &admit_ask(&me, &answer_json(&answer))).await;
     assert!(has_status(&answer, 422), "{answer}");
     assert!(answer.contains("needs an invite"), "{answer}");
 }
@@ -280,5 +294,136 @@ async fn a_signed_up_browser_renews_its_cert() {
     assert!(has_status(&answer, 409), "{answer}");
     assert_eq!(answer_json(&answer)["code"], "out_of_step");
     let answer = post(&open, "renewed", &json!({ "entry": "zz" })).await;
+    assert!(has_status(&answer, 400), "{answer}");
+}
+
+/// A site with two journals in one home: `open` lets anyone join, and
+/// `closed` needs an invite, made here.
+struct TwoJournals {
+    _dir: tempfile::TempDir,
+    open: Id,
+    closed: Id,
+    secret: [u8; 32],
+    invite: Id,
+    site: Arc<Site>,
+}
+
+fn two_journals() -> TwoJournals {
+    let dir = tempfile::tempdir().unwrap();
+    let home = home(dir.path());
+    let seed = Seed::from_bytes([7; 32]);
+    let mut knobs = Knobs::defaults();
+    knobs.admission = Admission::Open;
+    let first = journals::create_with(&home, &seed, "Open", "", knobs, None).unwrap();
+    knobs.admission = Admission::Invite;
+    let mut second = journals::create_with(&home, &seed, "Closed", "", knobs, None).unwrap();
+    let link = journal_daemon::links::invite(&mut second.writer(), 5, &[3; 32]).unwrap();
+    let part = |name: &str| {
+        let start = link.find(&format!("{name}=")).unwrap() + name.len() + 1;
+        link[start..].split('&').next().unwrap().to_string()
+    };
+    let secret: [u8; 32] = journal_daemon::hex::from_hex(&part("invite"))
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let invite = id_from_hex(&part("entry")).unwrap();
+    let (open, closed) = (first.store.id(), second.store.id());
+    let shown = vec![shown(&home, "Open", first), shown(&home, "Closed", second)];
+    let mut site = Site::new("Forum", "", shown, Look::default(), Ads::default());
+    site.writing = Writing::Anyone;
+    site.public = ORIGIN.to_string();
+    TwoJournals {
+        _dir: dir,
+        open,
+        closed,
+        secret,
+        invite,
+        site: Arc::new(site),
+    }
+}
+
+async fn post_to(site: &Arc<Site>, journal: &Id, what: &str, body: &Value) -> String {
+    let path = format!("POST /j/{}/{what}", id_to_hex(journal));
+    let headers = [("Origin", ORIGIN), ("Content-Type", "application/json")];
+    send(site, &path, &headers, &body.to_string(), Default::default()).await
+}
+
+fn invite_sig(two: &TwoJournals, identity: &str) -> String {
+    let identity = id_from_hex(identity).unwrap();
+    let key = journal_core::invite_key(&two.secret);
+    to_hex(key.sign_invite(&two.closed, &identity).as_bytes())
+}
+
+#[tokio::test]
+async fn a_newcomer_signs_up_with_an_invite_link() {
+    let two = two_journals();
+    let me = browser(1);
+    let answer = post_to(&two.site, &two.closed, "signup", &keys(&me)).await;
+    let mut made = answer_json(&answer);
+    let identity = made["inception"]["id"].as_str().unwrap().to_string();
+    let mut ask = admit_ask(&me, &made);
+    ask["invite"] = json!(id_to_hex(&two.invite));
+    ask["invite_sig"] = json!(invite_sig(&two, &identity));
+    let answer = post_to(&two.site, &two.closed, "admit", &ask).await;
+    assert!(has_status(&answer, 200), "{answer}");
+    made["admit"] = answer_json(&answer);
+    let signed = json!({
+        "inception": sign(&me.root, &made["inception"]),
+        "cert": sign(&me.root, &made["cert"]),
+        "admit": sign(&me.device, &made["admit"]),
+    });
+    let answer = post_to(&two.site, &two.closed, "join", &signed).await;
+    assert!(has_status(&answer, 200), "{answer}");
+
+    // Only the invite or its signature: a bad ask.
+    ask.as_object_mut().unwrap().remove("invite_sig");
+    let answer = post_to(&two.site, &two.closed, "admit", &ask).await;
+    assert!(has_status(&answer, 400), "{answer}");
+}
+
+#[tokio::test]
+async fn someone_signed_up_here_joins_another_journal_with_the_invite() {
+    let two = two_journals();
+    let me = browser(1);
+    let answer = post_to(&two.site, &two.open, "signup", &keys(&me)).await;
+    let mut made = answer_json(&answer);
+    let identity = made["inception"]["id"].as_str().unwrap().to_string();
+    let answer = post_to(&two.site, &two.open, "admit", &admit_ask(&me, &made)).await;
+    made["admit"] = answer_json(&answer);
+    let signed = json!({
+        "inception": sign(&me.root, &made["inception"]),
+        "cert": sign(&me.root, &made["cert"]),
+        "admit": sign(&me.device, &made["admit"]),
+    });
+    assert!(has_status(
+        &post_to(&two.site, &two.open, "join", &signed).await,
+        200
+    ));
+
+    let key = to_hex(me.device.public_key().as_bytes());
+    // The other journal knows who this key is at once, not after a sync.
+    let path = format!("GET /j/{}/key/{key}", id_to_hex(&two.closed));
+    let check = answer_json(&ask(&two.site, &path).await);
+    assert_eq!(check["state"], "paired");
+    assert_eq!(check["person"]["id"], json!(identity));
+    let plain = json!({ "key": key, "last": null, "join": true });
+    let answer = post_to(&two.site, &two.closed, "prepare", &plain).await;
+    assert!(has_status(&answer, 422), "{answer}");
+    assert!(answer.contains("needs an invite"), "{answer}");
+
+    let mut with_invite = plain.clone();
+    with_invite["invite"] = json!(id_to_hex(&two.invite));
+    with_invite["invite_sig"] = json!(invite_sig(&two, &identity));
+    let answer = post_to(&two.site, &two.closed, "prepare", &with_invite).await;
+    assert!(has_status(&answer, 200), "{answer}");
+    let prepared = answer_json(&answer);
+    let hand = json!({ "entry": sign(&me.device, &prepared), "body": null });
+    let answer = post_to(&two.site, &two.closed, "send", &hand).await;
+    assert!(has_status(&answer, 200), "{answer}");
+
+    // A join may carry nothing else.
+    let mut odd = with_invite.clone();
+    odd["text"] = json!("hi");
+    let answer = post_to(&two.site, &two.closed, "prepare", &odd).await;
     assert!(has_status(&answer, 400), "{answer}");
 }

@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::entry::{entry_html, find_entry};
 use super::pairing::read_key;
+use super::signup::read_invite;
 use super::{
     Site, UsesScript, missing, not_listed, page_without_ads, read_journal, trouble, use_journal,
 };
@@ -34,7 +35,7 @@ pub const MAX_WRITE_BYTES: usize = 192 * 1024;
 
 /// A post has `topic`, `title`, `text`; a comment `post`, `text`; a star
 /// `post`, `star`; an edit `edit`, `text`, and `title` for a post; a
-/// delete just `delete`.
+/// delete just `delete`; a join `join`, and maybe `invite`, `invite_sig`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PrepareAsk {
@@ -47,6 +48,10 @@ struct PrepareAsk {
     star: Option<bool>,
     edit: Option<String>,
     delete: Option<String>,
+    /// Join this journal; with an invite, its entry and `invite_sig`.
+    join: Option<bool>,
+    invite: Option<String>,
+    invite_sig: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -238,8 +243,21 @@ fn web_write_of(asked: PrepareAsk) -> Option<WebWrite> {
         star,
         edit,
         delete,
+        join,
+        invite,
+        invite_sig,
         ..
     } = asked;
+    if join == Some(true) {
+        let plain = [&topic, &post, &title, &text, &edit, &delete]
+            .iter()
+            .all(|field| field.is_none());
+        let invite = read_invite(invite.as_deref(), invite_sig.as_deref())?;
+        return (plain && star.is_none()).then_some(WebWrite::Join { invite });
+    }
+    if join.is_some() || invite.is_some() || invite_sig.is_some() {
+        return None;
+    }
     let write = match (topic, post, star, edit, delete) {
         (Some(topic), None, None, None, None) => WebWrite::Post {
             topic: id_from_hex(&topic)?,

@@ -184,6 +184,10 @@ pub fn router(site: Arc<Site>) -> Router {
             &format!("{path}/j/{{journal}}/signup"),
             get(signup::signup_page).post(signup::prepare),
         )
+        .route(
+            &format!("{path}/j/{{journal}}/admit"),
+            post(signup::prepare_admit),
+        )
         .route(&format!("{path}/j/{{journal}}/join"), post(signup::hand_in))
         .route(&format!("{path}/j/{{journal}}/renew"), post(renew::prepare))
         .route(
@@ -367,6 +371,23 @@ async fn use_journal<T: Send + 'static>(
     })
     .await
     .map_err(|_| crashed())?
+}
+
+/// A sign-up or a renewal changed the shared identity folder. Every journal
+/// here reads it again, so each one knows the new log at once, not only
+/// after its next sync. A journal that can't is no worse off than before.
+async fn refresh_identities(site: &Site) {
+    for journal in &site.journals {
+        let _ = use_journal(site, journal, |local| {
+            let fresh = local.identity_store.load_all()?;
+            if fresh != local.identities {
+                local.identities = fresh;
+                local.store.recheck(&local.identities)?;
+            }
+            Ok(())
+        })
+        .await;
+    }
 }
 
 async fn style() -> impl IntoResponse {

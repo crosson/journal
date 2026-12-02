@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::pairing::read_key;
 use super::writing::{bad, json, problem_from, take_turn, writable};
-use super::{Site, read_journal, use_journal};
+use super::{Site, read_journal, refresh_identities, use_journal};
 use crate::limits::Visitor;
 
 #[derive(Deserialize)]
@@ -111,6 +111,7 @@ pub async fn hand_in(
     .await;
     match taken {
         Ok(()) => {
+            refresh_identities(&site).await;
             if let Some(sync) = &journal.sync_soon {
                 sync.ask();
             }
