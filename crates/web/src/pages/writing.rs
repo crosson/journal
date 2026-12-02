@@ -323,7 +323,7 @@ enum WriteWhat {
 }
 
 /// `GET /j/<journal>/write?topic=<id>` or `?post=<id>`, or for one post
-/// or comment `?entry=<id>` or `?star=<post>`. The script fills it in.
+/// or comment `?entry=<id>`, `?star=<post>`, or `?unstar=<post>`. The script fills it in.
 /// No ads (SPEC §3).
 pub async fn write_page(
     State(site): State<Arc<Site>>,
@@ -373,14 +373,14 @@ pub async fn write_page(
     response
 }
 
-async fn entry_page(site: &Site, journal: &Shown, id: Id, star: bool) -> Response {
+async fn entry_page(site: &Site, journal: &Shown, id: Id, star: Option<bool>) -> Response {
     let found = read_journal(site, journal, move |local| find_entry(&local.store, &id)).await;
     let entry = match found {
         Ok(entry) => entry,
         Err(DaemonError::NoSuchEntry | DaemonError::NoSuchPost) => return missing(site),
         Err(_) => return trouble(site),
     };
-    if star && entry.id != entry.post {
+    if star.is_some() && entry.id != entry.post {
         return missing(site);
     }
     let main = entry_html(site, journal, &entry, star);
@@ -393,12 +393,14 @@ async fn entry_page(site: &Site, journal: &Shown, id: Id, star: bool) -> Respons
     response
 }
 
-/// `entry=<id>`, or `star=<post>`: the ID, and whether to star.
-fn read_entry(query: &str) -> Option<(Id, bool)> {
+/// `entry=<id>`, `star=<post>`, or `unstar=<post>`: the ID, and whether
+/// to star or unstar it.
+fn read_entry(query: &str) -> Option<(Id, Option<bool>)> {
     let (name, value) = query.split_once('=')?;
     let star = match name {
-        "entry" => false,
-        "star" => true,
+        "entry" => None,
+        "star" => Some(true),
+        "unstar" => Some(false),
         _ => return None,
     };
     Some((id_from_hex(value)?, star))

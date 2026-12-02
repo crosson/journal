@@ -36,6 +36,8 @@ struct Ask {
     show: Option<Id>,
     /// Show the comments, even of a post that isn't shown.
     thread: bool,
+    /// Just starred from this browser: show "★ Starred · Unstar".
+    starred: bool,
 }
 
 impl Ask {
@@ -47,6 +49,7 @@ impl Ask {
                 Some(("at", id)) => ask.at = id_from_hex(id),
                 Some(("show", id)) => ask.show = id_from_hex(id),
                 Some(("thread", value)) => ask.thread = value == "1",
+                Some(("starred", value)) => ask.starred = value == "1",
                 _ => {}
             }
         }
@@ -136,9 +139,9 @@ pub async fn post_page(
         comments_html(&contents, &here)
     );
     let response = page(&site, &contents.title, &main);
-    match ask.show {
-        Some(_) => not_listed(response),
-        None => response,
+    match ask.show.is_some() || ask.starred {
+        true => not_listed(response),
+        false => response,
     }
 }
 
@@ -337,7 +340,11 @@ fn post_actions(item: &read::PostItem, here: &Here) -> String {
         .note
         .as_ref()
         .is_some_and(|n| n.status == Status::Deleted);
-    if !deleted {
+    // The page can't tell who is looking, only that they just starred it.
+    if !deleted && here.ask.starred {
+        links.push("<span class=\"starred\">★ Starred</span>".to_string());
+        links.push(here.write("unstar", &item.id, "Unstar"));
+    } else if !deleted {
         links.push(here.write("star", &item.id, "☆ Star"));
     }
     links.push(here.write("post", &item.id, "Comment"));

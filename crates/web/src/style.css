@@ -51,6 +51,7 @@ blockquote { margin: 0.5rem 0; padding-left: 0.8rem; border-left: 2px solid var(
 form { margin: 1rem 0; }
 .actions { margin: 0.6rem 0 0; font-size: 0.9rem; }
 .more { text-decoration: none; padding: 0 0.3rem; }
+.starred { color: #e3c06a; }
 input, button, textarea {
   font: inherit;
   color: var(--text);

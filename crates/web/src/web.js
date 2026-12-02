@@ -279,12 +279,15 @@ async function startEntry(box) {
   text("entry-who", `Writing as ${who(found.person)}.`);
   box.hidden = false;
   const entry = { where, pair, hex, starred: found.starred === true, mine: found.person.id === where.author };
-  // "☆ Star" under a post: star it at once and go back, as in the app.
-  if (where.star === "1" && !entry.starred) {
-    act(entry, { post: where.entry, star: true });
+  // "☆ Star" or "Unstar" under a post: do it, unless done already, and go
+  // straight back. After a star, the post shows "★ Starred · Unstar".
+  if (where.star) {
+    const on = where.star === "on";
+    const back = on ? `${where.back}?starred=1` : where.back;
+    if (entry.starred === on) location.replace(back);
+    else act(entry, { post: where.entry, star: on }, back);
     return;
   }
-  if (where.star === "1") text("entry-state", "You starred this already.");
   showMenu(entry);
   const form = document.getElementById("edit");
   form?.addEventListener("submit", (event) => {
@@ -339,14 +342,14 @@ function save(entry) {
 
 let acting = false;
 
-// Write one entry, then go back to the post.
-async function act(entry, ask) {
+// Write one entry, then go back to the post, or to `back` if given.
+async function act(entry, ask, back) {
   if (acting) return;
   acting = true;
   document.getElementById("entry-problem").hidden = true;
   text("entry-state", "Sending…");
   try {
-    const done = await writeEntry(entry.where, entry.pair, entry.hex, ask, () => entry.where.back);
+    const done = await writeEntry(entry.where, entry.pair, entry.hex, ask, () => back || entry.where.back);
     text("entry-state", done.held ? "Sent. It shows once a moderator lets it through." : "Sent.");
     if (!done.held) location.assign(done.next);
   } catch (error) {

@@ -1,5 +1,5 @@
 //! The write page for one post or comment: `?entry=<id>` is the app's "…"
-//! menu, and `?star=<post>` stars it (SPEC §4.4). The script decides what
+//! menu, and `?star=<post>` or `?unstar=<post>` star it or not (SPEC §4.4). The script decides what
 //! shows, since only it knows who the browser posts as.
 
 use journal_core::Id;
@@ -75,7 +75,8 @@ fn is_deleted(note: Option<&read::Note>) -> bool {
 }
 
 /// The page's HTML. Everything is hidden until the script shows it.
-pub fn entry_html(site: &Site, journal: &Shown, entry: &Entry, star: bool) -> String {
+/// `star`: Some(true) to star the post, Some(false) to unstar it.
+pub fn entry_html(site: &Site, journal: &Shown, entry: &Entry, star: Option<bool>) -> String {
     let base = &site.path;
     let journal_hex = id_to_hex(&journal.id);
     let id = id_to_hex(&entry.id);
@@ -114,7 +115,11 @@ pub fn entry_html(site: &Site, journal: &Shown, entry: &Entry, star: bool) -> St
         title = escape(&entry.post_title),
         kind = if entry.is_post() { "post" } else { "comment" },
         author = id_to_hex(&entry.author),
-        star = u8::from(star && entry.is_post()),
+        star = match star {
+            Some(true) => "on",
+            Some(false) => "off",
+            None => "",
+        },
         editable = u8::from(entry.words.is_some()),
         deleted = u8::from(entry.deleted),
         edit = edit_form(entry),

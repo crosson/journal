@@ -165,11 +165,13 @@ async fn the_entry_page_runs_our_script_and_has_the_edit_box() {
     assert!(page.to_lowercase().contains("x-robots-tag: noindex"));
     assert!(page.contains("data-kind=\"post\""));
     assert!(page.contains(&format!("data-author=\"{}\"", id_to_hex(&founder(&setup)))));
-    assert!(page.contains("data-star=\"0\"") && page.contains("data-editable=\"1\""));
+    assert!(page.contains("data-star=\"\"") && page.contains("data-editable=\"1\""));
     assert!(page.contains("id=\"edit-title\" maxlength=\"200\" required value=\"Hello\""));
     assert!(page.contains("required>\nwords</textarea>"), "{page}");
     let star = entry_page(&site, &setup, &format!("star={post}")).await;
-    assert!(star.contains("data-star=\"1\""));
+    assert!(star.contains("data-star=\"on\""));
+    let unstar = entry_page(&site, &setup, &format!("unstar={post}")).await;
+    assert!(unstar.contains("data-star=\"off\""));
 }
 
 #[tokio::test]
@@ -195,8 +197,10 @@ async fn a_comment_has_no_title_and_no_star() {
         page.contains(&format!("?at={comment}#c-{comment}")),
         "back to the comment"
     );
-    let star = entry_page(&site, &setup, &format!("star={comment}")).await;
-    assert!(has_status(&star, 404), "only posts have stars");
+    for star in ["star", "unstar"] {
+        let page = entry_page(&site, &setup, &format!("{star}={comment}")).await;
+        assert!(has_status(&page, 404), "only posts have stars");
+    }
 
     write(&site, &setup, json!({ "delete": comment }), Some(&comment)).await;
     let page = entry_page(&site, &setup, &format!("entry={comment}")).await;
@@ -231,4 +235,21 @@ fn founder(setup: &Setup) -> journal_core::Id {
     journal_daemon::journals::me_in(&setup.home, &setup.journal)
         .unwrap()
         .id
+}
+
+#[tokio::test]
+async fn right_after_a_star_the_post_shows_starred_and_unstar() {
+    let setup = setup();
+    let site = writing_site(&setup);
+    let journal = id_to_hex(&setup.journal);
+    let post = id_to_hex(&setup.post);
+    let page = ask(&site, &format!("GET /j/{journal}/p/{post}?starred=1")).await;
+    assert!(page.contains("★ Starred"), "{page}");
+    assert!(page.contains(&format!("href=\"/j/{journal}/write?unstar={post}\"")));
+    assert!(!page.contains("?star="));
+    assert!(page.to_lowercase().contains("x-robots-tag: noindex"));
+
+    let page = post_page(&site, &setup).await;
+    assert!(page.contains("☆ Star") && !page.contains("★ Starred"));
+    assert!(!page.contains("?unstar="));
 }
