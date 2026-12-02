@@ -104,14 +104,34 @@ pub async fn signup_page(State(site): State<Arc<Site>>, Path(journal): Path<Stri
 }
 
 fn signup_html(site: &Site, journal: &Shown) -> String {
-    let base = &site.path;
-    let id = id_to_hex(&journal.id);
     format!(
         "<h1 dir=\"auto\">Sign up</h1>\n\
-         <p dir=\"auto\">Join <a href=\"{base}/j/{id}\">{name}</a> here, with no app.</p>\n\
+         <p dir=\"auto\">Join <a href=\"{}/j/{}\">{}</a> here, with no app.</p>\n\
          <noscript><p>Signing up needs JavaScript. Reading works without it.</p></noscript>\n\
-         <p id=\"signup-problem\" class=\"problem\" hidden></p>\n\
-         <div id=\"signup\" data-journal=\"{id}\" data-base=\"{base}\" hidden>\n\
+         {}\
+         <script type=\"module\" src=\"{}/js/signup.js\"></script>",
+        site.path,
+        id_to_hex(&journal.id),
+        escape(&journal.name),
+        signup_box(site, journal, false),
+        site.path,
+    )
+}
+
+/// The words and the button that signs up, hidden until the script shows
+/// them. The join page starts it itself, with its invite: `invited`.
+pub(super) fn signup_box(site: &Site, journal: &Shown, invited: bool) -> String {
+    let base = &site.path;
+    let id = id_to_hex(&journal.id);
+    let invited = match invited {
+        true => " data-invited=\"1\"",
+        false => "",
+    };
+    format!(
+        "<p id=\"signup-problem\" class=\"problem\" hidden></p>\n\
+         <div id=\"signup\" data-journal=\"{id}\" data-base=\"{base}\"{invited} hidden>\n\
+         <p id=\"signup-as\" hidden><button id=\"signup-as-button\" type=\"button\"></button> \
+         <span class=\"quiet\">This browser signed up on this site already.</span></p>\n\
          <div id=\"signup-start\">\n\
          <p>Your keys are made here, in this browser. While you use this page, you trust this site; \
          the Journal app doesn't need that. You can move to the app later with your 24 words.</p>\n\
@@ -127,8 +147,7 @@ fn signup_html(site: &Site, journal: &Shown) -> String {
          </div>\n\
          <p id=\"signup-state\" aria-live=\"polite\"></p>\n\
          <p id=\"signup-done\" hidden><a href=\"{base}/j/{id}\">Go to {name}</a></p>\n\
-         </div>\n\
-         <script type=\"module\" src=\"{base}/js/signup.js\"></script>",
+         </div>\n",
         name = escape(&journal.name),
     )
 }

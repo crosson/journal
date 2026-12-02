@@ -2,6 +2,7 @@
 
 mod entry;
 mod invite;
+mod join;
 mod journal;
 pub mod pairing;
 mod parts;
@@ -193,7 +194,10 @@ pub fn router(site: Arc<Site>) -> Router {
             &format!("{path}/j/{{journal}}/admit"),
             post(signup::prepare_admit),
         )
-        .route(&format!("{path}/j/{{journal}}/join"), post(signup::hand_in))
+        .route(
+            &format!("{path}/j/{{journal}}/join"),
+            get(join::join_page).post(signup::hand_in),
+        )
         .route(&format!("{path}/j/{{journal}}/renew"), post(renew::prepare))
         .route(
             &format!("{path}/j/{{journal}}/renewed"),

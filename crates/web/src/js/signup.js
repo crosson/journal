@@ -4,6 +4,7 @@
 // hands them in. The words are never sent or kept.
 
 import { importRoot, inviteKey, newSeed, nextRootHash, rootSecret, seedToWords, signInvite, toHex } from "./keys.js";
+import { joinAs, signedUpAs } from "./joinas.js";
 import {
   askKey, loadKey, loadMe, postJson, publicHex, saveChain, saveKey, saveMe, say, signEntry, text, who, whyNot,
 } from "../web.js";
@@ -23,8 +24,14 @@ export async function start(box, invite) {
       say("signup-problem", "This browser already has a key for this journal. \"Post from this browser\" shows who it writes as.");
       return;
     }
+    // Signed up here already: one identity for the whole site.
+    const signed = await signedUpAs(where, "signup-problem");
+    if (signed) {
+      offerJoinAs(box, where, signed, invite);
+      return;
+    }
     if (await loadMe()) {
-      say("signup-problem", "This browser already signed up on this site. Joining more journals with it comes later.");
+      say("signup-problem", "This browser signed up on this site, but its pairing ran out or was turned off.");
       return;
     }
   } catch (error) {
@@ -35,6 +42,34 @@ export async function start(box, invite) {
   document.getElementById("signup-make").addEventListener("click", makeWords);
   document.getElementById("signup-copy").addEventListener("click", copyWords);
   document.getElementById("signup-saved").addEventListener("click", () => signUp(where, invite));
+}
+
+function offerJoinAs(box, where, signed, invite) {
+  box.hidden = false;
+  document.getElementById("signup-start").hidden = true;
+  const row = document.getElementById("signup-as");
+  const button = document.getElementById("signup-as-button");
+  button.textContent = `Join as ${who(signed.person)}`;
+  row.hidden = false;
+  button.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    button.disabled = true;
+    document.getElementById("signup-problem").hidden = true;
+    text("signup-state", "Joining…");
+    try {
+      const done = await joinAs(where, signed, invite);
+      text("signup-state", done.held ? "Joined. A moderator lets you in before you show." : "Joined.");
+      row.hidden = true;
+      document.getElementById("signup-done").hidden = false;
+    } catch (error) {
+      text("signup-state", "");
+      say("signup-problem", error.message);
+      button.disabled = false;
+    } finally {
+      busy = false;
+    }
+  });
 }
 
 function makeWords() {

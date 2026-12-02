@@ -13,8 +13,10 @@ use super::{Site, missing};
 use crate::settings::Writing;
 
 /// Each served name, and its text.
-pub const FILES: [(&str, &str); 11] = [
+pub const FILES: [(&str, &str); 13] = [
     ("keys.js", include_str!("../js/keys.js")),
+    ("joinas.js", include_str!("../js/joinas.js")),
+    ("join.js", include_str!("../js/join.js")),
     ("invite.js", include_str!("../js/invite.js")),
     ("signup.js", include_str!("../js/signup.js")),
     ("words.js", include_str!("../js/words.js")),

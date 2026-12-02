@@ -471,3 +471,35 @@ async fn an_invite_request_carries_only_its_key_and_uses() {
     let answer = post(&open, "prepare", &no_key).await;
     assert!(has_status(&answer, 400), "{answer}");
 }
+
+#[tokio::test]
+async fn the_join_page_offers_sign_up_and_the_app_link() {
+    let mut open = open_journal(Admission::Invite, Writing::Anyone);
+    Arc::get_mut(&mut open.site).unwrap().ads.top = "<p>top ad</p>".into();
+    let journal = id_to_hex(&open.journal);
+    let page = ask(&open.site, &format!("GET /j/{journal}/join")).await;
+    assert!(has_status(&page, 200), "{page}");
+    assert!(page.contains("script-src 'self'") && !page.contains("<iframe"));
+    assert!(page.to_lowercase().contains("x-robots-tag: noindex"));
+    assert!(page.contains("<script type=\"module\" src=\"/js/join.js\"></script>"));
+    assert!(
+        page.contains(&format!("data-app-link=\"jrnl:{journal}?")),
+        "{page}"
+    );
+    assert!(page.contains("Sign up here") && page.contains("data-invited=\"1\""));
+    assert!(page.contains("Or use the app"));
+    for file in ["join.js", "joinas.js"] {
+        assert!(has_status(
+            &ask(&open.site, &format!("GET /js/{file}")).await,
+            200
+        ));
+    }
+
+    // A site that only pairs offers the app link, and no sign-up.
+    let paired = open_journal(Admission::Invite, Writing::Paired);
+    let journal = id_to_hex(&paired.journal);
+    let page = ask(&paired.site, &format!("GET /j/{journal}/join")).await;
+    assert!(has_status(&page, 200), "{page}");
+    assert!(!page.contains("Sign up here") && !page.contains("id=\"signup\""));
+    assert!(page.contains("Or use the app"));
+}
