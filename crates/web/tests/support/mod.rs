@@ -21,6 +21,8 @@ use journal_web::shown::Shown;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+pub mod writer;
+
 pub fn site(path: &str, journals: Vec<Shown>) -> Arc<Site> {
     site_with(path, journals, Look::default())
 }
