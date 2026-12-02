@@ -5,6 +5,9 @@ pub mod pairing;
 mod parts;
 mod post;
 mod search;
+mod writing;
+
+pub use writing::MAX_WRITE_BYTES;
 
 use std::io;
 use std::sync::Arc;
@@ -14,8 +17,9 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware::map_response_with_state;
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 
+use journal_core::Id;
 use journal_daemon::DaemonError;
 use journal_daemon::hex::{id_from_hex, id_to_hex};
 use journal_sync::session::Local;
@@ -23,8 +27,9 @@ use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
 use crate::ads::{self, Ads};
+use crate::hourly::HourlyCap;
 use crate::html::escape;
-use crate::limits::{LimitedListener, Limits};
+use crate::limits::{LimitedListener, Limits, Visitor};
 use crate::look::Look;
 use crate::settings::Writing;
 use crate::shown::Shown;
@@ -53,6 +58,13 @@ struct UsesScript;
 /// even if the visitor hangs up. More than this wait their turn first.
 pub const MAX_READS: usize = 16;
 
+/// Entries each address, and everyone, may have prepared each hour.
+pub const PREPARES_EACH: u32 = 120;
+pub const PREPARES_ALL: u32 = 2_000;
+/// And hand in.
+pub const HAND_INS_EACH: u32 = 30;
+pub const HAND_INS_ALL: u32 = 500;
+
 /// What every page needs.
 pub struct Site {
     pub name: String,
@@ -63,6 +75,11 @@ pub struct Site {
     pub ads: Ads,
     /// Off unless the operator turned writing on (SPEC §3).
     pub writing: Writing,
+    /// Like "https://forum.example.com". Write requests must come from it.
+    pub public: String,
+    /// Entries prepared, and handed in, each hour.
+    pub prepares: HourlyCap,
+    pub hand_ins: HourlyCap,
     /// Lets one search run at a time.
     searching: Arc<Semaphore>,
     /// Lets so many reads wait or run at once.
@@ -78,6 +95,9 @@ impl Site {
             look,
             ads,
             writing: Writing::Off,
+            public: String::new(),
+            prepares: HourlyCap::new(PREPARES_EACH, PREPARES_ALL),
+            hand_ins: HourlyCap::new(HAND_INS_EACH, HAND_INS_ALL),
             searching: Arc::new(Semaphore::new(1)),
             reading: Arc::new(Semaphore::new(MAX_READS)),
         }
@@ -102,7 +122,8 @@ impl Site {
 
 /// Serve the site until something stops it.
 pub async fn serve(listener: TcpListener, site: Arc<Site>, limits: Limits) -> io::Result<()> {
-    axum::serve(LimitedListener::new(listener, limits), router(site)).await
+    let app = router(site).into_make_service_with_connect_info::<Visitor>();
+    axum::serve(LimitedListener::new(listener, limits), app).await
 }
 
 pub fn router(site: Arc<Site>) -> Router {
@@ -134,7 +155,19 @@ pub fn router(site: Arc<Site>) -> Router {
             &format!("{path}/j/{{journal}}/pair"),
             get(pairing::pair_page),
         )
-        .route(&format!("{path}/web.js"), get(pairing::script));
+        .route(&format!("{path}/web.js"), get(pairing::script))
+        .route(
+            &format!("{path}/j/{{journal}}/write"),
+            get(writing::write_page),
+        )
+        .route(
+            &format!("{path}/j/{{journal}}/prepare"),
+            post(writing::prepare),
+        )
+        .route(
+            &format!("{path}/j/{{journal}}/send"),
+            post(writing::hand_in),
+        );
     if !path.is_empty() {
         router = router.route(&path, get(|| async move { Redirect::permanent(&front) }));
     }
@@ -259,11 +292,41 @@ fn journal_head(site: &Site, journal: &Shown, archived: bool, searched: &str) ->
     )
 }
 
+/// A link to the write page, if writing is on and the journal isn't
+/// archived. `what` is "topic" or "post".
+fn write_link(
+    site: &Site,
+    journal: &Shown,
+    archived: bool,
+    what: &str,
+    id: &Id,
+    words: &str,
+) -> String {
+    if site.writing == Writing::Off || archived {
+        return String::new();
+    }
+    format!(
+        "<p class=\"write-link\"><a href=\"{}/j/{}/write?{what}={}\">{words}</a></p>\n",
+        site.path,
+        id_to_hex(&journal.id),
+        id_to_hex(id)
+    )
+}
+
 /// Read a journal away from the web threads: sync may hold its lock.
 async fn read_journal<T: Send + 'static>(
     site: &Site,
     journal: &Shown,
     read: impl FnOnce(&Local) -> Result<T, DaemonError> + Send + 'static,
+) -> Result<T, DaemonError> {
+    use_journal(site, journal, move |local| read(local)).await
+}
+
+/// Like `read_journal`, for a change.
+async fn use_journal<T: Send + 'static>(
+    site: &Site,
+    journal: &Shown,
+    work: impl FnOnce(&mut Local) -> Result<T, DaemonError> + Send + 'static,
 ) -> Result<T, DaemonError> {
     let local = journal.local.clone();
     let crashed = || DaemonError::Network("a sync crashed".to_string());
@@ -271,8 +334,8 @@ async fn read_journal<T: Send + 'static>(
     let turn = waited.map_err(|_| crashed())?;
     tokio::task::spawn_blocking(move || {
         let _turn = turn;
-        let local = local.lock().map_err(|_| crashed())?;
-        read(&local)
+        let mut local = local.lock().map_err(|_| crashed())?;
+        work(&mut local)
     })
     .await
     .map_err(|_| crashed())?

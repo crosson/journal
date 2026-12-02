@@ -13,7 +13,7 @@ use journal_daemon::sign::now_ms;
 use journal_store::JournalStore;
 
 use super::parts::{note_html, post_meta};
-use super::{Site, journal_head, missing, page, read_journal, trouble};
+use super::{Site, journal_head, missing, page, read_journal, trouble, write_link};
 use crate::html::escape;
 use crate::listing::{Listing, SORTS};
 use crate::names::Names;
@@ -75,8 +75,19 @@ async fn posts_page(
         listing,
         now,
     };
+    let new_post = match topic {
+        Some(topic) => write_link(
+            site,
+            journal,
+            contents.archived,
+            "topic",
+            &topic,
+            "New post",
+        ),
+        None => String::new(),
+    };
     let main = format!(
-        "{}{}{}",
+        "{}{}{new_post}{}",
         journal_head(site, journal, contents.archived, ""),
         topic_list(&contents.topics, &here),
         post_list(&contents, open, &here)

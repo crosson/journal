@@ -49,7 +49,7 @@ blockquote { margin: 0.5rem 0; padding-left: 0.8rem; border-left: 2px solid var(
 .comments > li { padding: 0.6rem 0; border-top: 1px solid var(--line); }
 .comments > li:target { border-left: 2px solid var(--accent); padding-left: 0.8rem; }
 form { margin: 1rem 0; }
-input, button {
+input, button, textarea {
   font: inherit;
   color: var(--text);
   background: var(--ground);
@@ -72,3 +72,6 @@ mark { background: none; color: var(--accent); font-weight: 600; }
 .pair-key { display: flex; align-items: center; font-size: 1.2rem; }
 #pair-code { width: min(40rem, 100%); font-family: monospace; }
 .problem { color: #b3261e; }
+#write input, #write textarea { width: 100%; box-sizing: border-box; }
+#write textarea { resize: vertical; }
+button:disabled { opacity: 0.6; }

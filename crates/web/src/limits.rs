@@ -7,7 +7,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::serve::Listener;
+use axum::extract::connect_info::Connected;
+use axum::serve::{IncomingStream, Listener};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -74,6 +75,16 @@ impl LimitedListener {
             return Ok(None);
         }
         self.addresses.take(address, self.limits.each).map(Some)
+    }
+}
+
+/// Where a visitor's connection comes from, for the hourly caps.
+#[derive(Debug, Clone, Copy)]
+pub struct Visitor(pub SocketAddr);
+
+impl Connected<IncomingStream<'_, LimitedListener>> for Visitor {
+    fn connect_info(stream: IncomingStream<'_, LimitedListener>) -> Visitor {
+        Visitor(*stream.remote_addr())
     }
 }
 

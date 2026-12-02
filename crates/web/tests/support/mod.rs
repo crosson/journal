@@ -76,14 +76,34 @@ pub fn shown(home: &Home, name: &str, open: OpenJournal) -> Shown {
 
 /// The whole answer, headers and all. `request` is like "GET /".
 pub async fn ask(site: &Arc<Site>, request: &str) -> String {
+    send(site, request, &[], "", Limits::default()).await
+}
+
+/// Like `ask`, with these headers and this body.
+pub async fn send(
+    site: &Arc<Site>,
+    request: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+    limits: Limits,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let serving = tokio::spawn(serve(listener, site.clone(), Limits::default()));
+    let serving = tokio::spawn(serve(listener, site.clone(), limits));
     let mut stream = TcpStream::connect(address).await.unwrap();
-    let text = format!("{request} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
-    stream.write_all(text.as_bytes()).await.unwrap();
+    let mut text = format!("{request} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        text.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if !body.is_empty() {
+        text.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    text.push_str("\r\n");
+    text.push_str(body);
+    // A site may answer before reading all of a request it won't take.
+    let _ = stream.write_all(text.as_bytes()).await;
     let mut answer = String::new();
-    stream.read_to_string(&mut answer).await.unwrap();
+    let _ = stream.read_to_string(&mut answer).await;
     serving.abort();
     answer
 }

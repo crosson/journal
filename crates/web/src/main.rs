@@ -12,8 +12,9 @@ use journal_web::ads::Ads;
 use journal_web::keyless::must_hold_no_keys;
 use journal_web::limits::Limits;
 use journal_web::look::Look;
+use journal_web::pages::MAX_WRITE_BYTES;
 use journal_web::pages::{Site, serve};
-use journal_web::settings::Settings;
+use journal_web::settings::{Settings, Writing};
 use journal_web::shown::pick;
 use tokio::net::TcpListener;
 
@@ -73,6 +74,12 @@ async fn serve_pages(
     }
     let mut site = Site::new(&settings.name, &settings.path, picked.shown, look, ads);
     site.writing = settings.writing;
+    site.public = settings.public.clone();
+    if settings.connections_each == 0 {
+        // A proxy elsewhere speaks for everyone: count only the whole site.
+        site.prepares.each = 0;
+        site.hand_ins.each = 0;
+    }
     let listener = TcpListener::bind((settings.address, settings.port))
         .await
         .map_err(|e| format!("could not listen on port {}: {e}", settings.port))?;
@@ -80,11 +87,14 @@ async fn serve_pages(
         "open http://{}:{}{}/",
         settings.address, settings.port, settings.path
     );
-    let limits = Limits {
+    let mut limits = Limits {
         total: settings.connections,
         each: settings.connections_each,
         ..Limits::default()
     };
+    if settings.writing != Writing::Off {
+        limits.request_bytes = MAX_WRITE_BYTES + 4 * 1024;
+    }
     tokio::select! {
         ended = serve(listener, Arc::new(site), limits) => ended.map_err(|e| e.to_string()),
         stopped = wait_for_stop() => stopped,

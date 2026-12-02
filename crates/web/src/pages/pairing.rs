@@ -86,7 +86,7 @@ pub async fn key_check(
 }
 
 /// Lowercase hex of a real Ed25519 key, or nothing.
-fn read_key(text: &str) -> Option<PublicKey> {
+pub(super) fn read_key(text: &str) -> Option<PublicKey> {
     if text.len() != 64 || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return None;
     }
@@ -239,7 +239,7 @@ pub async fn script(State(site): State<Arc<Site>>) -> Response {
 const SCRIPT: &str = include_str!("../web.js");
 
 /// The script draws into these two paths.
-const EMPTY_SIGIL: &str = "<svg id=\"pair-sigil\" class=\"sigil big\" viewBox=\"0 0 5 5\" aria-hidden=\"true\">\
+pub(super) const EMPTY_SIGIL: &str = "<svg id=\"pair-sigil\" class=\"sigil big\" viewBox=\"0 0 5 5\" aria-hidden=\"true\">\
                            <path d=\"M0 0h5v5h-5z\"/><path/></svg> ";
 
 /// The site's name as a pair code may carry it (SPEC §4.4).

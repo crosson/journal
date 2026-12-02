@@ -14,7 +14,7 @@ use journal_daemon::sign::now_ms;
 use journal_store::JournalStore;
 
 use super::parts::{comment_count, fill_mentions, note_html, person, post_meta};
-use super::{Site, journal_head, missing, not_listed, page, read_journal, trouble};
+use super::{Site, journal_head, missing, not_listed, page, read_journal, trouble, write_link};
 use crate::html::escape;
 use crate::names::Names;
 use crate::time::ago;
@@ -127,8 +127,9 @@ pub async fn post_page(
         now,
     };
     let ask = contents.ask;
+    let comment = write_link(&site, journal, contents.archived, "post", &id, "Comment");
     let main = format!(
-        "{}{}{}",
+        "{}{}{comment}{}",
         journal_head(&site, journal, contents.archived, ""),
         post_html(&contents, &here),
         comments_html(&contents, &here)

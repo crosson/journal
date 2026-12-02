@@ -1,11 +1,17 @@
-// Pairing this browser with your app (SPEC §4.4). The key is made so it
-// can't be copied out, and stays in this browser's own storage.
+// Pairing this browser with your app, and writing with it (SPEC §4.4).
+// The key is made so it can't be copied out, and stays in this browser's
+// own storage. Only textContent is ever set: nothing from the site is
+// read as HTML.
 
 const EVERY_MS = 5000;
 const WAIT_MS = 15 * 60 * 1000;
 
-const box = document.getElementById("pair");
-if (box) startPairing(box);
+const pairBox = document.getElementById("pair");
+if (pairBox) startPairing(pairBox);
+const writeForm = document.getElementById("write");
+if (writeForm) startWriting(writeForm);
+
+// ---- Pairing ----
 
 async function startPairing(box) {
   const journal = box.dataset.journal;
@@ -14,25 +20,13 @@ async function startPairing(box) {
     pair = await loadKey(journal);
     if (!pair) pair = await makeKey(journal);
   } catch (error) {
-    say("This browser can't make a key here. Pairing needs a recent browser and an https:// site.");
+    say("pair-problem", "This browser can't make a key here. Pairing needs a recent browser and an https:// site.");
     return;
   }
   const hex = await publicHex(pair);
   box.hidden = false;
-  const first = await ask(box, hex);
+  const first = await askKey(box.dataset.base, journal, hex, "pair-problem");
   if (first) show(box, hex, first);
-}
-
-// What the site knows about this key. Null if it can't be asked.
-async function ask(box, hex) {
-  try {
-    const answer = await fetch(`${box.dataset.base}/j/${box.dataset.journal}/key/${hex}`);
-    if (!answer.ok) throw new Error(String(answer.status));
-    return await answer.json();
-  } catch (error) {
-    say("The site didn't answer. Please try again later.");
-    return null;
-  }
 }
 
 function show(box, hex, found) {
@@ -47,8 +41,7 @@ function show(box, hex, found) {
     text("pair-state", "Waiting for your app to say yes…");
     keepAsking(box, hex);
   } else if (found.state === "paired") {
-    const who = found.person.display ? `${found.person.display} ${found.person.name}` : found.person.name;
-    text("pair-state", `Paired. This browser posts as ${who} until ${dateText(found.expires)}.`);
+    text("pair-state", `Paired. This browser posts as ${who(found.person)} until ${dateText(found.expires)}.`);
   } else if (found.state === "ran_out") {
     text("pair-state", "This browser's pairing ran out. Start over to pair it again.");
   } else {
@@ -64,7 +57,7 @@ function keepAsking(box, hex) {
       text("pair-state", "Stopped waiting. Reload the page to check again.");
       return;
     }
-    const found = await ask(box, hex);
+    const found = await askKey(box.dataset.base, box.dataset.journal, hex, "pair-problem");
     if (found && found.state !== "waiting") {
       clearInterval(timer);
       show(box, hex, found);
@@ -80,57 +73,6 @@ function drawSigil(svg, sigil) {
   cells.setAttribute("d", sigil.cells);
 }
 
-function text(id, words) {
-  document.getElementById(id).textContent = words;
-}
-
-function say(words) {
-  text("pair-problem", words);
-  document.getElementById("pair-problem").hidden = false;
-}
-
-function dateText(time) {
-  return new Date(time).toLocaleDateString();
-}
-
-async function publicHex(pair) {
-  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
-  return Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-// Keys live in IndexedDB, one for each journal.
-function openKeys() {
-  return new Promise((done, failed) => {
-    const asked = indexedDB.open("journal-keys", 1);
-    asked.onupgradeneeded = () => asked.result.createObjectStore("keys");
-    asked.onsuccess = () => done(asked.result);
-    asked.onerror = () => failed(asked.error);
-  });
-}
-
-async function withKeys(mode, work) {
-  const db = await openKeys();
-  return new Promise((done, failed) => {
-    const asked = work(db.transaction("keys", mode).objectStore("keys"));
-    asked.onsuccess = () => done(asked.result);
-    asked.onerror = () => failed(asked.error);
-  });
-}
-
-function loadKey(journal) {
-  return withKeys("readonly", (keys) => keys.get(journal));
-}
-
-async function makeKey(journal) {
-  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
-  await withKeys("readwrite", (keys) => keys.put(pair, journal));
-  return pair;
-}
-
-function forgetKey(journal) {
-  return withKeys("readwrite", (keys) => keys.delete(journal));
-}
-
 document.getElementById("pair-copy")?.addEventListener("click", () => {
   const code = document.getElementById("pair-code");
   code.select();
@@ -138,6 +80,252 @@ document.getElementById("pair-copy")?.addEventListener("click", () => {
 });
 
 document.getElementById("pair-again")?.addEventListener("click", async () => {
-  await forgetKey(box.dataset.journal);
+  await forgetKey(pairBox.dataset.journal);
   location.reload();
 });
+
+// ---- Writing ----
+
+async function startWriting(form) {
+  const journal = form.dataset.journal;
+  let pair;
+  try {
+    pair = await loadKey(journal);
+  } catch (error) {
+    say("write-problem", "This browser can't keep keys here. Writing needs a recent browser and an https:// site.");
+    return;
+  }
+  if (!pair) {
+    unpaired("This browser isn't paired with this journal yet.");
+    return;
+  }
+  const hex = await publicHex(pair);
+  const found = await askKey(form.dataset.base, journal, hex, "write-problem");
+  if (!found) return;
+  if (found.state !== "paired") {
+    unpaired("This browser's pairing ran out or was turned off.");
+    return;
+  }
+  text("write-who", `Writing as ${who(found.person)}.`);
+  form.hidden = false;
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    send(form, pair, hex);
+  });
+}
+
+function unpaired(why) {
+  text("write-unpaired-why", why);
+  document.getElementById("write-unpaired").hidden = false;
+}
+
+let sending = false;
+
+async function send(form, pair, hex) {
+  if (sending) return;
+  sending = true;
+  const button = document.getElementById("write-send");
+  button.disabled = true;
+  document.getElementById("write-problem").hidden = true;
+  text("write-state", "Sending…");
+  try {
+    const done = await sendWords(form, pair, hex);
+    text("write-state", done.held ? "Sent. It shows once a moderator lets it through." : "Sent.");
+    if (!done.held) location.assign(done.next);
+  } catch (error) {
+    text("write-state", "");
+    say("write-problem", error.message);
+  } finally {
+    sending = false;
+    button.disabled = false;
+  }
+}
+
+// Prepare, check, sign, hand in. Resolves to { held, next }.
+async function sendWords(form, pair, hex) {
+  const journal = form.dataset.journal;
+  let chain = await loadChain(journal);
+  // Something signed before and not settled: settle it first. If it goes
+  // in, that was this post, sent again.
+  if (chain.sent) {
+    const went = await settle(form, chain);
+    if (went.ok) return went;
+    if (!went.dropped) throw new Error(went.why);
+    chain = await loadChain(journal);
+  }
+  const ask = { key: hex, last: chain.last ? chain.last.id : null, text: field("write-text") };
+  if (form.dataset.topic) {
+    ask.topic = form.dataset.topic;
+    ask.title = field("write-title");
+  } else {
+    ask.post = form.dataset.post;
+  }
+  const answer = await postJson(form, "prepare", ask);
+  if (!answer.ok) throw new Error(await whyNot(answer));
+  const made = await answer.json();
+  // Never sign an entry that doesn't come right after our last one.
+  const seq = chain.last ? chain.last.seq + 1 : 0;
+  const prev = chain.last ? chain.last.id : null;
+  if (made.seq !== seq || made.prev !== prev || !/^[0-9a-f]{66}$/.test(made.id)) {
+    throw new Error("The site's answer doesn't follow this browser's last post, so it wasn't signed. Please try again later.");
+  }
+  const signature = await signEntry(pair, made.id);
+  const next = form.dataset.topic ? `${form.dataset.base}/j/${journal}/p/${made.id}` : form.dataset.back;
+  chain.sent = { id: made.id, seq: made.seq, entry: made.entry + signature, body: made.body, next };
+  await saveChain(journal, chain);
+  const went = await settle(form, chain);
+  if (!went.ok) throw new Error(went.why);
+  return went;
+}
+
+// Hand in the signed entry kept as sent, and remember how it went.
+async function settle(form, chain) {
+  const journal = form.dataset.journal;
+  const sent = chain.sent;
+  let answer;
+  try {
+    answer = await postJson(form, "send", { entry: sent.entry, body: sent.body });
+  } catch (error) {
+    return { ok: false, dropped: false, why: "The site didn't answer. Please send again in a while." };
+  }
+  if (answer.ok) {
+    const found = await answer.json();
+    await saveChain(journal, { last: { id: sent.id, seq: sent.seq }, sent: null });
+    return { ok: true, held: found.held === true, next: sent.next };
+  }
+  const why = await whyNot(answer);
+  const code = answer.code;
+  // Refused for good: it never went in, so drop it, as the app does.
+  if (code === "refused" || code === "bad" || code === "not_paired") {
+    await saveChain(journal, { last: chain.last, sent: null });
+    return { ok: false, dropped: true, why };
+  }
+  return { ok: false, dropped: false, why };
+}
+
+async function postJson(form, what, body) {
+  return fetch(`${form.dataset.base}/j/${form.dataset.journal}/${what}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+// The site's reason, in its own words. Remembers its code on the answer.
+async function whyNot(answer) {
+  try {
+    const problem = await answer.json();
+    answer.code = problem.code;
+    const why = String(problem.why);
+    return why.charAt(0).toUpperCase() + why.slice(1) + ".";
+  } catch (error) {
+    return "Something went wrong. Please try again later.";
+  }
+}
+
+// An entry's signature covers a fixed label, then its ID (SPEC §13.1).
+async function signEntry(pair, idHex) {
+  const label = new TextEncoder().encode("jrnl entry v1\u0000");
+  const id = fromHex(idHex);
+  const message = new Uint8Array(label.length + id.length);
+  message.set(label);
+  message.set(id, label.length);
+  const signature = await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, message);
+  return toHex(new Uint8Array(signature));
+}
+
+function field(id) {
+  return document.getElementById(id).value;
+}
+
+// ---- Shared ----
+
+// What the site knows about this key. Null if it can't be asked.
+async function askKey(base, journal, hex, problemId) {
+  try {
+    const answer = await fetch(`${base}/j/${journal}/key/${hex}`);
+    if (!answer.ok) throw new Error(String(answer.status));
+    return await answer.json();
+  } catch (error) {
+    say(problemId, "The site didn't answer. Please try again later.");
+    return null;
+  }
+}
+
+function who(person) {
+  return person.display ? `${person.display} ${person.name}` : person.name;
+}
+
+function text(id, words) {
+  document.getElementById(id).textContent = words;
+}
+
+function say(id, words) {
+  text(id, words);
+  document.getElementById(id).hidden = false;
+}
+
+function dateText(time) {
+  return new Date(time).toLocaleDateString();
+}
+
+function toHex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function fromHex(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return bytes;
+}
+
+async function publicHex(pair) {
+  return toHex(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
+}
+
+// Keys live in IndexedDB, one for each journal. Beside each key: its last
+// entry, and one it signed but may not have handed in yet.
+function openKeys() {
+  return new Promise((done, failed) => {
+    const asked = indexedDB.open("journal-keys", 2);
+    asked.onupgradeneeded = (event) => {
+      if (event.oldVersion < 1) asked.result.createObjectStore("keys");
+      if (event.oldVersion < 2) asked.result.createObjectStore("chain");
+    };
+    asked.onsuccess = () => done(asked.result);
+    asked.onerror = () => failed(asked.error);
+  });
+}
+
+async function withStore(name, mode, work) {
+  const db = await openKeys();
+  return new Promise((done, failed) => {
+    const asked = work(db.transaction(name, mode).objectStore(name));
+    asked.onsuccess = () => done(asked.result);
+    asked.onerror = () => failed(asked.error);
+  });
+}
+
+function loadKey(journal) {
+  return withStore("keys", "readonly", (keys) => keys.get(journal));
+}
+
+async function makeKey(journal) {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+  await withStore("keys", "readwrite", (keys) => keys.put(pair, journal));
+  return pair;
+}
+
+async function forgetKey(journal) {
+  await withStore("chain", "readwrite", (chain) => chain.delete(journal));
+  await withStore("keys", "readwrite", (keys) => keys.delete(journal));
+}
+
+async function loadChain(journal) {
+  const found = await withStore("chain", "readonly", (chain) => chain.get(journal));
+  return found || { last: null, sent: null };
+}
+
+function saveChain(journal, chain) {
+  return withStore("chain", "readwrite", (store) => store.put(chain, journal));
+}

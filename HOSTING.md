@@ -1,8 +1,8 @@
 # Host a journal on the web
 
-`journal-web` shows public journals as web pages. It only reads: it has no
-keys, and visitors can't change anything. It needs a computer that stays on
-and a disk that is kept. No ports need to be open for syncing.
+`journal-web` shows public journals as web pages. It has no keys. With
+writing off (the usual), visitors can't change anything. It needs a computer
+that stays on and a disk that is kept. No ports need to be open for syncing.
 
 ## 1. Build it
 
@@ -54,6 +54,8 @@ public =
 `writing = paired` lets people pair a browser with their app and post from
 it. It needs HTTPS and a site of its own, so set `public` to the site's
 address, like `public = https://forum.example.com`, and leave `path` as `/`.
+To try it on your own computer, `public = http://localhost:8080` works too.
+Each address may write 30 posts or comments an hour, and the whole site 500.
 
 Each one can be a variable too, like `JOURNAL_WEB_PORT=9000`. Variables win.
 `PORT` also works, since many hosts set it. The data folder must be its own:
