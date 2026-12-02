@@ -7,6 +7,7 @@ import { button, el } from "./dom.js";
 import { act, hooks, write } from "./hooks.js";
 import { person } from "./sigil.js";
 import { secretBox, showToggle } from "./secret.js";
+import { pairBox } from "./pairbox.js";
 import { forgotLink } from "./setuppage.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,12 +67,15 @@ export function devicesBox(devices, redraw) {
   for (const device of devices) box.append(deviceRow(device));
   const mine = devices.find((d) => d.this_device);
   if (mine && !mine.revoked) box.append(renewForm(mine, redraw));
+  box.append(pairBox(redraw));
   return box;
 }
 
 function deviceRow(device) {
   const row = el("div", "device");
-  const name = device.this_device ? `${device.label} (this computer)` : device.label;
+  let name = device.label;
+  if (device.this_device) name += " (this computer)";
+  if (device.site) name += ` (${device.site})`;
   row.append(el("span", "", name));
   const parts = [device.kind, `since ${dateText(device.since)}`];
   parts.push(device.revoked ? "revoked" : expiryText(device.expires));

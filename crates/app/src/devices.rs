@@ -5,6 +5,7 @@ use journal_core::Seed;
 use journal_core::Zeroizing;
 use journal_daemon::devices::{self, DeviceItem};
 use journal_daemon::journals;
+use journal_daemon::pairing::{self, PairPreview};
 use journal_daemon::seed_store::{self, SeedState};
 use journal_daemon::sign::now_ms;
 use journal_sync::net::Shared;
@@ -33,6 +34,34 @@ pub async fn renew_device(state: State<'_, AppState>, passphrase: String) -> Rep
     devices::renew(&state.home, &seed, &mine, now_ms()).map_err(|e| e.to_string())?;
     renew_soon(&state, &seed);
     reload_identities(&state);
+    Ok(())
+}
+
+/// What a pasted pair code would pair, before you say yes (SPEC §4.4).
+#[tauri::command]
+pub async fn preview_pair(state: State<'_, AppState>, code: String) -> Reply<PairPreview> {
+    pairing::preview(&state.home, &code).map_err(|e| e.to_string())
+}
+
+/// Let the browser in a pair code post as you in its journal for 30 days,
+/// and send the cert out at once.
+#[tauri::command]
+pub async fn pair_browser(
+    state: State<'_, AppState>,
+    code: String,
+    passphrase: String,
+) -> Reply<()> {
+    let passphrase = Zeroizing::new(passphrase);
+    let journal = pairing::preview(&state.home, &code)
+        .map_err(|e| e.to_string())?
+        .journal;
+    let seed = open_seed(&state, &passphrase)?;
+    pairing::pair(&state.home, &seed, &code, now_ms()).map_err(|e| e.to_string())?;
+    renew_soon(&state, &seed);
+    reload_identities(&state);
+    if let Some(server) = state.server().as_ref() {
+        server.node().sync_soon(&journal);
+    }
     Ok(())
 }
 

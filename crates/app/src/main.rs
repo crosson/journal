@@ -97,6 +97,8 @@ fn main() {
             approvals::waiting,
             devices::devices,
             devices::renew_device,
+            devices::preview_pair,
+            devices::pair_browser,
             devices::change_passphrase,
             info::journal_info,
             info::make_invite,

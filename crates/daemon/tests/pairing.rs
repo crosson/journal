@@ -93,6 +93,8 @@ fn browsers_are_listed_as_web_1_web_2_with_their_site() {
         labels,
         [("app", "device 1"), ("web", "web 1"), ("web", "web 2")]
     );
+    let sites: Vec<_> = found.iter().map(|d| d.site.as_deref()).collect();
+    assert_eq!(sites, [None, Some("My Mirror"), Some("My Mirror")]);
     assert_eq!(
         pairing::site_of(&home, &browser_key(2)).unwrap().as_deref(),
         Some("My Mirror")

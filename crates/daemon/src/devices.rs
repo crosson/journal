@@ -12,6 +12,7 @@ use crate::error::DaemonError;
 use crate::home::Home;
 use crate::json;
 use crate::me::{self, MyIdentity, YEAR_MS, current_root, identity_draft};
+use crate::pairing;
 use crate::sign::sign_draft;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
@@ -35,6 +36,8 @@ pub struct DeviceItem {
     pub revoked: bool,
     /// The device you are using now.
     pub this_device: bool,
+    /// For a browser paired here: the site its pair code named.
+    pub site: Option<String>,
 }
 
 /// Every device in this identity's log, this one first.
@@ -47,10 +50,13 @@ pub fn devices(home: &Home, me: &MyIdentity) -> Result<Vec<DeviceItem>, DaemonEr
             keys.push(record.cert.device_pub);
         }
     }
-    let mut found: Vec<DeviceItem> = keys
-        .iter()
-        .filter_map(|key| device_item(&log, &state, key, *key == mine))
-        .collect();
+    let mut found: Vec<DeviceItem> = Vec::new();
+    for key in &keys {
+        if let Some(mut item) = device_item(&log, &state, key, *key == mine) {
+            item.site = pairing::site_of(home, key)?;
+            found.push(item);
+        }
+    }
     found.sort_by_key(|item| !item.this_device);
     Ok(found)
 }
@@ -158,6 +164,7 @@ fn device_item(
         expires: newest.cert.expires,
         revoked: newest.revoked.is_some(),
         this_device,
+        site: None,
     })
 }
 

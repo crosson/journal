@@ -115,6 +115,10 @@ export const waiting = () => call("waiting");
 export const devices = () => call("devices");
 // A fresh year for this device's cert. Needs your passphrase.
 export const renewDevice = (passphrase) => call("renew_device", { passphrase });
+// What a pasted pair code would pair. Signs nothing.
+export const previewPair = (code) => call("preview_pair", { code });
+// Let that browser post as you for 30 days. Needs your passphrase.
+export const pairBrowser = (code, passphrase) => call("pair_browser", { code, passphrase });
 export const changePassphrase = (old, next) => call("change_passphrase", { old, new: next });
 
 // The open journal's info page.
