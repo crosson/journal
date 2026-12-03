@@ -249,6 +249,8 @@ Ideas that came up along the way. Not a promise: things we might do, or that som
 - The app as a book: it syncs while open, and when closed nothing runs. SPEC §15.3 asks for sync in a separate low-privilege process; today it runs inside the app. Decide how the app runs sync, then update SPEC to match. No background process.
 
 ### Post-quantum cryptography review
+
+Do this before version 1.0, since 1.0 is when the formats stop changing. Start with the network connection: iroh's key exchange may not be post-quantum yet, so private journals' traffic could be recorded now and read later. Entry signatures can switch later through the `alg` field.
   
 Review Journal's cryptographic design against the NSA's [Immediate Actions: Push Toward PQC](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF) and [Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks](https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks), along with current NIST PQC standards and guidance. Treat these as technical inputs to the project review, not as a claim that Journal is subject to federal requirements.
   
