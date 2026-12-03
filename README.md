@@ -6,6 +6,8 @@ sync with each other over the network, or by passing files around, like on a
 USB stick. A computer that is always on can help people find each other, but
 it does not own the journal or decide who belongs.
 
+
+
 ## Why Journal?
 
 - **No owner.** No company hosts your forum, and no one can shut it down or
@@ -23,6 +25,9 @@ it does not own the journal or decide who belongs.
   dislikes how a journal is run, anyone in it can fork it: keep the members
   and history, and carry on under new admins.
 - **Works offline.** Write posts with no connection. They sync later.
+- **Simple Markdown** No funky WYSWYG editors. Simple markdown syntax.
+
+![Example](./app_showcase.png)
 
 ## Try it
 
