@@ -7,7 +7,7 @@ use journal_core::journal::{
     Bodies, BodyFault, Identities, JournalFacts, JournalState, body_verdict,
 };
 use journal_core::limits::MAX_PARENTS;
-use journal_core::{Id, SecretKey, SignedEnvelope};
+use journal_core::{Id, PublicKey, SecretKey, SignedEnvelope};
 use journal_store::{JournalStore, Verdict};
 use journal_sync::session::Local;
 
@@ -73,37 +73,22 @@ pub fn write_at(
     words: Option<Value>,
     time: Option<u64>,
 ) -> Result<Id, DaemonError> {
-    let my_device = writer.device.public_key();
-    let journal = writer.store.id();
-    let mine = last_entry_by(writer.store.placed(), &my_device, &journal);
-    let parents = choose_parents(
-        writer.store.state(),
-        writer.store.placed(),
-        mine.map(|e| e.id),
-    );
-    let not_before = writer
-        .store
-        .placed()
-        .iter()
-        .filter(|e| parents.contains(&e.id))
-        .map(|e| e.envelope.ts)
-        .max()
-        .unwrap_or(0);
-    let draft = Draft {
-        log: Some(journal),
-        author: Some(writer.author),
-        entry_type: facts.entry_type().to_string(),
-        facts: facts.to_value(),
-        seq: mine.map_or(0, |e| e.envelope.seq + 1),
-        prev: mine.map(|e| e.id),
-        parents,
+    let draft = draft_for(
+        writer.store,
+        writer.author,
+        &writer.device.public_key(),
+        facts,
         words,
-        not_before,
         time,
-    };
+    );
     let signed = sign_draft(draft, writer.device)?;
     let id = signed.entry.id;
-    refuse_bad_body(writer, &signed.entry, facts, signed.body.as_deref())?;
+    refuse_bad_body(
+        writer.store.state(),
+        &signed.entry,
+        facts,
+        signed.body.as_deref(),
+    )?;
     let bodies: Vec<Vec<u8>> = signed.body.into_iter().collect();
     let batch = writer
         .store
@@ -115,10 +100,44 @@ pub fn write_at(
     }
 }
 
+/// What `device` signs next for `author`: the next in its chain, after
+/// the journal's heads.
+pub fn draft_for(
+    store: &JournalStore,
+    author: Id,
+    device: &PublicKey,
+    facts: &JournalFacts,
+    words: Option<Value>,
+    time: Option<u64>,
+) -> Draft {
+    let journal = store.id();
+    let mine = last_entry_by(store.placed(), device, &journal);
+    let parents = choose_parents(store.state(), store.placed(), mine.map(|e| e.id));
+    let not_before = store
+        .placed()
+        .iter()
+        .filter(|e| parents.contains(&e.id))
+        .map(|e| e.envelope.ts)
+        .max()
+        .unwrap_or(0);
+    Draft {
+        log: Some(journal),
+        author: Some(author),
+        entry_type: facts.entry_type().to_string(),
+        facts: facts.to_value(),
+        seq: mine.map_or(0, |e| e.envelope.seq + 1),
+        prev: mine.map(|e| e.id),
+        parents,
+        words,
+        not_before,
+        time,
+    }
+}
+
 /// Check the words before the entry goes in. A bad body would still leave
 /// the signed entry in our chain, and every later write would fail.
-fn refuse_bad_body(
-    writer: &Writer<'_>,
+pub fn refuse_bad_body(
+    state: &JournalState,
     entry: &SignedEnvelope,
     facts: &JournalFacts,
     body: Option<&[u8]>,
@@ -127,7 +146,7 @@ fn refuse_bad_body(
         return Ok(());
     };
     let bodies = Bodies::from([(hash, bytes.to_vec())]);
-    match body_verdict(writer.store.state(), entry, facts, &bodies) {
+    match body_verdict(state, entry, facts, &bodies) {
         Err(BodyFault::Bad(error)) => Err(DaemonError::Refused(error)),
         _ => Ok(()),
     }
@@ -135,9 +154,9 @@ fn refuse_bad_body(
 
 /// This device's latest entry in the journal: the end of its chain. A
 /// fork's inherited entries don't count: a device starts again at 0 (SPEC §7.1).
-fn last_entry_by<'a>(
+pub fn last_entry_by<'a>(
     entries: &'a [SignedEnvelope],
-    device: &journal_core::PublicKey,
+    device: &PublicKey,
     journal: &Id,
 ) -> Option<&'a SignedEnvelope> {
     let own = |e: &SignedEnvelope| e.id == *journal || e.envelope.log == Some(*journal);

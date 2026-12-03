@@ -39,6 +39,22 @@ pub fn share_link(store: &JournalStore, node: &[u8; 32]) -> String {
     link
 }
 
+/// The same, naming several peers: for a web join page, whose script adds
+/// `&invite=…&entry=…` from its own link (SPEC §4.4).
+pub fn peers_link(store: &JournalStore, peers: &[[u8; 32]]) -> String {
+    let mut link = format!("jrnl:{}?", id_to_hex(&store.id()));
+    let named: Vec<String> = peers
+        .iter()
+        .map(|p| format!("peer={}", to_hex(p)))
+        .collect();
+    link.push_str(&named.join("&"));
+    if let Some(parent) = parent_of(store) {
+        link.push_str(&format!("&from={}", id_to_hex(&parent)));
+    }
+    link.push_str(&snapshot_part(store));
+    link
+}
+
 /// Make an invite for `uses` people and return its link:
 /// `jrnl:<journal>?peer=<our node>&invite=<secret>&entry=<invite entry>`.
 pub fn invite(writer: &mut Writer<'_>, uses: u16, node: &[u8; 32]) -> Result<String, DaemonError> {

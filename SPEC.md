@@ -70,9 +70,55 @@ Both clients wrap the same core library.
 
 ### Web gateway
 - A peer that also serves HTML for people who just want a webpage.
-- Read-only browsing is trivial; participation uses a **delegated device key** held in the browser (see §4.4).
+- Reading needs no key. Posting uses a **device key held in the browser** (see §4.4).
 - Doubles as an always-on seed. Anyone can run one; no gateway is authoritative.
 - Must sanitize rendering (see §8) and send a strict Content-Security-Policy.
+- **Links:** pages work with no scripts, so there is no "open this?" question. Instead each link's real domain shows after it, in punycode: *my photos (example.com)*. A link with no domain to show is plain text.
+- **Names:** a web reader has no petnames, so a display name always shows with the `~name` and sigil.
+- **Hidden words** are one click away (§9.5), on a page that asks search engines not to list it. **Held words** (waiting for a mod, §6.4) are not shown on the web at all, so a stranger can't use an open journal to publish spam through a gateway. Members still see them in the app.
+
+**Operator** means the person who runs a gateway. It is not a journal role: an operator has no power in a journal, and a journal's admins have none over a gateway.
+
+**Keep it light:**
+- One program and one data folder. No outside database, no other services, no build step for the pages.
+- Reading works as plain HTML with no JavaScript. Scripts are small, and only for what needs them (pairing, posting).
+- Pages load nothing from other sites: no outside fonts, scripts, or trackers. The only exception is inside an ad box (below).
+
+**Keyless:**
+- A gateway **follows** a public journal: it fetches and syncs it like any reader, without joining (§6.6: reading a public journal needs no membership). It is not a member, and is on no member list.
+- It has no identity, no seed, and no device key, so it can't post, star, vote, invite, or moderate as anyone. There is no key for a thief to steal but its node key, which never signs entries (§4.9). It won't start in a data folder that holds a seed or device keys.
+- **A private journal is never followed.** The genesis says whether a journal is private, and the genesis is checked against the journal ID. So a peer that hands over a private journal without a login is refused, before anything is saved. It is checked again each time the journal opens. Gateways for private journals come later, with a sync-only cert (§14.8).
+- The operator picks journals by link. Visitors can't make a gateway follow anything. A link holding an invite secret is refused, so no secret sits on a web server.
+- Everything it gets is checked like any entry from any peer. With writing off, only `GET` and `HEAD` work, and there is no form but search. There are never cookies.
+- **Search** is the costliest thing a visitor can ask for, so on the web it takes a few words only, and one search runs at a time. Others are asked to try again.
+- **Floods:** it caps open connections, in all and from each address (an IPv6 /64 counts as one). Each connection carries one request, of about 32 KB at most (192 KB with writing on). A visitor gets 10 seconds to ask and be answered, then 60 to read the answer. Reads wait in a short line, so many visitors can't pile up work. Nothing about a visitor is kept once their connection ends, but a count for the writing caps (below). A proxy or CDN in front can filter traffic, but must not store pages (§9.6).
+- **Writing** (off by default) has three settings: `off`, `paired` (people who pair a browser with their app), and `anyone` (newcomers may also sign up).
+  - It needs HTTPS and a site of its own, not a path: a browser shares its keys with every page of the same site. So it can't be on when `path` is set.
+  - The operator gives the site's **public address**, like `https://forum.example.com`. With writing on, the gateway won't start unless it begins with `https://` and `path` is empty. The one exception is `http://localhost` or `http://127.0.0.1`, to try writing on your own computer: browsers count it as secure. `Origin` is checked against it.
+  - Pages that need it load one script file of ours: `script-src 'self'; connect-src 'self'`, and no inline scripts. Every other page keeps no scripts at all. Reading still works without scripts.
+  - Only signed JSON is taken, from the site's own pages (`Origin` is checked). Every entry is validated like one from any peer, and must be signed by a `web` key. Log entries must be signed by that identity's root and belong to someone in, or just joining, a shown journal.
+  - Requests may be bigger than when reading, up to the biggest entry the journal allows. There are caps, for each address and in all, on entries prepared and handed in each hour.
+  - **Sign-ups are capped**, for each address and in all, each hour, so a gateway can't be used to mass-produce accounts: 5 an hour from each address, and 100 for the whole site. The journal's own admission rules still apply (§6.4, §6.6).
+- **Honest limit:** a dishonest gateway can leave posts out, or show wrong words on its own pages. It can't put them into the journal without a key: the app checks every signature, so anyone can compare. §4.4 says what it could do to the browsers that use it.
+
+**Fits many hosts** (a home box, a small VPS, a container, behind another web server):
+- It speaks plain HTTP on one port. The host or a reverse proxy in front does TLS. Posting needs HTTPS, because browsers only give WebCrypto to secure pages.
+- It works at the root of a site or under a path (`example.com/forum/`).
+- Settings come from one small file, and environment variables can override them: site name, address and port to listen on, public address, path, data folder, links of the journals to show, writing, caps.
+- **Nothing is shown until listed.** The operator lists each journal to show. A private journal is never shown to someone not signed in (§6.7), even if listed.
+- It needs a process that stays running, a disk that is kept, and outgoing UDP. No open UDP port is needed (§14.2). Hosts that only serve files, or that stop the program between requests, can't run it.
+- **Its own look:** operators can set a site name and add a CSS file, a header, and a footer. The header and footer are HTML with no scripts; the strict CSP still holds.
+
+**Ads** (optional, off by default):
+- Ads belong to the gateway, never to a journal. No entry can carry, ask for, or block one.
+- There are three fixed slots: top, side, and bottom. To turn one on, the operator puts the ad network's HTML in a file for that slot. No code changes.
+- **Ads run in a locked box.** Each slot is a sandboxed iframe with its own origin, so an ad's scripts can't see the page, the browser's key, or the posts, and can't post as anyone. This matters because a non-extractable key can still be *used* by any script on its page. The box never gets same-origin with the gateway, and can't move the reader to another page. The ad file also gets the sandbox as a response header, so opening it directly is just as locked.
+- The main page keeps its strict CSP. Only the ad box has a looser one.
+- **Clicking an ad opens an ordinary new tab.** Our pages cut the link between the two tabs (`Cross-Origin-Opener-Policy`), so the new tab can't move the reader's page. Browsers only obey this over HTTPS, so a gateway with ads should use it.
+- The box is told nothing about the reader or the page (no referrer, no thread name, no identity).
+- Ads are labeled "Ad". They are never placed among posts or comments, and never change the order of anything.
+- No ads on sign-up, pairing, or seed-word pages, or on any page of a private journal.
+- **Honest limit:** some ad networks don't allow being in a box. Those won't work here. And an operator can always change their own copy of the code, so these rules bind our program, not a dishonest gateway (§4.4).
 
 ---
 
@@ -113,7 +159,7 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
 | Kind | For | Limits | Default expiry |
 |---|---|---|---|
 | `app` | desktop or phone app holding its own key | none | 1 year, auto-renew |
-| `web` | key held in a browser (pairing flow below) | may not have `moderate` | 30 days |
+| `web` | key held in a browser (below) | may not have `moderate` | 30 days |
 | `seed` | always-on box that holds and serves data | may only have `sync` | owner's choice |
 
 **Label** is free text the user picks ("my laptop", "work phone"), ≤64 chars, for display only. No rule depends on it. Default is generic ("device 1") for privacy (§4.9).
@@ -135,23 +181,61 @@ Actions are exactly `post`, `comment`, `star`, `edit`, `delete`, `invite`, `mode
   | `sync` | no entry: it only lets a seed box log in to fetch and serve a private journal (§14.7) |
 - Clients show device labels ("posted from web").
 
-**Web pairing flow:**
-1. Browser generates a non-extractable Ed25519 keypair via WebCrypto and shows a QR / short code.
-2. Local app signs a delegation cert with the root, scoped to journals/actions/expiry.
-3. Cert is published; posts from the browser verify through the chain.
-4. Revocation = one signed entry from the root.
+**Pairing a browser** (you have the app):
+1. On the journal's page, the browser makes a non-extractable Ed25519 key with WebCrypto and shows a **pair code**: the journal, the public key, and the site's name. Each journal gets its own key, so pairing never links two of your identities. The browser keeps the key in its own storage (IndexedDB).
+   - **The gateway draws the key's sigil and name**, from the same code as the app, so the two always match. The script sends it the public key, which is no secret. (The gateway serves the script anyway, so this asks for no new trust.)
+   - **Seeing the yes:** while the page is open, the script asks the gateway every 5 seconds, for up to 15 minutes, whether the key has a live cert in this journal. It's a read-only question about public data, under the same caps as any visit. On later visits the page asks once, and says who the browser posts as and until when, or that it ran out.
+2. You paste the code into the app. It shows the journal, the site's name **as the code claims it**, and the key's sigil, which the browser shows too. If they match and you say yes, the app signs a `web` cert: this journal only, no `moderate`, 30 days. Its label is generic ("web 1"); the app remembers the site's name on its own disk.
+3. The cert reaches the gateway by normal sync, and the app syncs right away. The gateway and the app never talk to each other directly.
+4. The app lists paired browsers. "Turn off" revokes one (§4.5). After 30 days, pair again.
 
-**Web-only users** (no local app):
-1. At sign-up, **the browser** makes the seed and shows the 24 words for the user to write down. The gateway gets only root key 0 (custodial), which it uses to certify the browser key. Mark such identities as gateway-held.
-2. **Moving to the app ("take your key"):** the user types the 24 words into the app, which rotates to root 1 (§4.6). The gateway's copy of root 0 is now dead, and it never had the seed, so it can't follow.
-3. **Honest limit:** the gateway serves the page's code, so a dishonest gateway could steal the words at sign-up. Only starting in the app avoids trusting a gateway; the web client says so.
+Only paste a code you just made yourself: a yes lets that key post as you. The paste screen says so.
+
+**The pair code** is one line:
+```
+jrnl-pair:<journal-id>?key=<public-key>&site=<site-name>
+```
+- The journal ID (33 bytes) and the key (32 bytes) are lowercase hex. The site name is percent-encoded UTF-8: 1–64 characters, no control characters.
+- Each field appears once; anything else makes the code bad.
+- The key's sigil follows §4.7, using the BLAKE3 hash of the key as `d`.
+- The code holds no secret: the private key never leaves the browser. Pasting it in the wrong place only shows the journal and the key.
+- `jrnl-pair:` is never registered as a link type, so no page can pair by a click. You paste it into the app yourself.
+- The app refuses a code for a journal you're not in, or a key that is already one of your devices.
+
+**Web invite links:**
+- A member writing from the web makes one on the journal's **invite page**, as in the app: how many uses, then the link and *Copy*. The browser makes the secret and sends only the invite key's public half, so the site never sees the secret.
+- The **join page** (`/j/<journal>/join#invite=…&entry=…`) reads the secret from the part after `#`, which browsers don't send. It offers: *Join as* you, if this browser signed up on the site already; *Sign up here*; or the matching `jrnl:` link with *Copy*, to paste into the app. The browser signs `invite_sig` itself (§6.6).
+
+**Starting on the web** (no app yet):
+1. **The browser** makes the seed and shows the 24 words, with *I've saved them* and *Copy*, as the app does. It doesn't test you on them, and asks no name. The words are never sent or stored, so unlike the app it can't show them again; the page says so. Identity 0, root key 0 is used. Without an invite, you can sign up only to a journal anyone may join.
+2. **The browser keeps root key 0**, non-extractable, beside its device key. **The gateway never holds anyone's key.** The root signs the inception, the profile, and a `web` cert (all journals, no `moderate`, 30 days). The browser renews that cert when you visit a page that writes, once 15 days or fewer are left (or it ran out), so the log grows by about two entries a month at most. This is the one case where a root key is not encrypted with a passphrase (§4.1).
+3. Signing up is also joining a journal, so a gateway keeps no identity that isn't in one. Other journals on the same site then use the same identity; the page says so (§4.9).
+4. **Moving to the app:** you type the 24 words and the journal's link. The app fetches your log first, and stops if it can't. It rotates to the next root (§4.6), so the browser's root is dead. **Certs outlive a rotation**, so it then lists every device and revokes each one you don't keep; all are revoked unless you say otherwise. You are the same person; the browser can be paired. An app that already has a seed needs a new data folder for this.
+   - **In the app:** its first screen offers *Make a new identity* or *Import from a web client* (and, smaller, restoring the app's own 24 words). Import asks for the words and the journal's link, then a passphrase as usual. The app follows the journal (§3), finds the identity whose inception root is root key 0 of identity 0, and stops if there is none. It rotates, gives itself an app cert, and lists the other devices, each with a *Keep* box left empty; it turns off the rest with one cut (§4.5). A kept browser still writes until its cert runs out, but can't renew it; pairing it from the app keeps it going.
+5. **Lost browser data:** type the words on the web. It does the same as step 4, in the browser. *Not built; we might do it later (PLAN.md, TODO later).*
+
+**Signing in the browser:**
+- The gateway prepares each entry and the browser signs its ID. Nobody signs in and there are no sessions: anyone may ask for an entry to be prepared, and it is worth nothing without the key.
+- The browser remembers its last entry in each journal, and its log's last entry. It won't sign one that doesn't come right after. So a gateway restored from an old backup can't make an honest user sign two entries with one `seq` (§9.2, §4.3).
+- **How a post goes:**
+  1. You write on the journal's **write page** (`/j/<journal>/write?topic=…` or `?post=…`). It runs the script and has no ads. Reading pages keep no scripts.
+     - **Star, edit, delete** work like the app's. Under a post: *☆ Star*, *Comment*, and *…*; under a comment: *…*. Reading pages can't tell who is looking, so these are plain links to the write page (`?star=…`, `?unstar=…`, or `?entry=…`). There the script asks the gateway who the browser posts as. *Star* stars the post, unless it is starred already, and goes straight back; the post then shows *★ Starred* and *Unstar* (`?starred=1`), for that visit only. *Unstar* takes the star off and goes straight back. *…* shows *Star* or *Unstar* (posts only), then *Edit* and *Delete* if the entry is yours, then *Close*. Delete asks "Delete this for good?" with *Delete* and *Keep*. Edit shows the words in a box, with *Save* and *Cancel*.
+     - **Mentions in an edit:** each `@[n]` shows in the box as `@~name`. On save, the gateway turns each `@~name` of someone the entry already mentions back into a mention. You can take a mention out, but not add a new one from the web yet.
+  2. The browser sends the words, its public key, and the ID of its last entry. The gateway checks the key has a live `web` cert here, builds the entry, and sends back the entry, its body, its ID, `seq`, and `prev`.
+  3. If the gateway's chain for that key doesn't end at the browser's last entry, it says so and prepares nothing: "this site is behind" if it lacks that entry.
+  4. The browser checks `seq` and `prev` come right after its last entry. It signs `"jrnl entry v1\0"` plus the ID (§13.1), and nothing else. It saves the signed entry as **sent**, then hands it in.
+  5. The gateway checks it like any entry from any peer. Only `post.create`, `comment.create`, `star.set`, `content.edit`, and `content.delete` for now, signed by a `web` key. It answers: in, held for a moderator, refused, or "this site is behind".
+  6. In: the sent entry becomes the last one. Refused: the browser drops it, like the app does with a refused entry of its own. No answer, or behind: it keeps it, and hands it in again first next time.
+  7. The gateway syncs with its peers right away, so the app sees the post soon.
+- Write requests are JSON, from the site's own pages (`Origin` must be the public address), and may be up to about 192 KB. Each address may prepare 120 entries an hour and hand in 30. The whole site: 2,000 and 500. For these caps the gateway counts requests per address (an IPv6 /64 counts as one) for an hour, and then forgets them. It keeps at most so many addresses; when full, newcomers are told it is busy. Like the connection caps, this computer is not counted, since a proxy here speaks for many.
+- **Honest limit:** the gateway serves the page's code. A dishonest one could use a browser's keys while its page is open, or steal the words at sign-up. Moving to the app stops someone who has the keys, not someone who has the words. Only starting in the app avoids trusting a gateway; the sign-up page says so. A paired browser risks least: one journal, no moderating, 30 days.
 
 **Passkeys: skipped** for now (signature format awkwardness + current scrutiny).
 
 ### 4.5 Revocation
 - Revocation entries specify a **causal cut**: the last legitimate entry hashes from that key. Anything else signed by that key is void.
 - **One revoke covers every journal.** `id.device_revoke` lives in the owner's identity log, which every journal that identity is in reads; no journal admin is involved. Its cut lists the device's last good entry in **every** journal it wrote in. In a journal the cut lists nothing for, all of that device's entries are void, so a thief's posts there can't survive.
-- **"I lost this device"** in the client writes a revoke into **each** of the user's identity logs that certified the device (one per journal under the default of a new identity per journal), in one step.
+- **"I lost this device"** in the client writes a revoke into **each** of the user's identity logs that certified the device (one per journal under the default of a new identity per journal), in one step. *Not built; we might do it later (PLAN.md, TODO later).*
 
 ### 4.6 Loss vs. compromise
 **No social recovery** (rejected as ripe for abuse). The design goal: a *lost* key is an inconvenience; a key *used by an attacker* is the threat.
@@ -362,7 +446,7 @@ Everything else is community norms, written in the pinned Rules post.
 ```
 jrnl:<journal-id>?peer=<node-id>&peer=<node-id>[&invite=<secret>&entry=<invite-entry-id>][&from=<parent-id>][&snapshot=<last-part-id>]
 ```
-The journal ID (all 33 bytes), node IDs, the invite secret, and the entry IDs are written as lowercase hex. A fork's or successor's link names its parent (`from`); a successor's also names its snapshot's last part (`snapshot`, §7.3), so a joiner can fetch the snapshot: from that part back to the genesis, each part's `prev`. A wrong one just fails the join. Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" landing page that deep-links to the app or offers web participation.
+The journal ID (all 33 bytes), node IDs, the invite secret, and the entry IDs are written as lowercase hex. A fork's or successor's link names its parent (`from`); a successor's also names its snapshot's last part (`snapshot`, §7.3), so a joiner can fetch the snapshot: from that part back to the genesis, each part's `prev`. A wrong one just fails the join. Postable anywhere — Reddit, blogs, flyers, other journals. Opening it launches the client and syncs from the listed peers. A web gateway can host a "Join" page that opens the app or offers to start on the web. Its **web invite link** has the secret after a `#` (`https://<site>/j/<journal-id>/join#invite=<secret>&entry=<invite-entry-id>`). Browsers don't send that part, so the secret isn't in the gateway's requests or logs. The browser makes `invite_sig` itself.
 
 **Reading vs. posting:** reading a **public** journal requires no membership. Posting depends on admission mode:
 
@@ -627,7 +711,7 @@ Rules:
 | **Delete** | Author | No | No | "[deleted by author]" |
 
 - **Hide** is the default, gentle tool: content stays one click away. Communities that never want to remove anything can use only hide.
-- **Threads go with their post (display).** When a post is hidden, pruned, or void, clients collapse its whole thread, so replies pointing at spam drop out of sight too. The replies' own words stay unless their authors delete them or an admin prunes them. (A "prune with replies" admin option could come later if communities ask; it is left out for now because it removes other people's words in bulk.)
+- **Replies go out of sight with their post (display).** When a post is hidden, pruned, or void, its replies don't show until the reader asks: a closed drawer in the app, "Show N comments" on the web. They don't come up in search either. Nothing is removed: the replies belong to the people who wrote them, and stay unless their authors delete them or an admin prunes them. (A "prune with replies" admin option could come later if communities ask; it is left out for now because it removes other people's words in bulk.)
 - **Prune** drops the body for good (e.g., spam, or content the community won't carry). Envelope kept, body dropped. Prune is an admin power checked by transparency and forks, not by the protocol judging content.
 - **Authors keep proof.** When your content is pruned, your own client keeps your copy, marked "removed by an admin", and does not serve it to peers. The kept envelope (signed by you, holding `body_hash`) plus the signed prune entry let anyone check: *this exact text was in the journal, and this admin removed it, on this date, with this reason.* Neither side can fake it. The client can export this proof.
 - **Pruned content can return in a fork** whose history doesn't include the prune: the author supplies the body, and it's accepted because it matches `body_hash`.
@@ -649,7 +733,7 @@ Rules:
 - **Per journal:** a delete applies only in the journal where it is issued. It does not propagate into forks (forks are a clean break); authors may delete separately in each journal where they're a member.
 - **Leaving:** `member.leave { delete_content, cut }` — leave the journal, optionally deleting everything authored there (`delete_content: true` works like a `content.delete` of every post and comment they wrote in the leave's causal past). `cut` lists each device's last sequence number (deterministic scope). Leaving also drops any role you hold. Rejoining requires a new invite, and you come back as a plain member.
 
-**Peer obligations** on receiving a delete or prune: drop the body; stop serving it; purge it from the SQLite index and FTS; keep relaying the tombstone. Gateways also purge HTTP caches. **Exception:** on a prune, the author's own client keeps its copy (not served, not indexed for others), per §9.5.
+**Peer obligations** on receiving a delete or prune: drop the body; stop serving it; purge it from the SQLite index and FTS; keep relaying the tombstone. Gateways send their pages as `no-store`, so no HTTP cache keeps the words. **Exception:** on a prune, the author's own client keeps its copy (not served, not indexed for others), per §9.5.
 
 **Honest limit:** deletion removes content from honest peers only. It cannot recall copies a malicious peer kept, screenshots, or personal backups. Delete dialog wording: *"Removes this from everyone running the standard software. Copies others already made can't be recalled."*
 
@@ -991,7 +1075,7 @@ New-member experience:
 - **Catch-up: Negentropy** pairwise over envelope IDs (few round trips even for tens of thousands of entries). Negentropy orders by timestamp for range-splitting efficiency only — claimed timestamps still never affect validity.
 - **Live: gossip** — per-journal topic swarm (iroh gossip); new entries arrive in seconds. Missed gossip is harmless; the next reconciliation fills gaps.
 - **Identity logs** of all authors sync alongside each journal (tiny; requested by identity ID with `WANT_LOG`). A peer sends at most 1,000 entries of one log, and each must belong to that log. `LOG` also carries the body of the log's latest `id.profile`, if the peer has it (at most one body), so display names travel with the log. A body whose hash matches no profile in the log is misbehavior.
-- **Known logs stay fresh:** a log can grow after a peer first fetched it (a revoke, a rotation, a new display name). After `SUBSCRIBED`, each side sends `LOG_HEADS`: for each member of the journal whose log it holds, that log's last entry and whether it holds the latest profile body. The other side asks (`WANT_LOG`) for each log it also holds but whose head it lacks, or whose profile body it lacks when the sender has it. Heads for logs the receiver doesn't hold are ignored; those logs are fetched when needed.
+- **Known logs stay fresh:** a log can grow after a peer first fetched it (a revoke, a rotation, a new display name). After `SUBSCRIBED`, each side sends `LOG_HEADS`: for each member of the journal whose log it holds, that log's last entry and whether it holds the latest profile body. The other side asks (`WANT_LOG`) for each log it also holds but whose head it lacks, or whose profile body it lacks when the sender has it. Heads for logs the receiver doesn't hold are ignored; those logs are fetched when needed. **When a log grows, entries refused for lack of a cert are judged again**, so it never matters whether an entry or its cert came first (§9).
 
 ### 14.5 Replication modes (local setting)
 | Mode | Envelopes | Bodies | Use |

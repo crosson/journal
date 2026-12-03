@@ -100,6 +100,8 @@ button:disabled { opacity: 0.35; cursor: default; }
 .device .meta { font-size: 0.85rem; }
 .renew { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; }
 .warning-text { color: #e3c06a; margin: 0; }
+.pair { margin-top: 1rem; }
+.pair-key { display: flex; gap: 0.8rem; align-items: center; }
 .you-button { display: flex; align-items: center; padding: 0.25rem; }
 
 /* The mods' waiting page and its button in the bar. */
@@ -157,7 +159,12 @@ select {
   font: inherit;
 }
 
+/* Pinned under the bar, so a form far down the page still shows it. */
 #problem {
+  position: sticky;
+  top: var(--bar-h);
+  z-index: 3;
+  background: var(--ground);
   margin: 0;
   padding: 0.5rem 1.25rem;
   color: #e0a080;

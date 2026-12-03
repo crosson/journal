@@ -11,7 +11,7 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use iroh_gossip::Gossip;
 use journal_core::Id;
 use journal_sync::join::{JoinLogin, Start, fetch_start};
-use journal_sync::live::{Live, LiveConfig, Peer};
+use journal_sync::live::{Live, LiveConfig, Peer, SyncSoon};
 use journal_sync::net::{ALPN, Ending, Journals, NetError, Shared, SyncProtocol, sync_with};
 
 /// How the node finds and reaches peers (SPEC §14.2).
@@ -165,6 +165,23 @@ impl Node {
         self.journals.remove(journal)?;
         self.lives.retain(|(id, _)| id != journal);
         Ok(())
+    }
+
+    /// Sync this journal with its peers at once, not at the next timer.
+    pub fn sync_soon(&self, journal: &Id) {
+        for (id, live) in &self.lives {
+            if id == journal {
+                live.sync_soon();
+            }
+        }
+    }
+
+    /// A handle that does `sync_soon` for this journal, if it is served.
+    pub fn sync_soon_handle(&self, journal: &Id) -> Option<SyncSoon> {
+        self.lives
+            .iter()
+            .find(|(id, _)| id == journal)
+            .map(|(_, live)| live.sync_soon_handle())
     }
 
     /// Sync one journal with one peer, once.

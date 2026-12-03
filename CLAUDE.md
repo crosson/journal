@@ -78,6 +78,7 @@ crates/
   daemon/   sync process (store + sync), talks to the app
   cli/      command-line tool for testing
   app/      desktop app (Tauri)
+  web/      web gateway
 fuzz/       fuzz tests for parsers
 tests/      test vectors and end-to-end tests
 ```

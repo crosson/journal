@@ -31,7 +31,7 @@ pub(crate) const YEAR_MS: u64 = 365 * 24 * 60 * 60 * 1000;
 /// How far along your seed we look for your current root key.
 const MAX_ROTATIONS: u32 = 1024;
 
-const APP_ACTIONS: [Action; 7] = [
+pub(crate) const APP_ACTIONS: [Action; 7] = [
     Action::Post,
     Action::Comment,
     Action::Star,
@@ -83,6 +83,29 @@ pub fn new_identity(home: &Home, seed: &Seed) -> Result<MyIdentity, DaemonError>
         store.add(entry)?;
     }
     Ok(MyIdentity { branch, id, device })
+}
+
+/// Take on an identity made elsewhere, such as in a browser, as `branch`,
+/// with a new random device key here. Its log is in the shared folder
+/// already; the caller gives this key a cert.
+pub fn adopt(home: &Home, branch: u32, id: Id) -> Result<MyIdentity, DaemonError> {
+    let folder = branch_dir(home, branch);
+    // As in `new_identity`: never reuse a branch.
+    fs::create_dir_all(home.me_dir())?;
+    fs::create_dir(&folder)?;
+    let device_bytes = Zeroizing::new(random_32()?);
+    let device = SecretKey::from_bytes(&device_bytes);
+    write_private(
+        folder.join("device"),
+        &Zeroizing::new(to_hex(&*device_bytes)),
+    )?;
+    write_private(folder.join("identity"), &id_to_hex(&id))?;
+    Ok(MyIdentity { branch, id, device })
+}
+
+/// Does this home have any identity yet, even one half made?
+pub fn has_any(home: &Home) -> Result<bool, DaemonError> {
+    Ok(!branches(home)?.is_empty())
 }
 
 /// A new identity's log: its inception, then a one-year app cert for
@@ -171,9 +194,12 @@ pub fn sign_profile(
 /// Your root key now: the first one from your seed whose public half the
 /// log names. Each rotation moves one step along (SPEC §4.1).
 pub(crate) fn current_root(seed: &Seed, branch: u32, root: &PublicKey) -> Option<SecretKey> {
-    (0..MAX_ROTATIONS)
-        .map(|n| root_key(seed, branch, n))
-        .find(|key| key.public_key() == *root)
+    root_number(seed, branch, root).map(|n| root_key(seed, branch, n))
+}
+
+/// Which root key of this branch `root` is: 0 for the inception's.
+pub(crate) fn root_number(seed: &Seed, branch: u32, root: &PublicKey) -> Option<u32> {
+    (0..MAX_ROTATIONS).find(|n| root_key(seed, branch, *n).public_key() == *root)
 }
 
 pub(crate) fn identity_draft(

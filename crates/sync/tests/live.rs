@@ -182,6 +182,42 @@ async fn a_private_journal_keeps_up_by_timer_alone() {
     drop((live_a, live_b));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_soon_brings_a_new_entry_to_a_peer() {
+    let mut knobs = knobs();
+    knobs.visibility = Visibility::Private;
+    knobs.admission = Admission::Invite;
+    let mut journal = Journal::with_knobs(knobs);
+    let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    journal.add_with_words(ALICE, &new_post(topic), &[topic], "right away");
+    let (before, last) = journal.entries.split_at(journal.entries.len() - 1);
+    let new_entry = &last[0];
+    let dir = tempfile::tempdir().unwrap();
+    let lookup = MemoryLookup::new();
+    let alice = run_by(
+        peer(&journal, &before[1..], &EVERYONE, &dir.path().join("a")),
+        ALICE,
+    );
+    let bob = run_by(
+        peer(&journal, &before[1..], &EVERYONE, &dir.path().join("b")),
+        BOB,
+    );
+    let a = Node::start(alice, &lookup).await;
+    let b = Node::start(bob, &lookup).await;
+    // No gossip and no timer for an hour. Alice learns of Bob after her
+    // first round, so nothing else would make her sync with him.
+    let live_b = b.live(&[], AN_HOUR).await;
+    let live_a = a.live(&[], AN_HOUR).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    a.local.lock().unwrap().peers.add(b.id(), None);
+
+    a.take(&journal, new_entry);
+    assert!(!eventually(5, || b.knows(&new_entry.id)).await, "not yet");
+    live_a.sync_soon();
+    assert!(eventually(20, || b.knows(&new_entry.id)).await);
+    drop((live_a, live_b));
+}
+
 /// Answers every stream with junk.
 #[derive(Debug, Clone)]
 struct Junk;

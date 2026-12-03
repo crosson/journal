@@ -2,7 +2,7 @@
 
 use journal_core::Id;
 use journal_core::journal::Status;
-use rusqlite::{Row, params};
+use rusqlite::{OptionalExtension, Row, params};
 
 use super::Index;
 use crate::error::StoreError;
@@ -145,6 +145,24 @@ impl Index {
             read_post,
         )?;
         collect(rows)
+    }
+
+    /// How many comments come before this one on its post, in the order
+    /// `comment_rows` gives. None if it isn't a comment on that post.
+    pub fn comment_place(
+        &self,
+        post: &Id,
+        comment: &Id,
+        now: u64,
+    ) -> Result<Option<usize>, StoreError> {
+        let mut query = self.conn.prepare(
+            "SELECT (SELECT COUNT(*) FROM comments AS other WHERE other.post = ?1 \
+             AND (MIN(other.time, ?3), other.id) < (MIN(mine.time, ?3), mine.id)) \
+             FROM comments AS mine WHERE mine.id = ?2 AND mine.post = ?1",
+        )?;
+        let params = params![id_bytes(post), id_bytes(comment), as_i64(now)];
+        let place: Option<i64> = query.query_row(params, |row| row.get(0)).optional()?;
+        Ok(place.and_then(|n| usize::try_from(n).ok()))
     }
 
     /// One person's posts, newest first, pinned or not. Deleted posts drop

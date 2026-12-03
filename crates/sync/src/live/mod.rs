@@ -52,6 +52,18 @@ pub fn topic_for(journal: &Id) -> TopicId {
     TopicId::from_bytes(*Id::hash_of(&data).digest())
 }
 
+/// Asks one journal's live sync to sync with every known peer soon.
+#[derive(Clone)]
+pub struct SyncSoon(Arc<Mutex<Schedule>>);
+
+impl SyncSoon {
+    pub fn ask(&self) {
+        if let Ok(mut schedule) = self.0.lock() {
+            schedule.resync_all();
+        }
+    }
+}
+
 /// One journal, kept up to date. Stops when dropped.
 pub struct Live {
     sender: Option<GossipSender>,
@@ -129,6 +141,17 @@ impl Live {
                 .map_err(|e| NetError::Stream(e.to_string()))?;
         }
         Ok(())
+    }
+
+    /// Sync with every known peer at the next tick, not at the next timer.
+    /// For entries gossip doesn't carry, like a new cert in your log.
+    pub fn sync_soon(&self) {
+        self.sync_soon_handle().ask();
+    }
+
+    /// A handle that does `sync_soon`, for code that doesn't hold this.
+    pub fn sync_soon_handle(&self) -> SyncSoon {
+        SyncSoon(self.schedule.clone())
     }
 
     /// Public journals use gossip; private ones only re-sync on a timer.

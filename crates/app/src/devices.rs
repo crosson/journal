@@ -1,12 +1,14 @@
 //! Your devices in the open journal, renewing their certs, and changing
 //! your passphrase.
 
-use journal_core::Seed;
 use journal_core::Zeroizing;
+use journal_core::{Id, Seed};
 use journal_daemon::devices::{self, DeviceItem};
 use journal_daemon::journals;
+use journal_daemon::pairing::{self, PairPreview};
 use journal_daemon::seed_store::{self, SeedState};
 use journal_daemon::sign::now_ms;
+use journal_daemon::turn_off;
 use journal_sync::net::Shared;
 use tauri::State;
 
@@ -34,6 +36,79 @@ pub async fn renew_device(state: State<'_, AppState>, passphrase: String) -> Rep
     renew_soon(&state, &seed);
     reload_identities(&state);
     Ok(())
+}
+
+/// What a pasted pair code would pair, before you say yes (SPEC §4.4).
+#[tauri::command]
+pub async fn preview_pair(state: State<'_, AppState>, code: String) -> Reply<PairPreview> {
+    pairing::preview(&state.home, &code).map_err(|e| e.to_string())
+}
+
+/// Let the browser in a pair code post as you in its journal for 30 days,
+/// and send the cert out at once.
+#[tauri::command]
+pub async fn pair_browser(
+    state: State<'_, AppState>,
+    code: String,
+    passphrase: String,
+) -> Reply<()> {
+    let passphrase = Zeroizing::new(passphrase);
+    let journal = pairing::preview(&state.home, &code)
+        .map_err(|e| e.to_string())?
+        .journal;
+    let seed = open_seed(&state, &passphrase)?;
+    pairing::pair(&state.home, &seed, &code, now_ms()).map_err(|e| e.to_string())?;
+    renew_soon(&state, &seed);
+    reload_identities(&state);
+    if let Some(server) = state.server().as_ref() {
+        server.node().sync_soon(&journal);
+    }
+    Ok(())
+}
+
+/// Turn off one of your devices here: it can't sign anything new, and
+/// what it wrote so far stays (SPEC §4.5).
+#[tauri::command]
+pub async fn turn_off_device(
+    state: State<'_, AppState>,
+    cert: String,
+    passphrase: String,
+) -> Reply<()> {
+    let passphrase = Zeroizing::new(passphrase);
+    let cert = crate::commands::parse_id(&cert)?;
+    let id = open_id(&state)?;
+    let mine = journals::me_in(&state.home, &id).map_err(|e| e.to_string())?;
+    let device = turn_off::device_of(&state.home, &mine, &cert).map_err(|e| e.to_string())?;
+    let served = covered_journals(&state, device.journals.as_deref());
+    let mut cut = Vec::new();
+    for shared in served.iter().map(|(_, shared)| shared) {
+        let local = shared.lock().map_err(|_| "a journal is busy".to_string())?;
+        cut.extend(turn_off::last_entries(&local.store, &mine.id, &device.key));
+    }
+    let seed = open_seed(&state, &passphrase)?;
+    turn_off::turn_off(&state.home, &seed, &mine, &device.key, cut).map_err(|e| e.to_string())?;
+    renew_soon(&state, &seed);
+    reload_identities(&state);
+    if let Some(server) = state.server().as_ref() {
+        for (journal, _) in &served {
+            server.node().sync_soon(journal);
+        }
+    }
+    Ok(())
+}
+
+/// The journals open here that a device's certs cover. None means all.
+fn covered_journals(state: &AppState, only: Option<&[Id]>) -> Vec<(Id, Shared)> {
+    let server = state.server();
+    let Some(server) = server.as_ref() else {
+        return Vec::new();
+    };
+    server
+        .served()
+        .iter()
+        .filter(|served| only.is_none_or(|list| list.contains(&served.id)))
+        .map(|served| (served.id, served.local.clone()))
+        .collect()
 }
 
 #[tauri::command]
@@ -87,7 +162,7 @@ fn open_seed(state: &AppState, passphrase: &str) -> Reply<Seed> {
     seed_store::unseal(&state.home, passphrase).map_err(|e| e.to_string())
 }
 
-fn open_id(state: &AppState) -> Reply<journal_core::Id> {
+fn open_id(state: &AppState) -> Reply<Id> {
     state
         .slot()
         .as_ref()

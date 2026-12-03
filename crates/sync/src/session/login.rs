@@ -8,6 +8,7 @@ use journal_core::journal::JournalFacts;
 use journal_core::{Challenge, Id, PublicKey, Signature, SignedEnvelope, open_envelope};
 use journal_store::Verdict;
 
+use super::fetch::load_newer_logs;
 use super::fetch::{MAX_LOG_ENTRIES, belongs_to};
 use super::{Local, Misbehavior, Nodes, SessionError};
 use crate::wire::{Message, NONCE_LEN};
@@ -166,11 +167,8 @@ fn take_their_log(local: &mut Local, identity: &Id, log: &[Vec<u8>]) -> Result<(
         }
         entries.push(entry);
     }
-    if local.identity_store.add_many(&entries)? > 0 {
-        local.identities = local.identity_store.load_all()?;
-        local.store.recheck(&local.identities)?;
-    }
-    Ok(())
+    local.identity_store.add_many(&entries)?;
+    load_newer_logs(local)
 }
 
 /// A new member's own admit, checked like any synced entry first.
