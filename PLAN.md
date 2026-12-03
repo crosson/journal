@@ -203,13 +203,43 @@ The web client is a simple first draft on purpose. People who want more control 
 
 ## Step 10: Hardening (SPEC §15)
 
-First, in order:
+Make what we have safe and solid before a first release. No new features.
+
+Built in this order:
+
 - **A. Announce new entries (SPEC §14.4).** Gossip announce was built in step 6, but nothing calls it, so new posts spread only on the 2-minute re-sync. Each app write command announces through one shared helper; the gateway announces after each hand-in. Tests: two peers with the re-sync timer set to an hour still see a post within seconds, and a test fails if a write command doesn't announce.
+- **B. Retry a failed first follow.** When the gateway (or the app) fails to fetch a journal the first time, it never tries again until restarted. Retry with a growing wait, and show "not reached yet" instead of nothing. Test: a peer that comes online late is still followed.
+- **C. Fuzz every parser.** Five targets exist (`decode`, `wire`, `session`, `reconcile`, `markdown`). Add the ones missing:
+  1. `jrnl:` links (`read_link`).
+  2. The gateway's JSON write requests (prepare, hand in, sign up, renew).
+  3. The gateway's settings file.
+  4. The journal file and identity log readers (store).
+  5. Whole entries through validation (envelope, then checker).
+  Fix what they find. Each crash found becomes a normal test.
+- **D. Run the checks in CI.**
+  1. Each fuzz target runs for a short time on a schedule (nightly Rust), and its corpus is kept in the repo.
+  2. The browser key test (`tests/js/keys_test.js`) runs on each push.
+  3. `cargo audit` and `cargo vet` run beside `cargo deny`. Start `cargo vet` by trusting what we use today, then check each new crate.
+- **E. Security review.** Go through SPEC §15 one line at a time and write down, for each rule, where the code does it and which test proves it. Things to look at first:
+  1. Privilege separation (§15.3): today sync runs inside the app's own process, not a separate low-privilege one.
+  2. Peer scoring and node blocklists (§15.4): not found in the code yet.
+  3. Equivocation and bad bodies auto-flagged (§15.4, §9.2, §9.7): check what is built.
+  4. Caps everywhere (§15.3): sizes, depths, pending buffers, reconcile rounds.
+  5. The webview: CSP, IPC allowlist, no remote navigation.
+  For each gap, fix it here or move it to TODO later with a line in SPEC, as you decide.
+- **F. Release versions.**
+  1. One version for everything (the workspace, the app's `tauri.conf.json`), with a test that they match. Semantic versioning under 1.0 for now.
+  2. Show it: `journal --version`, `journal-web --version`, and a version line in the app.
+  3. A `CHANGELOG.md`, a few plain lines per release.
+  4. A git tag like `v0.2.0` starts a release build for Linux and Windows and attaches them to a GitHub release.
+  5. A few lines in SPEC on how release numbers relate to the format versions (wire `VERSIONS`, file version, `protocol` level): a release may raise them, but must still read everything older.
 
 Done when:
-- All fuzz targets run in CI.
-- `cargo audit` and `cargo vet` are clean.
-- A short security review is done and issues are fixed.
+- New posts reach online peers within seconds, not minutes.
+- Every parser has a fuzz target, and all of them run in CI.
+- `cargo audit` and `cargo vet` are clean, and run in CI.
+- The security review is written down, and each issue is fixed or moved to TODO later.
+- A tagged release builds the app for Linux and Windows.
 
 ## TODO later
 
