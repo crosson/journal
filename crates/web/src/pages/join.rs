@@ -9,16 +9,14 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::response::Response;
 use journal_daemon::hex::id_to_hex;
-use journal_daemon::links::peers_link;
 
 use super::signup::signup_box;
-use super::{Site, UsesScript, missing, not_listed, page_without_ads, read_journal, trouble};
+use super::{
+    Site, UsesScript, app_link, missing, not_listed, page_without_ads, read_journal, trouble,
+};
 use crate::html::escape;
 use crate::settings::Writing;
 use crate::shown::Shown;
-
-/// The app link names this many of the journal's peers.
-const LINK_PEERS: usize = 3;
 
 pub async fn join_page(State(site): State<Arc<Site>>, Path(journal): Path<String>) -> Response {
     if site.writing == Writing::Off {
@@ -27,11 +25,8 @@ pub async fn join_page(State(site): State<Arc<Site>>, Path(journal): Path<String
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
-    let link = read_journal(&site, journal, |local| {
-        let peers: Vec<[u8; 32]> = local.peers.ids().into_iter().take(LINK_PEERS).collect();
-        Ok(peers_link(&local.store, &peers))
-    })
-    .await;
+    let node = site.node;
+    let link = read_journal(&site, journal, move |local| Ok(app_link(local, node))).await;
     let Ok(app_link) = link else {
         return trouble(&site);
     };

@@ -7,14 +7,13 @@ use axum::response::Response;
 use journal_core::Id;
 use journal_daemon::DaemonError;
 use journal_daemon::hex::{id_from_hex, id_to_hex};
-use journal_daemon::links::peers_link;
 use journal_daemon::mutes::Muted;
 use journal_daemon::read::{self, PostItem, PostList, TopicItem};
 use journal_daemon::sign::now_ms;
 use journal_store::JournalStore;
 
 use super::parts::{note_html, post_meta};
-use super::{Site, journal_head, missing, page, read_journal, trouble, write_link};
+use super::{Site, app_link, journal_head, missing, page, read_journal, trouble, write_link};
 use crate::html::escape;
 use crate::listing::{Listing, SORTS};
 use crate::names::Names;
@@ -28,9 +27,6 @@ struct Contents {
     /// The journal's link for the app, naming a few of its peers.
     app_link: String,
 }
-
-/// The app link names this many of the journal's peers.
-const LINK_PEERS: usize = 3;
 
 pub async fn journal_page(
     State(site): State<Arc<Site>>,
@@ -63,9 +59,9 @@ async fn posts_page(
     let listing = Listing::read(query.as_deref());
     let now = now_ms();
     let cache = journal.names.clone();
+    let node = site.node;
     let read = read_journal(site, journal, move |local| {
-        let peers: Vec<[u8; 32]> = local.peers.ids().into_iter().take(LINK_PEERS).collect();
-        let app_link = peers_link(&local.store, &peers);
+        let app_link = app_link(local, node);
         contents(
             &local.store,
             topic,

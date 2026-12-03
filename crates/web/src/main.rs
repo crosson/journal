@@ -75,6 +75,7 @@ async fn serve_pages(
     let mut site = Site::new(&settings.name, &settings.path, picked.shown, look, ads);
     site.writing = settings.writing;
     site.public = settings.public.clone();
+    site.node = Some(server.node().id());
     if settings.connections_each == 0 {
         // A proxy elsewhere speaks for everyone: count only the whole site.
         site.prepares.each = 0;

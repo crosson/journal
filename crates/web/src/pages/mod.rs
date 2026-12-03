@@ -88,6 +88,8 @@ pub struct Site {
     pub hand_ins: HourlyCap,
     /// Sign-ups each hour (SPEC §3).
     pub signups: HourlyCap,
+    /// The site's own sync node. App links name it first: it is always up.
+    pub node: Option<[u8; 32]>,
     /// Lets one search run at a time.
     searching: Arc<Semaphore>,
     /// Lets so many reads wait or run at once.
@@ -107,6 +109,7 @@ impl Site {
             prepares: HourlyCap::new(PREPARES_EACH, PREPARES_ALL),
             hand_ins: HourlyCap::new(HAND_INS_EACH, HAND_INS_ALL),
             signups: HourlyCap::new(signup::SIGNUPS_EACH, signup::SIGNUPS_ALL),
+            node: None,
             searching: Arc::new(Semaphore::new(1)),
             reading: Arc::new(Semaphore::new(MAX_READS)),
         }
@@ -133,6 +136,17 @@ impl Site {
 pub async fn serve(listener: TcpListener, site: Arc<Site>, limits: Limits) -> io::Result<()> {
     let app = router(site).into_make_service_with_connect_info::<Visitor>();
     axum::serve(LimitedListener::new(listener, limits), app).await
+}
+
+/// The app link names this many peers.
+const LINK_PEERS: usize = 3;
+
+/// The journal's link for the app: this site's node first, then a few
+/// others it knows.
+pub(super) fn app_link(local: &Local, node: Option<[u8; 32]>) -> String {
+    let others = local.peers.ids().into_iter().filter(|p| Some(*p) != node);
+    let peers: Vec<[u8; 32]> = node.into_iter().chain(others).take(LINK_PEERS).collect();
+    journal_daemon::links::peers_link(&local.store, &peers)
 }
 
 pub fn router(site: Arc<Site>) -> Router {

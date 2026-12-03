@@ -229,3 +229,16 @@ async fn the_front_page_shows_the_app_link() {
     .await;
     assert!(!topic.contains("App link"));
 }
+
+#[tokio::test]
+async fn the_app_link_names_the_site_first() {
+    let (_dir, site, club) = club("", |_| {});
+    let mut changed = Arc::into_inner(site).unwrap();
+    changed.node = Some([9; 32]);
+    let site = Arc::new(changed);
+    let front = ask(&site, &format!("GET {club}")).await;
+    let journal = club.trim_start_matches("/j/");
+    let wanted = format!("jrnl:{journal}?peer={}", "09".repeat(32));
+    assert!(front.contains(&wanted), "{front}");
+    assert_eq!(front.matches(&"09".repeat(32)).count(), 1, "named once");
+}
