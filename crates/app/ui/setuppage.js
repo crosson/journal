@@ -85,13 +85,21 @@ function importWords() {
   link.addEventListener("input", () => {
     flow.link = link.value;
   });
+  // One fetch at a time: a second click would find sync busy.
+  let fetching = false;
   const next = async () => {
+    if (fetching) return;
     const count = flow.words.trim().split(/\s+/).filter(Boolean).length;
     if (count !== 24) return hooks.report(`That's ${count} words; a seed has 24.`);
     if (!(flow.link ?? "").trim()) return hooks.report("Paste the journal's link too.");
     hooks.report("Fetching the journal…");
-    flow.journal = await api.importFetch(flow.link);
-    flow.found = await api.importFind(flow.journal, flow.words);
+    fetching = true;
+    try {
+      flow.journal = await api.importFetch(flow.link);
+      flow.found = await api.importFind(flow.journal, flow.words);
+    } finally {
+      fetching = false;
+    }
     flow.keep = new Set();
     go("importDevices");
   };

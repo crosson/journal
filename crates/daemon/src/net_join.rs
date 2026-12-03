@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::{Node, PeerAddr};
 use journal_core::body::Body;
@@ -137,6 +138,9 @@ fn sign_admit(
     Ok(sign_draft(draft, device)?.entry)
 }
 
+/// How long one peer gets to send the start, before we try the next.
+const FETCH_TIME: Duration = Duration::from_secs(20);
+
 pub(crate) async fn fetch_from_any(
     node: &Node,
     peers: &[PeerAddr],
@@ -148,9 +152,11 @@ pub(crate) async fn fetch_from_any(
     }
     let mut last = String::new();
     for peer in peers {
-        match node.fetch_start(peer, journal, login).await {
-            Ok(start) => return Ok((start, *peer)),
-            Err(error) => last = error.to_string(),
+        let fetched = tokio::time::timeout(FETCH_TIME, node.fetch_start(peer, journal, login));
+        match fetched.await {
+            Ok(Ok(start)) => return Ok((start, *peer)),
+            Ok(Err(error)) => last = error.to_string(),
+            Err(_) => last = "no peer in the link answered; is one of them online?".to_string(),
         }
     }
     Err(DaemonError::Network(last))
