@@ -1177,6 +1177,7 @@ Primary defense against an attacker "leaving something behind":
 - **Sync process:** iroh, parsing, validation. Low privilege; access to the journal directory only.
 - **UI process (Tauri):** receives only validated data over a minimal IPC channel.
 - A bug in network-facing code lands an attacker in a sandbox with nothing worth having.
+- *Not built: sync runs inside the app's process for now. We might change this later (PLAN.md, TODO later).*
 
 **Webview:** markdown rendered to HTML **in Rust** (raw HTML disabled), then sanitized (e.g., `ammonia`) before reaching the webview. Strict CSP — no inline scripts, no remote content. The webview never navigates to remote URLs; Tauri IPC is an explicit allowlist.
 

@@ -221,11 +221,10 @@ Built in this order:
   2. The browser key test (`tests/js/keys_test.js`) runs on each push.
   3. `cargo audit` and `cargo vet` run beside `cargo deny`. Start `cargo vet` by trusting what we use today, then check each new crate.
 - **E. Security review.** Go through SPEC §15 one line at a time and write down, for each rule, where the code does it and which test proves it. Things to look at first:
-  1. Privilege separation (§15.3): today sync runs inside the app's own process, not a separate low-privilege one.
-  2. Peer scoring and node blocklists (§15.4): not found in the code yet.
-  3. Equivocation and bad bodies auto-flagged (§15.4, §9.2, §9.7): check what is built.
-  4. Caps everywhere (§15.3): sizes, depths, pending buffers, reconcile rounds.
-  5. The webview: CSP, IPC allowlist, no remote navigation.
+  1. Bad peers (§15.4). Today a peer that breaks the wire rules is ignored for an hour, and a peer we can't reach is tried less and less often (backoff). Build on that: say what counts as misbehaving (bad messages, bad signatures, floods), ignore repeat offenders for longer, and let a person block a node by hand. Automatic blocks last only while the app is open (see TODO later: the app as a book); a block made by hand is saved.
+  2. Equivocation and bad bodies auto-flagged (§15.4, §9.2, §9.7): check what is built, and build what is missing.
+  3. Caps everywhere (§15.3): sizes, depths, pending buffers, reconcile rounds.
+  4. The webview: CSP, IPC allowlist, no remote navigation.
   For each gap, fix it here or move it to TODO later with a line in SPEC, as you decide.
 - **F. Release versions.**
   1. One version for everything (the workspace, the app's `tauri.conf.json`), with a test that they match. Semantic versioning under 1.0 for now.
@@ -247,6 +246,7 @@ Ideas that came up along the way. Not a promise: things we might do, or that som
 - A second desktop as the same person, and "I lost this device" (was step 9c).
 - Web: lost your browser data? Type your 24 words on the web to sign in again (SPEC §4.4).
 - App: join more journals as an identity brought over from the web. Today an import brings one journal.
+- The app as a book: it syncs while open, and when closed nothing runs. SPEC §15.3 asks for sync in a separate low-privilege process; today it runs inside the app. Decide how the app runs sync, then update SPEC to match. No background process.
 
 ### Post-quantum cryptography review
   
