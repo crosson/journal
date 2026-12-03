@@ -211,9 +211,9 @@ Done when:
 - `cargo audit` and `cargo vet` are clean.
 - A short security review is done and issues are fixed.
 
-## Later, maybe
+## TODO later
 
-Not planned. Ideas to pick up if people ask for them.
-- A second desktop as the same person, and "I lost this device".
+Ideas that came up along the way. Not a promise: things we might do, or that someone could send as a pull request.
+- A second desktop as the same person, and "I lost this device" (was step 9c).
 - Web: lost your browser data? Type your 24 words on the web to sign in again (SPEC §4.4).
 - App: join more journals as an identity brought over from the web. Today an import brings one journal.
