@@ -198,7 +198,8 @@ Built in this order:
      a. Daemon: rotate to the next root.
      b. Daemon: import from a web client: follow the journal, find the identity, rotate, app cert, turn off the devices not kept.
      c. App: the first screen (make or import), and the import screens.
-- **9c, a second desktop** as the same person, and "I lost this device".
+
+The web client is a simple first draft on purpose. People who want more control use the app.
 
 ## Step 10: Hardening (SPEC §15)
 
@@ -209,3 +210,10 @@ Done when:
 - All fuzz targets run in CI.
 - `cargo audit` and `cargo vet` are clean.
 - A short security review is done and issues are fixed.
+
+## Later, maybe
+
+Not planned. Ideas to pick up if people ask for them.
+- A second desktop as the same person, and "I lost this device".
+- Web: lost your browser data? Type your 24 words on the web to sign in again (SPEC §4.4).
+- App: join more journals as an identity brought over from the web. Today an import brings one journal.
