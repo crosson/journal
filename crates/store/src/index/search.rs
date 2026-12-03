@@ -1,5 +1,7 @@
 //! Searching shown posts and comments (SPEC §2: FTS5 search). Only shown
 //! words are in the search table, so hidden or removed ones never turn up.
+//! Replies go out of sight with a hidden or pruned post, but not with a
+//! deleted one: an author can't bury replies (SPEC §9.5, §9.6).
 
 use journal_core::Id;
 use rusqlite::params;
@@ -55,7 +57,10 @@ impl Index {
              FROM search JOIN search_ids ON search_ids.row = search.rowid \
              LEFT JOIN posts ON posts.id = search_ids.id \
              LEFT JOIN comments ON comments.id = search_ids.id \
-             WHERE search MATCH ?1 ORDER BY {order_by} LIMIT ?3 OFFSET ?4"
+             LEFT JOIN posts AS parent ON parent.id = comments.post \
+             WHERE search MATCH ?1 \
+             AND (comments.id IS NULL OR parent.status NOT IN ('hidden', 'pruned')) \
+             ORDER BY {order_by} LIMIT ?3 OFFSET ?4"
         );
         let mut query = self.conn.prepare(&sql)?;
         let rows = query.query_map(

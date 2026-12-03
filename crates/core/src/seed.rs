@@ -8,6 +8,11 @@ use crate::error::SeedError;
 pub const SEED_LEN: usize = 32;
 pub const SEED_WORDS: usize = 24;
 
+/// The 2,048 BIP39 English words, for a browser to show a seed (SPEC §4.4).
+pub fn english_words() -> &'static [&'static str; 2048] {
+    Language::English.word_list()
+}
+
 /// The master secret behind all of a person's keys. No Debug, so it can't end up in logs.
 pub struct Seed([u8; SEED_LEN]);
 

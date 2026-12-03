@@ -12,6 +12,7 @@ use crate::error::DaemonError;
 use crate::home::Home;
 use crate::json;
 use crate::me::{self, MyIdentity, YEAR_MS, current_root, identity_draft};
+use crate::pairing;
 use crate::sign::sign_draft;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
@@ -35,6 +36,8 @@ pub struct DeviceItem {
     pub revoked: bool,
     /// The device you are using now.
     pub this_device: bool,
+    /// For a browser paired here: the site its pair code named.
+    pub site: Option<String>,
 }
 
 /// Every device in this identity's log, this one first.
@@ -47,10 +50,13 @@ pub fn devices(home: &Home, me: &MyIdentity) -> Result<Vec<DeviceItem>, DaemonEr
             keys.push(record.cert.device_pub);
         }
     }
-    let mut found: Vec<DeviceItem> = keys
-        .iter()
-        .filter_map(|key| device_item(&log, &state, key, *key == mine))
-        .collect();
+    let mut found: Vec<DeviceItem> = Vec::new();
+    for key in &keys {
+        if let Some(mut item) = device_item(&log, &state, key, *key == mine) {
+            item.site = pairing::site_of(home, key)?;
+            found.push(item);
+        }
+    }
     found.sort_by_key(|item| !item.this_device);
     Ok(found)
 }
@@ -65,22 +71,33 @@ pub fn expires(home: &Home, me: &MyIdentity) -> Result<Option<u64>, DaemonError>
 
 /// Give this device a fresh one-year cert, like the one it has.
 pub fn renew(home: &Home, seed: &Seed, me: &MyIdentity, now: u64) -> Result<Id, DaemonError> {
-    let (log, state) = read_log(home, me)?;
+    let (_, state) = read_log(home, me)?;
     let old = newest_cert(&state, &me.device.public_key())
         .filter(|record| record.revoked.is_none())
         .ok_or(DaemonError::BadMeFile(me.branch))?;
-    let root =
-        current_root(seed, me.branch, &state.root).ok_or(DaemonError::BadMeFile(me.branch))?;
     let facts = IdentityFacts::DeviceCert(DeviceCert {
         expires: now.saturating_add(YEAR_MS),
         ..old.cert.clone()
     });
+    add_to_log(home, seed, me, &facts)
+}
+
+/// Sign `facts` with your current root and add them to the end of your log.
+pub fn add_to_log(
+    home: &Home,
+    seed: &Seed,
+    me: &MyIdentity,
+    facts: &IdentityFacts,
+) -> Result<Id, DaemonError> {
+    let (log, state) = read_log(home, me)?;
+    let root =
+        current_root(seed, me.branch, &state.root).ok_or(DaemonError::BadMeFile(me.branch))?;
     let head = log
         .iter()
         .find(|e| e.id == state.head)
         .ok_or(DaemonError::BadMeFile(me.branch))?;
     let draft = identity_draft(
-        &facts,
+        facts,
         Some(me.id),
         Some(head.id),
         state.head_seq.saturating_add(1),
@@ -109,7 +126,7 @@ pub fn is_due(expires: u64, now: u64) -> bool {
     expires <= now.saturating_add(RENEW_WITHIN_MS)
 }
 
-fn read_log(
+pub fn read_log(
     home: &Home,
     me: &MyIdentity,
 ) -> Result<(Vec<SignedEnvelope>, IdentityState), DaemonError> {
@@ -119,7 +136,7 @@ fn read_log(
 }
 
 /// The cert for this key that lasts longest.
-fn newest_cert<'a>(state: &'a IdentityState, key: &PublicKey) -> Option<&'a CertRecord> {
+pub fn newest_cert<'a>(state: &'a IdentityState, key: &PublicKey) -> Option<&'a CertRecord> {
     state
         .certs
         .iter()
@@ -147,6 +164,7 @@ fn device_item(
         expires: newest.cert.expires,
         revoked: newest.revoked.is_some(),
         this_device,
+        site: None,
     })
 }
 

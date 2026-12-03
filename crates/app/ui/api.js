@@ -76,6 +76,13 @@ export const setNotifyLevel = (level) => call("set_notify_level", { level });
 export const seedState = () => call("seed_state");
 export const newSeedWords = () => call("new_seed_words");
 export const saveSeed = (words, passphrase) => call("save_seed", { words, passphrase });
+
+// Import an identity made on a website (SPEC §4.4): fetch the journal,
+// find who the words made, then import and lock the seed.
+export const importFetch = (link) => call("import_fetch", { link });
+export const importFind = (journal, words) => call("import_find", { journal, words });
+export const importFinish = (journal, words, passphrase, keep) =>
+  call("import_finish", { journal, words, passphrase, keep });
 export const protectSeed = (passphrase) => call("protect_seed", { passphrase });
 // Your 24 words again, to back them up. Needs your passphrase.
 export const seedWords = (passphrase) => call("seed_words", { passphrase });
@@ -115,6 +122,12 @@ export const waiting = () => call("waiting");
 export const devices = () => call("devices");
 // A fresh year for this device's cert. Needs your passphrase.
 export const renewDevice = (passphrase) => call("renew_device", { passphrase });
+// What a pasted pair code would pair. Signs nothing.
+export const previewPair = (code) => call("preview_pair", { code });
+// Let that browser post as you for 30 days. Needs your passphrase.
+export const pairBrowser = (code, passphrase) => call("pair_browser", { code, passphrase });
+// Turn off one of your devices. Needs your passphrase.
+export const turnOffDevice = (cert, passphrase) => call("turn_off_device", { cert, passphrase });
 export const changePassphrase = (old, next) => call("change_passphrase", { old, new: next });
 
 // The open journal's info page.

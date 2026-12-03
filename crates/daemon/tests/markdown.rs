@@ -1,7 +1,7 @@
 //! Markdown to safe HTML (SPEC §8, §15.3). Fixed inputs and the exact
 //! HTML they must give, then a sweep of nasty inputs.
 
-use journal_daemon::markdown::{to_html, to_html_with_mentions};
+use journal_daemon::markdown::{to_html, to_html_with_mentions, to_web_html};
 
 const REL: &str = "rel=\"noopener noreferrer nofollow\"";
 
@@ -235,4 +235,44 @@ fn a_hand_made_mention_span_is_only_text() {
         assert_eq!(out.matches("<span").count(), 1, "{input:?}: {out}");
         assert!(out.contains(&marker(1)), "{input:?}: {out}");
     }
+}
+
+fn check_web(input: &str, want: &str) {
+    assert_eq!(to_web_html(input, 0), want, "input: {input:?}");
+}
+
+#[test]
+fn web_links_show_their_real_domain() {
+    check_web(
+        "[google.com](https://evil.example/x)",
+        &format!("<p><a href=\"https://evil.example/x\" {REL}>google.com</a> (evil.example)</p>\n"),
+    );
+    check_web(
+        "![cat](http://pics.example/c.png)!",
+        &format!(
+            "<p><a href=\"http://pics.example/c.png\" {REL}>Image: cat</a> (pics.example)!</p>\n"
+        ),
+    );
+    // A name before "@" is not the domain. The first letter here is Cyrillic.
+    let tricky = to_web_html("[a](https://google.com@evil.example/)", 0);
+    assert!(tricky.ends_with("</a> (evil.example)</p>\n"), "{tricky}");
+    let lookalike = to_web_html("[a](https://\u{0430}pple.com/)", 0);
+    assert!(
+        lookalike.ends_with("</a> (xn--pple-43d.com)</p>\n"),
+        "{lookalike}"
+    );
+}
+
+#[test]
+fn web_links_with_no_domain_are_text() {
+    check_web("[a](https://)", "<p>a</p>\n");
+    check_web("[a](javascript:alert(1))", "<p>a</p>\n");
+}
+
+#[test]
+fn the_app_shows_links_as_before() {
+    check(
+        "[a](https://evil.example/)",
+        &format!("<p><a href=\"https://evil.example/\" {REL}>a</a></p>\n"),
+    );
 }

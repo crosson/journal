@@ -6,9 +6,6 @@ sync with each other over the network, or by passing files around, like on a
 USB stick. A computer that is always on can help people find each other, but
 it does not own the journal or decide who belongs.
 
-Journal is still being built. This page is for people who want to try it,
-read the code, or question how it works.
-
 ## Why Journal?
 
 - **No owner.** No company hosts your forum, and no one can shut it down or

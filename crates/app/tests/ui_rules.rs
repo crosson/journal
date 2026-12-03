@@ -135,25 +135,8 @@ fn every_command_is_listed_allowed_and_handled() {
     for command in &commands {
         let permission = format!("allow-{}", command.replace('_', "-"));
         assert!(allowed.contains(&permission), "{permission} missing");
-        let handled = main.contains(&format!("commands::{command},"))
-            || main.contains(&format!("writes::{command},"))
-            || main.contains(&format!("people::{command},"))
-            || main.contains(&format!("notify::{command},"))
-            || main.contains(&format!("seed::{command},"))
-            || main.contains(&format!("create::{command},"))
-            || main.contains(&format!("join::{command},"))
-            || main.contains(&format!("forking::{command},"))
-            || main.contains(&format!("status::{command},"))
-            || main.contains(&format!("approvals::{command},"))
-            || main.contains(&format!("devices::{command},"))
-            || main.contains(&format!("info::{command},"))
-            || main.contains(&format!("manage::{command},"))
-            || main.contains(&format!("admins::{command},"))
-            || main.contains(&format!("volumes::{command},"))
-            || main.contains(&format!("keeping::{command},"))
-            || main.contains(&format!("muting::{command},"))
-            || main.contains(&format!("mentions::{command},"))
-            || main.contains(&format!("links::{command},"));
+        // Named in main.rs's handler list, from whichever module has it.
+        let handled = main.contains(&format!("::{command},"));
         assert!(handled, "{command} is not handled");
     }
     // Nothing else: only our commands and the two event calls.

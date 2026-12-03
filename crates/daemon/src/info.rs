@@ -66,13 +66,6 @@ pub fn info(store: &JournalStore, folder: &Path, now: u64) -> Result<JournalInfo
     let genesis = store.placed().iter().find(|e| e.id == store.id());
     let started = genesis.map_or(0, |e| e.envelope.ts);
     let words = genesis_words(store)?;
-    let description = match words
-        .as_ref()
-        .map(|b| b.content.map_get(journal_words_key::DESCRIPTION))
-    {
-        Some(Some(Value::Text(text))) => text.clone(),
-        _ => String::new(),
-    };
     let parent = match state.accepted.get(&store.id()).map(|a| &a.facts) {
         Some(JournalFacts::Genesis { parent, .. }) => parent.clone(),
         _ => None,
@@ -87,7 +80,7 @@ pub fn info(store: &JournalStore, folder: &Path, now: u64) -> Result<JournalInfo
     let everyone = members(store);
     let activity = store.index().activity(now)?;
     Ok(JournalInfo {
-        description,
+        description: description_in(words.as_ref()),
         volume: volume_in(words.as_ref()),
         started,
         founder: state.founder,
@@ -120,6 +113,18 @@ pub fn info(store: &JournalStore, folder: &Path, now: u64) -> Result<JournalInfo
             .map(|e| e.envelope.ts)
             .max(),
     })
+}
+
+/// What the journal says it is about; empty if it says nothing.
+pub fn description_of(store: &JournalStore) -> Result<String, DaemonError> {
+    Ok(description_in(genesis_words(store)?.as_ref()))
+}
+
+fn description_in(words: Option<&Body>) -> String {
+    match words.map(|b| b.content.map_get(journal_words_key::DESCRIPTION)) {
+        Some(Some(Value::Text(text))) => text.clone(),
+        _ => String::new(),
+    }
 }
 
 /// The journal's volume number: 1 unless its genesis says more.

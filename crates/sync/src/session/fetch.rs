@@ -31,6 +31,8 @@ pub(super) struct Fetch {
     logs_tried: BTreeSet<Id>,
     bodies_tried: BTreeSet<Id>,
     refused: usize,
+    /// Looked for newer logs on our disk: once a session is enough.
+    reloaded: bool,
 }
 
 impl Fetch {
@@ -174,12 +176,14 @@ impl Fetch {
     pub(super) fn take_heads(
         &mut self,
         heads: &[LogHead],
-        local: &Local,
+        local: &mut Local,
     ) -> Result<(), SessionError> {
+        let mut differs = false;
         for head in heads {
-            if !local.identities.contains_key(&head.identity) {
+            let Some(known) = local.identities.get(&head.identity) else {
                 continue;
-            }
+            };
+            let known = known.head;
             let ours = local.identity_store.entries(&head.identity)?;
             let behind = !ours.iter().any(|e| e.id == head.head);
             let lacks_profile =
@@ -187,6 +191,11 @@ impl Fetch {
             if behind || lacks_profile {
                 self.stale_logs.insert(head.identity);
             }
+            differs |= known != head.head && !behind;
+        }
+        if differs && !self.reloaded {
+            self.reloaded = true;
+            load_newer_logs(local)?;
         }
         Ok(())
     }
@@ -212,15 +221,24 @@ impl Fetch {
             }
             log.push(entry);
         }
-        if local.identity_store.add_many(&log)? > 0 {
-            local.identities = local.identity_store.load_all()?;
-            local.store.recheck(&local.identities)?;
-        }
+        local.identity_store.add_many(&log)?;
+        load_newer_logs(local)?;
         if let Some(body) = profile {
             take_profile(identity, body, local)?;
         }
         Ok(())
     }
+}
+
+/// Journals share the identity folder, so another one's sync may have
+/// saved a newer log than this one has read.
+pub(super) fn load_newer_logs(local: &mut Local) -> Result<(), SessionError> {
+    let newer = local.identity_store.load_all()?;
+    if newer != local.identities {
+        local.identities = newer;
+        local.store.recheck(&local.identities)?;
+    }
+    Ok(())
 }
 
 /// A profile body that came with its log. Old or badly worded ones are

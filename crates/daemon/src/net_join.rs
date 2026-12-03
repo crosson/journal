@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::{Node, PeerAddr};
 use journal_core::body::Body;
@@ -63,10 +64,10 @@ pub async fn join_online(
     let admit = sign_admit(&link.journal, &entry, &secret, &id, &device)?;
     let identity_store = IdentityStore::open(&home.identities_dir())?;
     let login = JoinLogin {
-        me: Me {
+        me: Some(Me {
             identity: id,
             device,
-        },
+        }),
         log: identity_store.entries(&id)?,
         admit: Some(admit),
         needs_history: true,
@@ -137,6 +138,9 @@ fn sign_admit(
     Ok(sign_draft(draft, device)?.entry)
 }
 
+/// How long one peer gets to send the start, before we try the next.
+const FETCH_TIME: Duration = Duration::from_secs(20);
+
 pub(crate) async fn fetch_from_any(
     node: &Node,
     peers: &[PeerAddr],
@@ -148,23 +152,22 @@ pub(crate) async fn fetch_from_any(
     }
     let mut last = String::new();
     for peer in peers {
-        match node.fetch_start(peer, journal, login).await {
-            Ok(start) => return Ok((start, *peer)),
-            Err(error) => last = error.to_string(),
+        let fetched = tokio::time::timeout(FETCH_TIME, node.fetch_start(peer, journal, login));
+        match fetched.await {
+            Ok(Ok(start)) => return Ok((start, *peer)),
+            Ok(Err(error)) => last = error.to_string(),
+            Err(_) => last = "no peer in the link answered; is one of them online?".to_string(),
         }
     }
     Err(DaemonError::Network(last))
 }
 
-async fn start_and_sync(
+/// Our copy of a journal, from the start a peer sent.
+pub(crate) fn start_copy(
     home: &Home,
     link: &Link,
-    branch: u32,
-    login: JoinLogin,
-    start: Start,
-    from: PeerAddr,
-    node: &Node,
-) -> Result<Joined, DaemonError> {
+    start: &Start,
+) -> Result<(JournalStore, IdentityStore, Identities), DaemonError> {
     let identity_store = IdentityStore::open(&home.identities_dir())?;
     identity_store.add_many(&start.founder_log)?;
     for log in start.history.iter().flat_map(|h| &h.logs) {
@@ -173,7 +176,7 @@ async fn start_and_sync(
     let identities = identity_store.load_all()?;
     let folder = folder_for(home, &link.journal);
     let owners = my_ids(home)?;
-    let mut store = match &start.history {
+    let store = match &start.history {
         // A fork, and we don't have its parent: start from what the peer sent.
         Some(history) => JournalStore::create_fork_from(
             &folder,
@@ -195,10 +198,24 @@ async fn start_and_sync(
         )?,
         None => JournalStore::create(&folder, &start.genesis, &start.body, &identities, &owners)?,
     };
+    Ok((store, identity_store, identities))
+}
+
+async fn start_and_sync(
+    home: &Home,
+    link: &Link,
+    branch: u32,
+    login: JoinLogin,
+    start: Start,
+    from: PeerAddr,
+    node: &Node,
+) -> Result<Joined, DaemonError> {
+    let (mut store, identity_store, identities) = start_copy(home, link, &start)?;
     // It waits for its invite, which the sync brings.
     let admit = login.admit.ok_or(DaemonError::NoInviteInLink)?;
     store.add_batch(std::slice::from_ref(&admit), &[], &identities)?;
     let admit = admit.id;
+    let folder = folder_for(home, &link.journal);
     fs::write(folder.join("me"), branch.to_string())?;
     fs::write(folder.join("name"), journal_name(&start.body))?;
     let first = FirstSync {
@@ -224,7 +241,7 @@ pub(crate) struct FirstSync {
     pub store: JournalStore,
     pub identity_store: IdentityStore,
     pub identities: Identities,
-    pub me: Me,
+    pub me: Option<Me>,
 }
 
 /// Sync once with `from` and remember the peers. Returns how many entries
@@ -246,7 +263,7 @@ pub(crate) async fn first_sync(
         store: first.store,
         identity_store: first.identity_store,
         identities: first.identities,
-        me: Some(first.me),
+        me: first.me,
         peers,
         activity: Activity::default(),
     }));

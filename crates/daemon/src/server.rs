@@ -10,12 +10,15 @@ use journal_sync::live::LiveConfig;
 use journal_sync::net::Shared;
 
 use crate::error::DaemonError;
+use crate::follow;
 use crate::hex::digest_hex;
 use crate::home::Home;
 use crate::journals;
 use crate::known_peers;
+use crate::links::Link;
 use crate::node::{Network, Node, PeerAddr};
 use crate::node_key::node_key;
+use crate::peer::Via;
 use crate::put_away;
 
 /// One journal being served.
@@ -64,9 +67,13 @@ impl Server {
     /// Serve one more journal, such as one just founded or joined.
     pub async fn add(&mut self, home: &Home, id: &Id, name: &str) -> Result<(), DaemonError> {
         let mut laps = Laps::start();
-        let open = journals::open_timed(home, &digest_hex(id), &mut laps)?;
         let known = known_peers::load(home, id)?;
-        let local = journals::share(home, open, known)?;
+        let local = if follow::is_followed(home, id) {
+            follow::open_followed(home, id, known, &mut laps)?
+        } else {
+            let open = journals::open_timed(home, &digest_hex(id), &mut laps)?;
+            journals::share(home, open, known)?
+        };
         let peers = known_list(&local);
         self.node
             .serve(local.clone(), &peers, LiveConfig::default())
@@ -81,6 +88,20 @@ impl Server {
             laps,
         });
         Ok(())
+    }
+
+    /// Follow a public journal, if we don't serve it yet, and serve it.
+    pub async fn follow(
+        &mut self,
+        home: &Home,
+        link: &Link,
+        via: Option<Via>,
+    ) -> Result<(), DaemonError> {
+        if self.journal(&link.journal).is_some() {
+            return Ok(());
+        }
+        let name = follow::follow_online(home, link, via, &self.node).await?;
+        self.add(home, &link.journal, &name).await
     }
 
     /// Stop serving a journal, saving who we met there first.

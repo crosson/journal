@@ -291,6 +291,17 @@ pub fn comments(
     Ok(CommentPage { comments, more })
 }
 
+/// Where the page of comments holding this one starts, if it is on `post`.
+pub fn comment_page_start(
+    store: &JournalStore,
+    post: &Id,
+    comment: &Id,
+    now: u64,
+) -> Result<Option<usize>, DaemonError> {
+    let place = store.index().comment_place(post, comment, now)?;
+    Ok(place.map(|n| n - n % PAGE_SIZE))
+}
+
 /// One comment, such as one being quoted. None if it isn't a comment.
 pub fn comment(store: &JournalStore, id: &Id) -> Result<Option<CommentItem>, DaemonError> {
     let viewer = store.viewer();

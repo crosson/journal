@@ -23,6 +23,7 @@ use bodies::load_bodies;
 
 mod bodies;
 mod fork;
+mod retry;
 mod successor;
 
 #[derive(Debug)]
@@ -160,12 +161,15 @@ impl JournalStore {
         let body_store = BodyStore::open(&dir.join(BODIES_DIR))?;
         let kept_store = BodyStore::open(&dir.join(KEPT_DIR))?;
         laps.lap("read entries");
-        let all: Vec<SignedEnvelope> = journal
+        let mut all: Vec<SignedEnvelope> = journal
             .entries
             .iter()
             .chain(&pending.entries)
             .cloned()
             .collect();
+        // An identity log may have grown since these were refused.
+        let again = retry::only_refused(&refused.entries, &all);
+        all.extend(again.iter().cloned());
         let bodies = load_bodies(&body_store, &all)?;
         laps.lap("read bodies");
         let checker =
@@ -181,7 +185,7 @@ impl JournalStore {
             kept_store,
             owners: owners.clone(),
             placed: journal.entries,
-            waiting: pending.entries,
+            waiting: pending.entries.into_iter().chain(again.clone()).collect(),
             refused: refused.entries,
             bodies,
             checker,
@@ -197,7 +201,7 @@ impl JournalStore {
             store.check_all(identities)?;
         }
         laps.lap("drop removed");
-        store.settle()?;
+        store.settle_again(&again)?;
         laps.lap("settle");
         store.refresh_index()?;
         laps.lap("fill index");
@@ -411,21 +415,6 @@ impl JournalStore {
                 }
             })
             .collect()
-    }
-
-    /// Judge again after identity logs change.
-    pub fn recheck(&mut self, identities: &Identities) -> Result<(), StoreError> {
-        self.check_all(identities)?;
-        let dropped_words = self.drop_removed_bodies(None)?;
-        if dropped_words {
-            self.check_all(identities)?;
-        }
-        self.settle()?;
-        self.refresh_index()?;
-        if dropped_words {
-            self.index.forget_old_pages()?;
-        }
-        Ok(())
     }
 
     /// Goes up each time something a reader can see changes, so the app

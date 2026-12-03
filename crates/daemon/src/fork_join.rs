@@ -52,10 +52,10 @@ pub async fn join_fork_online(
     let MyIdentity { branch, id, device } = journals::me_in(home, &parent).map_err(need_parent)?;
     let identity_store = IdentityStore::open(&home.identities_dir())?;
     let login = JoinLogin {
-        me: Me {
+        me: Some(Me {
             identity: id,
             device,
-        },
+        }),
         log: identity_store.entries(&id)?,
         admit: None,
         needs_history: false,

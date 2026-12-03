@@ -29,10 +29,31 @@ pub enum DaemonError {
     TooManyMatches(String),
     /// A journal here with no identity of yours in it.
     NotYours(String),
+    /// No live device of yours has that cert.
+    NoSuchDevice,
+    /// Turning off the computer you use is "I lost this device" instead.
+    CantTurnOffThisDevice,
+    /// The browser's key has no live `web` cert here (SPEC §4.4).
+    NotPaired,
+    /// This site lacks the browser's last entry, so it is behind.
+    SiteBehind,
+    /// The site's chain for this key doesn't end where the browser's does.
+    OutOfStep,
+    /// Something a browser may not write here, or not yet.
+    NotForWeb,
     NoSuchPost,
+    NoSuchEntry,
+    /// Only the author may edit or delete.
+    NotYourEntry,
+    /// Signing up on the web needs a journal anyone may join, for now.
+    NeedsInvite,
+    /// Importing an identity needs a home with none yet.
+    HasIdentities,
     /// Someone picked who isn't a member here.
     NotAMember,
     NoInviteInLink,
+    /// A private journal, which only members may read.
+    PrivateJournal,
     NoSuchInvite,
     /// You already have this journal here.
     AlreadyHere,
@@ -51,6 +72,8 @@ pub enum DaemonError {
     OpenAndPrivate,
     /// Not a journal link.
     BadLink(String),
+    /// A pair code that can't be read, and why.
+    BadPairCode(&'static str),
     /// A peer typed wrong.
     BadPeer(String),
     BadNodeKeyFile,
@@ -102,9 +125,32 @@ impl fmt::Display for DaemonError {
                 "more than one journal matches '{which}'; type more of its ID"
             ),
             DaemonError::NotYours(which) => write!(f, "you have no identity in '{which}'"),
+            DaemonError::NoSuchDevice => {
+                f.write_str("that device isn't one of yours, or it's already off")
+            }
+            DaemonError::CantTurnOffThisDevice => {
+                f.write_str("you can't turn off the computer you're using")
+            }
+            DaemonError::NotPaired => {
+                f.write_str("this browser isn't paired here, or its pairing ran out")
+            }
+            DaemonError::SiteBehind => f.write_str("this site is behind; please try again later"),
+            DaemonError::OutOfStep => f.write_str(
+                "this browser's key is out of step with the site; start over with a new key",
+            ),
+            DaemonError::NotForWeb => f.write_str("a browser can't write that here"),
             DaemonError::NoSuchPost => f.write_str("there is no such post"),
+            DaemonError::NoSuchEntry => f.write_str("there is no such post or comment"),
+            DaemonError::HasIdentities => f.write_str(
+                "this app has an identity already; importing one needs a new data folder",
+            ),
+            DaemonError::NeedsInvite => f.write_str("this journal needs an invite to join"),
+            DaemonError::NotYourEntry => {
+                f.write_str("you can only change your own posts and comments")
+            }
             DaemonError::NotAMember => f.write_str("that person isn't a member here"),
             DaemonError::NoInviteInLink => f.write_str("this link has no invite in it"),
+            DaemonError::PrivateJournal => f.write_str("it is private; only members can read it"),
             DaemonError::NoSuchInvite => {
                 f.write_str("the journal has no invite matching this link")
             }
@@ -134,6 +180,7 @@ impl fmt::Display for DaemonError {
                 f.write_str("a private journal can't let anyone in; pick invite or approval")
             }
             DaemonError::BadLink(link) => write!(f, "this is not a journal link: {link}"),
+            DaemonError::BadPairCode(why) => write!(f, "this pair code won't work: {why}"),
             DaemonError::BadPeer(text) => write!(
                 f,
                 "not a peer: {text} (use NODE_ID, NODE_ID@IP:PORT, or IP:PORT with join)"

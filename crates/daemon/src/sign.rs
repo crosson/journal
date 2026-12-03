@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use journal_core::body::NONCE_LEN;
 use journal_core::cbor::Value;
 use journal_core::registry::{ENVELOPE_V1, SIG_ED25519};
-use journal_core::{Body, Envelope, Id, SecretKey, SignedEnvelope, sign_envelope};
+use journal_core::{Body, Envelope, Id, PublicKey, SecretKey, SignedEnvelope, sign_envelope};
 
 use crate::error::DaemonError;
 
@@ -33,6 +33,23 @@ pub struct Signed {
 }
 
 pub fn sign_draft(draft: Draft, key: &SecretKey) -> Result<Signed, DaemonError> {
+    let sealed = seal_draft(draft, key.public_key())?;
+    let entry = sign_envelope(sealed.envelope, key).map_err(DaemonError::Entry)?;
+    Ok(Signed {
+        entry,
+        body: sealed.body,
+    })
+}
+
+/// An entry ready to sign, and its encoded body, if it has one.
+pub struct Sealed {
+    pub envelope: Envelope,
+    pub body: Option<Vec<u8>>,
+}
+
+/// Fill in a draft for this signer, without signing it. A browser signs
+/// what the gateway seals (SPEC §4.4).
+pub fn seal_draft(draft: Draft, signer: PublicKey) -> Result<Sealed, DaemonError> {
     let body = match draft.words {
         Some(content) => Some(
             Body {
@@ -50,7 +67,7 @@ pub fn sign_draft(draft: Draft, key: &SecretKey) -> Result<Signed, DaemonError> 
         entry_type: draft.entry_type,
         type_version: 1,
         author: draft.author,
-        signer: key.public_key(),
+        signer,
         alg: SIG_ED25519,
         seq: draft.seq,
         prev: draft.prev,
@@ -62,8 +79,8 @@ pub fn sign_draft(draft: Draft, key: &SecretKey) -> Result<Signed, DaemonError> 
             .as_ref()
             .map_or(0, |b| u32::try_from(b.len()).unwrap_or(u32::MAX)),
     };
-    let entry = sign_envelope(envelope, key).map_err(DaemonError::Entry)?;
-    Ok(Signed { entry, body })
+    envelope.check().map_err(DaemonError::Entry)?;
+    Ok(Sealed { envelope, body })
 }
 
 /// Milliseconds since 1970, by this machine's clock.

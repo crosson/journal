@@ -166,20 +166,66 @@ Done when:
 - A browser can pair with the desktop app and post.
 - Web keys can't do mod actions.
 
+Built in this order:
+
+- **9a, read-only pages:**
+  1. The `web` crate, settings, safety headers, and a front page.
+  2. Follow public journals with no identity and no keys.
+  3. Topics and post lists.
+  4. One post with its comments, names, and sigils.
+  5. Search.
+  6. Caps on connections and slow visitors.
+  7. The operator's look (CSS, header, footer), and a short hosting guide.
+  8. Boxed ads.
+- **9b, pairing and posting** from the browser (SPEC §3, §4.4):
+  1. The spec.
+  2. Judge refused entries again when their author's log grows.
+  3. App: pair a browser, list them, turn one off.
+  4. Web: the key and the pair code, and seeing the yes.
+  5. Web: post and comment.
+  6. Web: star, edit, delete.
+  7. Web: sign up, with the 24 words. In pieces:
+     a. Browser keys: BLAKE3 (a pinned copy of `@noble/hashes`), the 24 words, root key 0, checked against the Rust code with test vectors.
+     b. Gateway: take identity entries (inception, profile, cert) and the join, with sign-up caps.
+     c. The sign-up page, for journals anyone may join.
+     d. Renew the browser's 30-day cert on a visit.
+  8. Web: invite links. In pieces:
+     a. Browser: the invite key from a secret, and `invite_sig`, checked against the Rust code.
+     b. Gateway: joins that carry an invite, for a new sign-up and for someone signed up on the site already.
+     c. Web: the invite page (uses, link, Copy).
+     d. Web: the join page (join as you, sign up here, or the app link).
+  9. App: type in your words to move over. In pieces:
+     a. Daemon: rotate to the next root.
+     b. Daemon: import from a web client: follow the journal, find the identity, rotate, app cert, turn off the devices not kept.
+     c. App: the first screen (make or import), and the import screens.
+
+The web client is a simple first draft on purpose. People who want more control use the app.
+
 ## Step 10: Hardening (SPEC §15)
 
-### Post-quantum cryptography review
-
-Review Journal's cryptographic design against the NSA's [Immediate Actions: Push Toward PQC](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF) and [Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks](https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks), along with current NIST PQC standards and guidance. Treat these as technical inputs to the project review, not as a claim that Journal is subject to federal requirements.
-
-Inventory and assess each cryptographic use, including Ed25519 signatures, BLAKE3 hashing and key derivation, BIP39 seed handling, and iroh's QUIC/TLS transport security. Check algorithm identifiers and versioning, signed historical data, device and root key rotation, network key establishment, and the implications of future end-to-end encryption. Evaluate standardized PQC or hybrid options for security, interoperability, wire and storage size, performance, and a safe migration path for existing journals.
-
-Done when:
-- The inventory and assessment are documented, with risks and recommendations for each use.
-- The review concludes whether changes are needed; if so, it includes a migration plan that preserves verification of existing data and avoids downgrade or algorithm-confusion risks.
-- Required design or implementation follow-up is added to the plan with compatibility tests and updated test vectors identified.
+First, in order:
+- **A. Announce new entries (SPEC §14.4).** Gossip announce was built in step 6, but nothing calls it, so new posts spread only on the 2-minute re-sync. Each app write command announces through one shared helper; the gateway announces after each hand-in. Tests: two peers with the re-sync timer set to an hour still see a post within seconds, and a test fails if a write command doesn't announce.
 
 Done when:
 - All fuzz targets run in CI.
 - `cargo audit` and `cargo vet` are clean.
 - A short security review is done and issues are fixed.
+
+## TODO later
+
+Ideas that came up along the way. Not a promise: things we might do, or that someone could send as a pull request.
+- A second desktop as the same person, and "I lost this device" (was step 9c).
+- Web: lost your browser data? Type your 24 words on the web to sign in again (SPEC §4.4).
+- App: join more journals as an identity brought over from the web. Today an import brings one journal.
+
+### Post-quantum cryptography review
+  
+Review Journal's cryptographic design against the NSA's [Immediate Actions: Push Toward PQC](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF) and [Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks](https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks), along with current NIST PQC standards and guidance. Treat these as technical inputs to the project review, not as a claim that Journal is subject to federal requirements.
+  
+Inventory and assess each cryptographic use, including Ed25519 signatures, BLAKE3 hashing and key derivation, BIP39 seed handling, and iroh's QUIC/TLS transport security. Check algorithm identifiers and versioning, signed historical data, device and root key rotation, network key establishment, and the implications of future end-to-end encryption. Evaluate standardized PQC or hybrid options for security, interoperability, wire and storage size, performance, and a safe migration path for existing journals.
+  
+Done when:
+- The inventory and assessment are documented, with risks and recommendations for each use.
+- The review concludes whether changes are needed; if so, it includes a migration plan that preserves verification of existing data and avoids downgrade or algorithm-confusion risks.
+- Required design or implementation follow-up is added to the plan with compatibility tests and updated test vectors identified.
+

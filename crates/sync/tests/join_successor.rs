@@ -61,10 +61,10 @@ async fn join(journal: &Journal, snapshot: Option<Id>) -> Result<Start, NetError
         )
         .spawn();
     let login = JoinLogin {
-        me: Me {
+        me: Some(Me {
             identity: DAVE.id(),
             device: DAVE.device(0),
-        },
+        }),
         log: DAVE.log(),
         admit: None,
         needs_history: true,
