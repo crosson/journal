@@ -203,13 +203,42 @@ The web client is a simple first draft on purpose. People who want more control 
 
 ## Step 10: Hardening (SPEC §15)
 
-First, in order:
+Make what we have safe and solid before a first release. No new features.
+
+Built in this order:
+
 - **A. Announce new entries (SPEC §14.4).** Gossip announce was built in step 6, but nothing calls it, so new posts spread only on the 2-minute re-sync. Each app write command announces through one shared helper; the gateway announces after each hand-in. Tests: two peers with the re-sync timer set to an hour still see a post within seconds, and a test fails if a write command doesn't announce.
+- **B. Retry a failed first follow.** When the gateway (or the app) fails to fetch a journal the first time, it never tries again until restarted. Retry with a growing wait, and show "not reached yet" instead of nothing. Test: a peer that comes online late is still followed.
+- **C. Fuzz every parser.** Five targets exist (`decode`, `wire`, `session`, `reconcile`, `markdown`). Add the ones missing:
+  1. `jrnl:` links (`read_link`).
+  2. The gateway's JSON write requests (prepare, hand in, sign up, renew).
+  3. The gateway's settings file.
+  4. The journal file and identity log readers (store).
+  5. Whole entries through validation (envelope, then checker).
+  Fix what they find. Each crash found becomes a normal test.
+- **D. Run the checks in CI.**
+  1. Each fuzz target runs for a short time on a schedule (nightly Rust), and its corpus is kept in the repo.
+  2. The browser key test (`tests/js/keys_test.js`) runs on each push.
+  3. `cargo audit` and `cargo vet` run beside `cargo deny`. Start `cargo vet` by trusting what we use today, then check each new crate.
+- **E. Security review.** Go through SPEC §15 one line at a time and write down, for each rule, where the code does it and which test proves it. Things to look at first:
+  1. Bad peers (§15.4). Today a peer that breaks the wire rules is ignored for an hour, and a peer we can't reach is tried less and less often (backoff). Build on that: say what counts as misbehaving (bad messages, bad signatures, floods), ignore repeat offenders for longer, and let a person block a node by hand. Automatic blocks last only while the app is open (see TODO later: the app as a book); a block made by hand is saved.
+  2. Equivocation and bad bodies auto-flagged (§15.4, §9.2, §9.7): check what is built, and build what is missing.
+  3. Caps everywhere (§15.3): sizes, depths, pending buffers, reconcile rounds.
+  4. The webview: CSP, IPC allowlist, no remote navigation.
+  For each gap, fix it here or move it to TODO later with a line in SPEC, as you decide.
+- **F. Release versions.**
+  1. One version for everything (the workspace, the app's `tauri.conf.json`), with a test that they match. Semantic versioning under 1.0 for now.
+  2. Show it: `journal --version`, `journal-web --version`, and a version line in the app.
+  3. A `CHANGELOG.md`, a few plain lines per release.
+  4. A git tag like `v0.2.0` starts a release build for Linux and Windows and attaches them to a GitHub release.
+  5. A few lines in SPEC on how release numbers relate to the format versions (wire `VERSIONS`, file version, `protocol` level): a release may raise them, but must still read everything older.
 
 Done when:
-- All fuzz targets run in CI.
-- `cargo audit` and `cargo vet` are clean.
-- A short security review is done and issues are fixed.
+- New posts reach online peers within seconds, not minutes.
+- Every parser has a fuzz target, and all of them run in CI.
+- `cargo audit` and `cargo vet` are clean, and run in CI.
+- The security review is written down, and each issue is fixed or moved to TODO later.
+- A tagged release builds the app for Linux and Windows.
 
 ## TODO later
 
@@ -217,8 +246,11 @@ Ideas that came up along the way. Not a promise: things we might do, or that som
 - A second desktop as the same person, and "I lost this device" (was step 9c).
 - Web: lost your browser data? Type your 24 words on the web to sign in again (SPEC §4.4).
 - App: join more journals as an identity brought over from the web. Today an import brings one journal.
+- The app as a book: it syncs while open, and when closed nothing runs. SPEC §15.3 asks for sync in a separate low-privilege process; today it runs inside the app. Decide how the app runs sync, then update SPEC to match. No background process.
 
 ### Post-quantum cryptography review
+
+Do this before version 1.0, since 1.0 is when the formats stop changing. Start with the network connection: iroh's key exchange may not be post-quantum yet, so private journals' traffic could be recorded now and read later. Entry signatures can switch later through the `alg` field.
   
 Review Journal's cryptographic design against the NSA's [Immediate Actions: Push Toward PQC](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF) and [Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks](https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks), along with current NIST PQC standards and guidance. Treat these as technical inputs to the project review, not as a claim that Journal is subject to federal requirements.
   

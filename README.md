@@ -6,6 +6,8 @@ sync with each other over the network, or by passing files around, like on a
 USB stick. A computer that is always on can help people find each other, but
 it does not own the journal or decide who belongs.
 
+
+
 ## Why Journal?
 
 - **No owner.** No company hosts your forum, and no one can shut it down or
@@ -23,6 +25,9 @@ it does not own the journal or decide who belongs.
   dislikes how a journal is run, anyone in it can fork it: keep the members
   and history, and carry on under new admins.
 - **Works offline.** Write posts with no connection. They sync later.
+- **Simple Markdown** No funky WYSWYG editors. Simple markdown syntax.
+
+![Example](./app_showcase.png)
 
 ## Try it
 
@@ -44,49 +49,6 @@ This puts `journal` in `~/.cargo/bin`. Make sure that folder is on your
 The CLI keeps your 24 words **unencrypted** in `~/.journal`. When trying it
 out, use `--home` to keep everything in a throwaway folder.
 
-### A demo journal
-
-Alice starts a journal and invites Bob. Both live on one computer, each with
-their own `--home` folder. A folder in `/tmp/usb` stands in for a USB stick.
-
-Some commands print an ID or link that a later command needs. Those are
-shown like `<POST>`. Copy them from the earlier output.
-
-```sh
-journal --home /tmp/alice init
-journal --home /tmp/bob init
-
-# Alice makes a journal called RC and posts.
-journal --home /tmp/alice create RC
-journal --home /tmp/alice RC topics
-journal --home /tmp/alice RC post General "My quad build" --text "Frame: 5 inch"   # prints <POST>
-journal --home /tmp/alice RC invite                                               # last line is <LINK>
-journal --home /tmp/alice RC export /tmp/usb
-
-# Bob joins from the "USB stick" and comments.
-journal --home /tmp/bob join "<LINK>" /tmp/usb
-journal --home /tmp/bob RC comment <POST> --text "Nice build!"                     # prints <COMMENT>
-journal --home /tmp/bob RC export /tmp/usb
-
-# Bob is new, so Alice approves his comment.
-journal --home /tmp/alice import /tmp/usb
-journal --home /tmp/alice RC approve <COMMENT>
-journal --home /tmp/alice RC show <POST>
-journal --home /tmp/alice RC export /tmp/usb
-
-# Bob takes in Alice's copy. Then he forks it: no one's say-so needed.
-journal --home /tmp/bob import /tmp/usb
-journal --home /tmp/bob RC fork RC2
-journal --home /tmp/bob journals
-journal --home /tmp/bob RC2 list
-```
-
-Clean up with `rm -rf /tmp/alice /tmp/bob /tmp/usb`.
-
-[TRY.md](TRY.md) goes further: moderation, two machines, syncing over the
-network, and the desktop app. A test runs its CLI steps, so they stay correct.
-`journal help` lists every command.
-
 ### The desktop app
 
 On Linux, the app needs a few system libraries first. On Debian or Ubuntu:
@@ -101,6 +63,29 @@ For Windows, GitHub Actions builds `journal-app.exe`; see TRY.md part 5.
 The app seals your 24 words with a passphrase. It keeps its data in
 `~/.journal`, like the CLI. Set `JOURNAL_HOME` to use another folder. Close
 the app before using the CLI on the same folder.
+
+### A demo journal
+
+To see the app with something in it, make a demo journal: a month of
+made-up posts, comments, and stars by a few made-up people. Use a fresh
+folder, so it stays apart from your own data:
+
+```sh
+journal --home /tmp/demo init
+journal --home /tmp/demo demo
+JOURNAL_HOME=/tmp/demo cargo run -p journal-app
+```
+
+The app opens the journal. A note at the top says your 24 words have no
+passphrase; *Lock it* adds one, but for a demo you can skip it. You are the
+journal's admin, so you can try the mod tools too. The made-up people's keys
+are thrown away, so they never post again.
+
+Clean up with `rm -rf /tmp/demo`.
+
+[TRY.md](TRY.md) goes further: two people sharing a journal, moderation,
+two machines, and syncing over the network. A test runs its CLI
+steps, so they stay correct. `journal help` lists every command.
 
 ## How it works
 
