@@ -159,10 +159,8 @@ pub async fn hand_in(
     })
     .await;
     match taken {
-        Ok(went) => {
-            if let Some(sync) = &journal.sync_soon {
-                sync.ask();
-            }
+        Ok((id, went)) => {
+            journal.announce(&[id]);
             let held = went == HandedIn::Held;
             json(StatusCode::OK, &HandInAnswer { held })
         }

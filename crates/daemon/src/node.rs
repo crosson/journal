@@ -11,7 +11,7 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use iroh_gossip::Gossip;
 use journal_core::Id;
 use journal_sync::join::{JoinLogin, Start, fetch_start};
-use journal_sync::live::{Live, LiveConfig, Peer, SyncSoon};
+use journal_sync::live::{Announcer, Live, LiveConfig, Peer, SyncSoon};
 use journal_sync::net::{ALPN, Ending, Journals, NetError, Shared, SyncProtocol, sync_with};
 
 /// How the node finds and reaches peers (SPEC §14.2).
@@ -182,6 +182,22 @@ impl Node {
             .iter()
             .find(|(id, _)| id == journal)
             .map(|(_, live)| live.sync_soon_handle())
+    }
+
+    /// Tell this journal's peers about entries we just wrote (SPEC §14.4).
+    pub fn announce(&self, journal: &Id, ids: &[Id]) {
+        if let Some(announcer) = self.announcer(journal) {
+            announcer.send(ids);
+        }
+    }
+
+    /// A handle that does `announce` for this journal. None if it isn't
+    /// served, or is private and so has no gossip topic.
+    pub fn announcer(&self, journal: &Id) -> Option<Announcer> {
+        self.lives
+            .iter()
+            .find(|(id, _)| id == journal)
+            .and_then(|(_, live)| live.announcer())
     }
 
     /// Sync one journal with one peer, once.

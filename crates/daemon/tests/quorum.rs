@@ -59,12 +59,7 @@ fn store_of(journal: &Journal, dir: &Path) -> JournalStore {
 }
 
 fn writer<'a>(store: &'a mut JournalStore, journal: &'a Journal, key: &'a SecretKey) -> Writer<'a> {
-    Writer {
-        store,
-        identities: &journal.identities,
-        author: ALICE.id(),
-        device: key,
-    }
+    Writer::new(store, &journal.identities, ALICE.id(), key)
 }
 
 fn is_admin(store: &JournalStore, who: Person) -> bool {

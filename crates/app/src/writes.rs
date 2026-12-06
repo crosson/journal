@@ -10,6 +10,7 @@ use journal_daemon::petnames;
 use journal_daemon::read;
 use journal_daemon::write::{Writer, writer_for};
 use journal_daemon::{DaemonError, content, moderate};
+use journal_sync::net::Shared;
 use tauri::State;
 
 use crate::commands::parse_id;
@@ -156,17 +157,57 @@ pub async fn lock(
     write(&state, |writer| moderate::lock(writer, &post, reason))
 }
 
-/// Sign as you in the open journal, through the lock sync shares.
+/// Sign one entry as you in the open journal, and give back its ID.
 pub(crate) fn write(
     state: &AppState,
     action: impl FnOnce(&mut Writer<'_>) -> Result<Id, DaemonError>,
 ) -> Reply<String> {
-    let slot = state.slot();
-    let opened = slot.as_ref().ok_or("no journal is open")?;
-    let mut local = opened.local()?;
-    let mut writer = writer_for(&mut local).map_err(|e| e.to_string())?;
-    let id = action(&mut writer).map_err(|e| e.to_string())?;
+    let id = write_open(state, action)?;
     Ok(id_to_hex(&id))
+}
+
+/// Sign as you in the open journal. Don't call it while holding the slot.
+pub(crate) fn write_open<T, E: ToString>(
+    state: &AppState,
+    action: impl FnOnce(&mut Writer<'_>) -> Result<T, E>,
+) -> Reply<T> {
+    let (journal, local) = {
+        let slot = state.slot();
+        let opened = slot.as_ref().ok_or("no journal is open")?;
+        (opened.id, opened.local.clone())
+    };
+    write_in(state, &journal, &local, action)
+}
+
+/// Sign as you in this journal, through the lock sync shares, then tell
+/// its peers. Every write in the app comes here, so none is left for the
+/// slow re-sync (SPEC §14.4).
+pub(crate) fn write_in<T, E: ToString>(
+    state: &AppState,
+    journal: &Id,
+    local: &Shared,
+    action: impl FnOnce(&mut Writer<'_>) -> Result<T, E>,
+) -> Reply<T> {
+    let (done, wrote) = {
+        let mut local = local
+            .lock()
+            .map_err(|_| "the journal stopped working; please restart".to_string())?;
+        let mut writer = writer_for(&mut local).map_err(|e| e.to_string())?;
+        let done = action(&mut writer).map_err(|e| e.to_string());
+        (done, writer.wrote)
+    };
+    // An action can fail after some of its entries went in; those count.
+    announce(state, journal, &wrote);
+    done
+}
+
+fn announce(state: &AppState, journal: &Id, ids: &[Id]) {
+    if ids.is_empty() {
+        return;
+    }
+    if let Some(server) = state.server().as_ref() {
+        server.node().announce(journal, ids);
+    }
 }
 
 pub(crate) fn parse_reason(name: &str) -> Reply<ReasonCode> {

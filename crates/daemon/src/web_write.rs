@@ -119,12 +119,13 @@ pub fn prepare(
 }
 
 /// Take a signed entry from a browser: the envelope, then its signature.
+/// Returns the entry's ID, so it can be announced, and how it went.
 pub fn hand_in(
     local: &mut Local,
     signed: &[u8],
     body: Option<Vec<u8>>,
     now: u64,
-) -> Result<HandedIn, DaemonError> {
+) -> Result<(Id, HandedIn), DaemonError> {
     let entry = open_envelope(signed).map_err(DaemonError::Entry)?;
     let journal = local.store.id();
     if entry.envelope.log != Some(journal) {
@@ -147,7 +148,7 @@ pub fn hand_in(
         .store
         .add_batch(&[entry], &bodies, &local.identities)?;
     match batch.entries.first() {
-        Some(Verdict::Accepted | Verdict::Known) => Ok(shown_or_held(&local.store, &id)),
+        Some(Verdict::Accepted | Verdict::Known) => Ok((id, shown_or_held(&local.store, &id))),
         Some(Verdict::Refused(error)) => Err(DaemonError::Refused(*error)),
         Some(Verdict::Waiting | Verdict::PendingFull) => Err(DaemonError::SiteBehind),
         Some(Verdict::Void) | None => Err(DaemonError::NotAccepted),

@@ -65,6 +65,7 @@ async fn serve_pages(
     let mut picked = pick(server.served(), &wanted);
     for journal in &mut picked.shown {
         journal.sync_soon = server.node().sync_soon_handle(&journal.id);
+        journal.announcer = server.node().announcer(&journal.id);
     }
     for problem in &picked.problems {
         eprintln!("not showing {problem}");

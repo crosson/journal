@@ -266,14 +266,16 @@ pub async fn hand_in(
     })
     .await;
     match taken {
-        Ok((identity, went)) => {
+        Ok(taken) => {
             refresh_identities(&site).await;
+            journal.announce(&[taken.admit]);
+            // The new identity log isn't announced; a sync carries it.
             if let Some(sync) = &journal.sync_soon {
                 sync.ask();
             }
             let answer = JoinAnswer {
-                identity: id_to_hex(&identity),
-                held: went == HandedIn::Held,
+                identity: id_to_hex(&taken.identity),
+                held: taken.went == HandedIn::Held,
             };
             json(StatusCode::OK, &answer)
         }

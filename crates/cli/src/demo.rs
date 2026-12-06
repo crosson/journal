@@ -502,12 +502,8 @@ fn write(
     let id = match who.checked_sub(1).and_then(|i| people.get(i)) {
         None => write_at(&mut open.writer(), facts, words, Some(time))?,
         Some(person) => {
-            let mut writer = Writer {
-                store: &mut open.store,
-                identities: &open.identities,
-                author: person.id,
-                device: &person.device,
-            };
+            let mut writer =
+                Writer::new(&mut open.store, &open.identities, person.id, &person.device);
             write_at(&mut writer, facts, words, Some(time))?
         }
     };

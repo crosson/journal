@@ -63,12 +63,7 @@ fn a_member_can_leave_and_take_their_words() {
     assert_eq!(cut.len(), 2, "her two devices here: the admit and the post");
 
     let key = CAROL.device(DEVICES - 1);
-    let mut writer = Writer {
-        store: &mut store,
-        identities: &journal.identities,
-        author: CAROL.id(),
-        device: &key,
-    };
+    let mut writer = Writer::new(&mut store, &journal.identities, CAROL.id(), &key);
     write_as(&mut writer, &facts, None).unwrap();
     assert!(
         !store.state().current().is_member(&CAROL.id()),

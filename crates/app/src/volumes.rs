@@ -2,6 +2,7 @@
 
 use journal_core::Id;
 use journal_core::display::sigil;
+use journal_daemon::DaemonError;
 use journal_daemon::archive::{archive_facts, successor_start};
 use journal_daemon::fork_join::join_fork_online;
 use journal_daemon::hex::id_to_hex;
@@ -11,13 +12,14 @@ use journal_daemon::quorum::approvals_needed;
 use journal_daemon::sign::now_ms;
 use journal_daemon::successor::start_successor;
 use journal_daemon::votes;
-use journal_daemon::write::{write_as, writer_for};
+use journal_daemon::write::write_as;
 use journal_sync::net::Shared;
 use tauri::State;
 
 use crate::commands::{JournalEntry, parse_id};
 use crate::join::{name_of, serve};
 use crate::state::AppState;
+use crate::writes::write_open;
 
 type Reply<T> = Result<T, String>;
 
@@ -106,18 +108,15 @@ pub async fn archive_journal(state: State<'_, AppState>, successor: Option<Strin
         Some(text) => Some(volume_start(&state, parse_id(&text)?, old)?),
         None => None,
     };
-    let slot = state.slot();
-    let opened = slot.as_ref().ok_or("no journal is open")?;
-    let mut local = opened.local()?;
-    let facts = archive_facts(&local.store, successor).map_err(|e| e.to_string())?;
-    let alone = approvals_needed(&local.store) == 0;
-    let mut writer = writer_for(&mut local).map_err(|e| e.to_string())?;
-    if alone {
-        write_as(&mut writer, &facts, None).map_err(|e| e.to_string())?;
-        return Ok(true);
-    }
-    votes::propose(&mut writer, &facts).map_err(|e| e.to_string())?;
-    Ok(false)
+    write_open(&state, |writer| -> Result<bool, DaemonError> {
+        let facts = archive_facts(writer.store, successor)?;
+        if approvals_needed(writer.store) == 0 {
+            write_as(writer, &facts, None)?;
+            return Ok(true);
+        }
+        votes::propose(writer, &facts)?;
+        Ok(false)
+    })
 }
 
 /// The next volume and its snapshot's last part. Its lock is let go before

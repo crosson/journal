@@ -57,12 +57,7 @@ fn act<T>(
     work: impl FnOnce(&mut Writer<'_>) -> T,
 ) -> T {
     let key = who.device(DEVICES - 1);
-    let mut writer = Writer {
-        store,
-        identities: &journal.identities,
-        author: who.id(),
-        device: &key,
-    };
+    let mut writer = Writer::new(store, &journal.identities, who.id(), &key);
     work(&mut writer)
 }
 

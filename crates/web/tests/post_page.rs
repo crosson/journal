@@ -257,6 +257,7 @@ async fn held_words_never_show_on_the_web() {
             local: Arc::new(Mutex::new(local)),
             names: NameCache::default(),
             sync_soon: None,
+            announcer: None,
         }],
     );
     let base = format!("/j/{}", id_to_hex(&id));
