@@ -232,6 +232,12 @@ Built in this order:
   3. A `CHANGELOG.md`, a few plain lines per release.
   4. A git tag like `v0.2.0` starts a release build for Linux and Windows and attaches them to a GitHub release.
   5. A few lines in SPEC on how release numbers relate to the format versions (wire `VERSIONS`, file version, `protocol` level): a release may raise them, but must still read everything older.
+- **G. Explore: load on busy journals.** Ideas, not promises. Each node already talks to at most 64 peers, but some costs still grow with the journal, and seeds that everyone lists get the most traffic. With 100,000 members, a seed could get about 800 syncs a second from the 2-minute re-sync alone. Try these, measure, and keep what helps:
+  1. Limit how many syncs a node answers at once, in total and per peer (relay policy, SPEC §9.1).
+  2. On the re-sync timer, sync with a few random peers, not all 64, and add a little random delay. Gossip already brings new entries fast.
+  3. Keep the sorted list of entry IDs ready instead of building it for every session (`sync_items`), and build the reply outside the journal lock.
+  4. Keep a connection to a peer open for a while instead of dialing again for each sync.
+  5. Spread load off seeds: once a node knows enough other peers, sync with the link's peers less often.
 
 Done when:
 - New posts reach online peers within seconds, not minutes.
