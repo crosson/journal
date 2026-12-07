@@ -16,7 +16,7 @@ mod writing;
 pub use writing::MAX_WRITE_BYTES;
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use axum::Router;
 use axum::extract::{Path, State};
@@ -27,7 +27,7 @@ use axum::routing::{get, post};
 
 use journal_core::Id;
 use journal_daemon::DaemonError;
-use journal_daemon::hex::{id_from_hex, id_to_hex};
+use journal_daemon::hex::{id_from_hex, id_to_hex, short};
 use journal_sync::session::Local;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
@@ -76,7 +76,10 @@ pub struct Site {
     pub name: String,
     /// Empty, or like "/forum" (see `Settings`).
     pub path: String,
-    pub journals: Vec<Shown>,
+    /// The journals shown. More come as journals not reached yet are.
+    journals: RwLock<Vec<Arc<Shown>>>,
+    /// Listed journals no peer answered for yet.
+    waiting: RwLock<Vec<Id>>,
     pub look: Look,
     pub ads: Ads,
     /// Off unless the operator turned writing on (SPEC §3).
@@ -101,7 +104,8 @@ impl Site {
         Site {
             name: name.to_string(),
             path: path.to_string(),
-            journals,
+            journals: RwLock::new(journals.into_iter().map(Arc::new).collect()),
+            waiting: RwLock::new(Vec::new()),
             look,
             ads,
             writing: Writing::Off,
@@ -126,9 +130,37 @@ impl Site {
     }
 
     /// The shown journal with this ID, in hex. Others don't exist here.
-    fn journal(&self, id: &str) -> Option<&Shown> {
+    pub fn journal(&self, id: &str) -> Option<Arc<Shown>> {
         let id = id_from_hex(id)?;
-        self.journals.iter().find(|j| j.id == id)
+        self.journals().into_iter().find(|j| j.id == id)
+    }
+
+    pub fn journals(&self) -> Vec<Arc<Shown>> {
+        self.journals.read().map(|j| j.clone()).unwrap_or_default()
+    }
+
+    /// Show a journal that was just reached.
+    pub fn show(&self, journal: Shown) {
+        let id = journal.id;
+        if let Ok(mut journals) = self.journals.write()
+            && !journals.iter().any(|j| j.id == id)
+        {
+            journals.push(Arc::new(journal));
+        }
+        if let Ok(mut waiting) = self.waiting.write() {
+            waiting.retain(|w| *w != id);
+        }
+    }
+
+    /// The journals no peer answered for yet.
+    pub fn set_waiting(&self, ids: Vec<Id>) {
+        if let Ok(mut waiting) = self.waiting.write() {
+            *waiting = ids;
+        }
+    }
+
+    pub fn waiting(&self) -> Vec<Id> {
+        self.waiting.read().map(|w| w.clone()).unwrap_or_default()
     }
 }
 
@@ -267,10 +299,15 @@ async fn add_safety_headers(State(site): State<Arc<Site>>, mut response: Respons
 
 async fn front_page(State(site): State<Arc<Site>>) -> Response {
     let mut main = String::new();
-    for journal in &site.journals {
+    let journals = site.journals();
+    for journal in &journals {
         main.push_str(&journal_item(&site, journal));
     }
-    if site.journals.is_empty() {
+    let waiting = site.waiting();
+    for id in &waiting {
+        main.push_str(&waiting_item(&site, id));
+    }
+    if journals.is_empty() && waiting.is_empty() {
         main.push_str("<p class=\"quiet\">There are no journals here yet.</p>");
     }
     page(&site, &site.name, &main)
@@ -284,6 +321,28 @@ fn journal_item(site: &Site, journal: &Shown) -> String {
         escape(&journal.name),
         escape(&journal.description)
     )
+}
+
+/// A listed journal we haven't fetched, so we know only its ID.
+fn waiting_item(site: &Site, id: &Id) -> String {
+    format!(
+        "<section><h2><a href=\"{}/j/{}\">{}</a></h2><p class=\"quiet\">{NOT_REACHED}</p></section>\n",
+        site.path,
+        id_to_hex(id),
+        short(id)
+    )
+}
+
+const NOT_REACHED: &str = "Not reached yet. We keep trying to fetch it.";
+
+/// The page of a listed journal we haven't fetched yet.
+fn not_reached(site: &Site) -> Response {
+    let main = format!("<p>{NOT_REACHED} Please come back later.</p>");
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        page(site, "Not reached yet", &main),
+    )
+        .into_response()
 }
 
 async fn not_found(State(site): State<Arc<Site>>) -> Response {
@@ -402,8 +461,8 @@ async fn use_journal<T: Send + 'static>(
 /// here reads it again, so each one knows the new log at once, not only
 /// after its next sync. A journal that can't is no worse off than before.
 async fn refresh_identities(site: &Site) {
-    for journal in &site.journals {
-        let _ = use_journal(site, journal, |local| {
+    for journal in site.journals() {
+        let _ = use_journal(site, &journal, |local| {
             let fresh = local.identity_store.load_all()?;
             if fresh != local.identities {
                 local.identities = fresh;

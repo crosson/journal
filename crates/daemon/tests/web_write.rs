@@ -105,8 +105,9 @@ fn post_as_browser(setup: &Setup, local: &mut Local, last: Option<Id>, title: &s
     let key = setup.browser.public_key();
     let prepared = prepare(local, &key, last, &post(setup, title), now_ms()).unwrap();
     let signed = sign(&setup.browser, &prepared);
-    let went = hand_in(local, &signed, prepared.body.clone(), now_ms()).unwrap();
+    let (id, went) = hand_in(local, &signed, prepared.body.clone(), now_ms()).unwrap();
     assert_eq!(went, HandedIn::Shown);
+    assert_eq!(id, prepared.id);
     prepared.id
 }
 
@@ -130,7 +131,7 @@ fn a_paired_browser_posts_and_its_chain_goes_on() {
     let signed = sign(&setup.browser, &reply);
     assert_eq!(
         hand_in(&mut local, &signed, reply.body, now_ms()).unwrap(),
-        HandedIn::Shown
+        (reply.id, HandedIn::Shown)
     );
     assert!(local.store.viewer().comment(&reply.id).is_some());
 }

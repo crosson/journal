@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use journal_core::Id;
 use journal_daemon::hex::digest_hex;
@@ -15,8 +16,9 @@ use journal_web::look::Look;
 use journal_web::pages::MAX_WRITE_BYTES;
 use journal_web::pages::{Site, serve};
 use journal_web::settings::{Settings, Writing};
-use journal_web::shown::pick;
+use journal_web::shown::{Picked, pick};
 use tokio::net::TcpListener;
+use tokio::sync::Mutex;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -50,29 +52,36 @@ async fn run() -> Result<(), String> {
             eprintln!("could not follow {}: {error}", digest_hex(&link.journal));
         }
     }
-    let result = serve_pages(&settings, look, ads, &server).await;
-    let closed = server.close(&home).await.map_err(|e| e.to_string());
-    result.and(closed)
+    let site = Arc::new(make_site(&settings, look, ads, &server));
+    let server = Arc::new(Mutex::new(server));
+    let retrying = tokio::spawn(keep_following(home.clone(), server.clone(), site.clone()));
+    let result = serve_site(&settings, site).await;
+    retrying.abort();
+    let _ = retrying.await;
+    let closed = match Arc::try_unwrap(server) {
+        Ok(server) => server.into_inner().close(&home).await,
+        Err(_) => Ok(()),
+    };
+    result.and(closed.map_err(|e| e.to_string()))
 }
 
-async fn serve_pages(
-    settings: &Settings,
-    look: Look,
-    ads: Ads,
-    server: &Server,
-) -> Result<(), String> {
-    let wanted: Vec<Id> = settings.journals.iter().map(|l| l.journal).collect();
-    let mut picked = pick(server.served(), &wanted);
-    for journal in &mut picked.shown {
-        journal.sync_soon = server.node().sync_soon_handle(&journal.id);
-    }
+fn make_site(settings: &Settings, look: Look, ads: Ads, server: &Server) -> Site {
+    let waiting = unreached(server);
+    let wanted: Vec<Id> = settings
+        .journals
+        .iter()
+        .map(|l| l.journal)
+        .filter(|id| !waiting.contains(id))
+        .collect();
+    let picked = shown_from(server, &wanted);
     for problem in &picked.problems {
         eprintln!("not showing {problem}");
     }
-    for journal in &picked.shown {
-        println!("showing {}", journal.name);
+    for id in &waiting {
+        eprintln!("not reached yet: {}; trying again later", digest_hex(id));
     }
     let mut site = Site::new(&settings.name, &settings.path, picked.shown, look, ads);
+    site.set_waiting(waiting);
     site.writing = settings.writing;
     site.public = settings.public.clone();
     site.node = Some(server.node().id());
@@ -81,6 +90,47 @@ async fn serve_pages(
         site.prepares.each = 0;
         site.hand_ins.each = 0;
     }
+    site
+}
+
+/// These served journals, ready to show, with their handles to sync.
+fn shown_from(server: &Server, ids: &[Id]) -> Picked {
+    let mut picked = pick(server.served(), ids);
+    for journal in &mut picked.shown {
+        journal.sync_soon = server.node().sync_soon_handle(&journal.id);
+        journal.announcer = server.node().announcer(&journal.id);
+        println!("showing {}", journal.name);
+    }
+    picked
+}
+
+fn unreached(server: &Server) -> Vec<Id> {
+    server.unreached().iter().map(|u| u.journal()).collect()
+}
+
+/// Keep trying listed journals no peer answered for yet, and show each
+/// one once it is reached. Stops when none are left.
+async fn keep_following(home: Home, server: Arc<Mutex<Server>>, site: Arc<Site>) {
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        tick.tick().await;
+        let mut server = server.lock().await;
+        if server.unreached().is_empty() {
+            return;
+        }
+        let reached = server.retry_follows(&home, Instant::now()).await;
+        let picked = shown_from(&server, &reached);
+        for problem in &picked.problems {
+            eprintln!("not showing {problem}");
+        }
+        for journal in picked.shown {
+            site.show(journal);
+        }
+        site.set_waiting(unreached(&server));
+    }
+}
+
+async fn serve_site(settings: &Settings, site: Arc<Site>) -> Result<(), String> {
     let listener = TcpListener::bind((settings.address, settings.port))
         .await
         .map_err(|e| format!("could not listen on port {}: {e}", settings.port))?;
@@ -97,7 +147,7 @@ async fn serve_pages(
         limits.request_bytes = MAX_WRITE_BYTES + 4 * 1024;
     }
     tokio::select! {
-        ended = serve(listener, Arc::new(site), limits) => ended.map_err(|e| e.to_string()),
+        ended = serve(listener, site, limits) => ended.map_err(|e| e.to_string()),
         stopped = wait_for_stop() => stopped,
     }
 }

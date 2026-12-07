@@ -108,3 +108,40 @@ fn old_heads_change_nothing() {
     assert_eq!(newer.identities[&ALICE.id()].head, before);
     assert!(has_post(&newer, &post) && has_post(&older, &post));
 }
+
+/// Make every saved log in this folder unreadable.
+fn spoil_logs(dir: &std::path::Path) {
+    for item in std::fs::read_dir(dir).unwrap() {
+        let path = item.unwrap().path();
+        if path.extension().is_some_and(|e| e == "jrnl") {
+            std::fs::write(&path, b"not a log").unwrap();
+        }
+    }
+}
+
+/// Heads that match what we read need no look at the log files. Reading
+/// them for every member on every sync made each sync take seconds.
+#[test]
+fn matching_heads_read_no_log_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = small_journal();
+    let entries = &journal.entries[1..];
+    let mut one = peer(&journal, entries, &[ALICE, BOB], &dir.path().join("one"));
+    let mut two = peer(&journal, entries, &[ALICE, BOB], &dir.path().join("two"));
+    spoil_logs(&dir.path().join("one/identities"));
+    spoil_logs(&dir.path().join("two/identities"));
+    let mut heads = 0;
+    run(&mut one, &mut two, |_, message| {
+        heads += usize::from(matches!(message, Message::LogHeads { .. }));
+    })
+    .unwrap();
+    assert!(heads > 0, "heads were sent");
+}
+
+/// A journal with a topic and a post, by members whose logs both hold.
+fn small_journal() -> Journal {
+    let mut journal = Journal::without_probation();
+    let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    journal.add_with_words(ALICE, &new_post(topic), &[topic], "hello");
+    journal
+}

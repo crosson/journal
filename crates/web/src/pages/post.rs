@@ -113,6 +113,7 @@ pub async fn post_page(
     let (Some(journal), Some(id)) = (site.journal(&journal), id_from_hex(&post)) else {
         return missing(&site);
     };
+    let journal = &journal;
     let asked = Ask::read(query.as_deref());
     let now = now_ms();
     let cache = journal.names.clone();

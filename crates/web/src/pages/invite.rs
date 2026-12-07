@@ -20,6 +20,7 @@ pub async fn invite_page(State(site): State<Arc<Site>>, Path(journal): Path<Stri
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
+    let journal = &journal;
     let base = &site.path;
     let id = id_to_hex(&journal.id);
     let sign_up = match site.writing {

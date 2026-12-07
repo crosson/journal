@@ -8,13 +8,13 @@ use journal_daemon::found::{Plan, Probation, Template, found};
 use journal_daemon::hex::id_to_hex;
 use journal_daemon::links;
 use journal_daemon::seed_store::{self, SeedState};
-use journal_daemon::write::writer_for;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::{JournalEntry, shared_journal};
 use crate::devices::renew_soon;
 use crate::state::AppState;
+use crate::writes::write_in;
 
 type Reply<T> = Result<T, String>;
 
@@ -88,11 +88,9 @@ fn first_invite(state: &AppState, id: &journal_core::Id) -> Reply<Option<String>
         return Ok(None);
     };
     let local = shared_journal(state, id)?;
-    let mut local = local
-        .lock()
-        .map_err(|_| "the journal stopped working".to_string())?;
-    let mut writer = writer_for(&mut local).map_err(|e| e.to_string())?;
-    let link = links::invite(&mut writer, FIRST_INVITE_USES, &node).map_err(|e| e.to_string())?;
+    let link = write_in(state, id, &local, |writer| {
+        links::invite(writer, FIRST_INVITE_USES, &node)
+    })?;
     Ok(Some(link))
 }
 

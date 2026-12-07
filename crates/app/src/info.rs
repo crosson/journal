@@ -3,11 +3,11 @@
 use journal_daemon::info::{JournalInfo, info};
 use journal_daemon::links;
 use journal_daemon::sign::now_ms;
-use journal_daemon::write::writer_for;
 use serde::Serialize;
 use tauri::State;
 
 use crate::state::AppState;
+use crate::writes::write_open;
 
 type Reply<T> = Result<T, String>;
 
@@ -54,9 +54,5 @@ pub async fn make_invite(state: State<'_, AppState>, uses: u16) -> Reply<String>
         .as_ref()
         .map(|s| s.node().id())
         .ok_or("sync isn't running, so no one could join through you")?;
-    let slot = state.slot();
-    let opened = slot.as_ref().ok_or("no journal is open")?;
-    let mut local = opened.local()?;
-    let mut writer = writer_for(&mut local).map_err(|e| e.to_string())?;
-    links::invite(&mut writer, uses, &node).map_err(|e| e.to_string())
+    write_open(&state, |writer| links::invite(writer, uses, &node))
 }

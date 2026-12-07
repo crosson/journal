@@ -21,7 +21,7 @@ use crate::wire::{Message, decode_message, encode_frame};
 
 mod schedule;
 
-pub use schedule::{Limits, MAX_TRIES, Peer, Schedule};
+pub use schedule::{Limits, MAX_TRIES, Peer, Schedule, wait_after};
 
 /// IDs per gossip message, to stay under gossip's message size.
 const IDS_PER_ANNOUNCE: usize = 100;
@@ -61,6 +61,25 @@ impl SyncSoon {
         if let Ok(mut schedule) = self.0.lock() {
             schedule.resync_all();
         }
+    }
+}
+
+/// Tells a public journal's gossip topic about new entries (SPEC §14.4).
+#[derive(Clone)]
+pub struct Announcer(GossipSender);
+
+impl Announcer {
+    /// Send in the background, so a caller holding a lock never waits.
+    /// A lost announce is harmless: the next re-sync fills the gap.
+    pub fn send(&self, ids: &[Id]) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let sender = self.0.clone();
+        let ids = ids.to_vec();
+        runtime.spawn(async move {
+            let _ = broadcast(&sender, &ids).await;
+        });
     }
 }
 
@@ -127,20 +146,16 @@ impl Live {
 
     /// Tell the topic about new entries we placed.
     pub async fn announce(&self, ids: &[Id]) -> Result<(), NetError> {
-        let Some(sender) = &self.sender else {
-            return Ok(());
-        };
-        for chunk in ids.chunks(IDS_PER_ANNOUNCE) {
-            let frame = encode_frame(&Message::Announce {
-                ids: chunk.to_vec(),
-            })
-            .map_err(NetError::Wire)?;
-            sender
-                .broadcast(frame[4..].to_vec().into())
-                .await
-                .map_err(|e| NetError::Stream(e.to_string()))?;
+        match &self.sender {
+            Some(sender) => broadcast(sender, ids).await,
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// A handle that announces, for code that doesn't hold this. None for
+    /// a private journal, which has no topic.
+    pub fn announcer(&self) -> Option<Announcer> {
+        self.sender.clone().map(Announcer)
     }
 
     /// Sync with every known peer at the next tick, not at the next timer.
@@ -181,6 +196,20 @@ impl Drop for Live {
             task.abort();
         }
     }
+}
+
+async fn broadcast(sender: &GossipSender, ids: &[Id]) -> Result<(), NetError> {
+    for chunk in ids.chunks(IDS_PER_ANNOUNCE) {
+        let frame = encode_frame(&Message::Announce {
+            ids: chunk.to_vec(),
+        })
+        .map_err(NetError::Wire)?;
+        sender
+            .broadcast(frame[4..].to_vec().into())
+            .await
+            .map_err(|e| NetError::Stream(e.to_string()))?;
+    }
+    Ok(())
 }
 
 fn lock<T>(shared: &Mutex<T>) -> Result<MutexGuard<'_, T>, NetError> {

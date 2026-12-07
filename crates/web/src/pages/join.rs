@@ -25,6 +25,7 @@ pub async fn join_page(State(site): State<Arc<Site>>, Path(journal): Path<String
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
+    let journal = &journal;
     let node = site.node;
     let link = read_journal(&site, journal, move |local| Ok(app_link(local, node))).await;
     let Ok(app_link) = link else {

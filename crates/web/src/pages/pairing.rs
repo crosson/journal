@@ -71,6 +71,7 @@ pub async fn key_check(
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
+    let journal = &journal;
     let Some(key) = read_key(&key) else {
         return missing(&site);
     };
@@ -224,6 +225,7 @@ pub async fn pair_page(State(site): State<Arc<Site>>, Path(journal): Path<String
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
+    let journal = &journal;
     let id = id_to_hex(&journal.id);
     let main = format!(
         "<h1 dir=\"auto\">Post from this browser</h1>\n\

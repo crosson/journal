@@ -12,14 +12,13 @@ use journal_daemon::quorum::{
 };
 use journal_daemon::read::{self, MemberItem, name_of};
 use journal_daemon::votes::{self, Approved, OpenProposal};
-use journal_daemon::write::writer_for;
 use journal_daemon::{DaemonError, json};
 use serde::Serialize;
 use tauri::State;
 
 use crate::commands::parse_id;
 use crate::state::{AppState, Opened};
-use crate::writes::parse_reason;
+use crate::writes::{parse_reason, write_in, write_open};
 
 type Reply<T> = Result<T, String>;
 
@@ -183,18 +182,15 @@ pub async fn propose_admin(
             reason: parse_reason(reason.as_deref().unwrap_or(""))?,
         },
     };
-    let slot = state.slot();
-    let opened = slot.as_ref().ok_or("no journal is open")?;
-    let mut local = opened.local()?;
-    let proposal = Proposal::new(local.store.id(), change).map_err(text)?;
-    let alone = approvals_needed(&local.store) == 0;
-    let mut writer = writer_for(&mut local).map_err(text)?;
-    if alone {
-        finish(&mut writer, &proposal, Vec::new()).map_err(text)?;
-        return Ok(true);
-    }
-    votes::propose(&mut writer, &proposal.facts(Vec::new())).map_err(text)?;
-    Ok(false)
+    write_open(&state, |writer| -> Result<bool, DaemonError> {
+        let proposal = Proposal::new(writer.store.id(), change)?;
+        if approvals_needed(writer.store) == 0 {
+            finish(writer, &proposal, Vec::new())?;
+            return Ok(true);
+        }
+        votes::propose(writer, &proposal.facts(Vec::new()))?;
+        Ok(false)
+    })
 }
 
 /// Say yes to a proposal in the journal. Returns true when your yes made
@@ -202,11 +198,7 @@ pub async fn propose_admin(
 #[tauri::command]
 pub async fn approve_vote(state: State<'_, AppState>, id: String) -> Reply<bool> {
     let id = parse_id(&id)?;
-    let slot = state.slot();
-    let opened = slot.as_ref().ok_or("no journal is open")?;
-    let mut local = opened.local()?;
-    let mut writer = writer_for(&mut local).map_err(text)?;
-    let did = votes::approve(&mut writer, &id).map_err(text)?;
+    let did = write_open(&state, |writer| votes::approve(writer, &id))?;
     Ok(matches!(did, Approved::Done(_)))
 }
 
@@ -214,11 +206,7 @@ pub async fn approve_vote(state: State<'_, AppState>, id: String) -> Reply<bool>
 #[tauri::command]
 pub async fn cancel_vote(state: State<'_, AppState>, id: String) -> Reply<()> {
     let id = parse_id(&id)?;
-    let slot = state.slot();
-    let opened = slot.as_ref().ok_or("no journal is open")?;
-    let mut local = opened.local()?;
-    let mut writer = writer_for(&mut local).map_err(text)?;
-    votes::cancel(&mut writer, &id).map_err(text)?;
+    write_open(&state, |writer| votes::cancel(writer, &id))?;
     Ok(())
 }
 
@@ -286,11 +274,9 @@ pub async fn finish_proposal(state: State<'_, AppState>, block: String) -> Reply
         .iter()
         .filter_map(|a| read_approval(&proposal, a).ok())
         .collect();
-    {
-        let mut local = opened.local()?;
-        let mut writer = writer_for(&mut local).map_err(text)?;
-        finish(&mut writer, &proposal, approvals).map_err(text)?;
-    }
+    write_in(&state, &opened.id, &opened.local, |writer| {
+        finish(writer, &proposal, approvals)
+    })?;
     drop_proposal(opened, &block)
 }
 

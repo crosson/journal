@@ -100,6 +100,7 @@ pub async fn prepare(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.prepares, address) {
         return answer;
     }
@@ -140,6 +141,7 @@ pub async fn hand_in(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.hand_ins, address) {
         return answer;
     }
@@ -159,10 +161,8 @@ pub async fn hand_in(
     })
     .await;
     match taken {
-        Ok(went) => {
-            if let Some(sync) = &journal.sync_soon {
-                sync.ask();
-            }
+        Ok((id, went)) => {
+            journal.announce(&[id]);
             let held = went == HandedIn::Held;
             json(StatusCode::OK, &HandInAnswer { held })
         }
@@ -172,12 +172,12 @@ pub async fn hand_in(
 
 /// The journal, if this is a write request we take: writing is on, it
 /// comes from our own pages, and it is JSON of a size we take.
-pub(super) fn writable<'a>(
-    site: &'a Site,
+pub(super) fn writable(
+    site: &Site,
     journal: &str,
     headers: &HeaderMap,
     body: &Bytes,
-) -> Result<&'a Shown, Box<Response>> {
+) -> Result<Arc<Shown>, Box<Response>> {
     if site.writing == Writing::Off {
         return Err(Box::new(missing(site)));
     }
@@ -372,6 +372,7 @@ pub async fn write_page(
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
+    let journal = &journal;
     if let Some((id, star)) = query.as_deref().and_then(read_entry) {
         return entry_page(&site, journal, id, star).await;
     }

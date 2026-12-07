@@ -14,6 +14,13 @@ pub type Peer = [u8; NODE_ID_LEN];
 /// Tries per announce: the peer that passed it on may still be fetching it.
 pub const MAX_TRIES: u8 = 3;
 
+/// The wait after this many misses in a row: `first`, then twice as long
+/// each time, never more than `longest`.
+pub fn wait_after(misses: u32, first: Duration, longest: Duration) -> Duration {
+    let doublings = misses.saturating_sub(1).min(16);
+    first.saturating_mul(1 << doublings).min(longest)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// Gap between two syncs with one peer.
@@ -142,12 +149,11 @@ impl Schedule {
     /// We couldn't reach this peer `misses` times in a row: wait before the
     /// next try, twice as long each time, up to `max_wait` (SPEC §14.2).
     pub fn missed(&mut self, peer: Peer, misses: u8, now: Instant) {
-        let doublings = u32::from(misses.saturating_sub(1)).min(16);
-        let wait = self
-            .limits
-            .retry_after
-            .saturating_mul(1 << doublings)
-            .min(self.limits.max_wait);
+        let wait = wait_after(
+            u32::from(misses),
+            self.limits.retry_after,
+            self.limits.max_wait,
+        );
         self.backoff.insert(peer, now + wait);
     }
 

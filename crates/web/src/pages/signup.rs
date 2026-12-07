@@ -87,6 +87,7 @@ pub async fn signup_page(State(site): State<Arc<Site>>, Path(journal): Path<Stri
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
+    let journal = &journal;
     let open = read_journal(&site, journal, |local| {
         Ok(local.store.state().current().knobs.admission == Admission::Open)
     })
@@ -178,6 +179,7 @@ pub async fn prepare(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.prepares, visitor.0) {
         return answer;
     }
@@ -218,6 +220,7 @@ pub async fn prepare_admit(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.prepares, visitor.0) {
         return answer;
     }
@@ -252,6 +255,7 @@ pub async fn hand_in(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.signups, visitor.0) {
         return answer;
     }
@@ -266,14 +270,16 @@ pub async fn hand_in(
     })
     .await;
     match taken {
-        Ok((identity, went)) => {
+        Ok(taken) => {
             refresh_identities(&site).await;
+            journal.announce(&[taken.admit]);
+            // The new identity log isn't announced; a sync carries it.
             if let Some(sync) = &journal.sync_soon {
                 sync.ask();
             }
             let answer = JoinAnswer {
-                identity: id_to_hex(&identity),
-                held: went == HandedIn::Held,
+                identity: id_to_hex(&taken.identity),
+                held: taken.went == HandedIn::Held,
             };
             json(StatusCode::OK, &answer)
         }

@@ -68,12 +68,7 @@ fn as_person<'a>(
     who: Person,
     key: &'a journal_core::SecretKey,
 ) -> Writer<'a> {
-    Writer {
-        store,
-        identities: &journal.identities,
-        author: who.id(),
-        device: key,
-    }
+    Writer::new(store, &journal.identities, who.id(), key)
 }
 
 fn role_of(store: &JournalStore, who: Person) -> Option<&'static str> {

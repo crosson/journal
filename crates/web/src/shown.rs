@@ -5,7 +5,7 @@ use journal_core::Id;
 use journal_daemon::hex::digest_hex;
 use journal_daemon::info::description_of;
 use journal_daemon::server::Served;
-use journal_sync::live::SyncSoon;
+use journal_sync::live::{Announcer, SyncSoon};
 use journal_sync::net::Shared;
 
 use crate::names::NameCache;
@@ -18,8 +18,19 @@ pub struct Shown {
     /// The journal itself, shared with sync.
     pub local: Shared,
     pub names: NameCache,
-    /// Asks sync to share a new entry right away. None in tests.
+    /// Asks sync to share a new identity log right away. None in tests.
     pub sync_soon: Option<SyncSoon>,
+    /// Tells peers about a new entry (SPEC §14.4). None in tests.
+    pub announcer: Option<Announcer>,
+}
+
+impl Shown {
+    /// Tell peers about entries a browser just handed in.
+    pub fn announce(&self, ids: &[Id]) {
+        if let Some(announcer) = &self.announcer {
+            announcer.send(ids);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -63,5 +74,6 @@ fn pick_one(served: &[Served], id: &Id) -> Result<Shown, String> {
         local: found.local.clone(),
         names: NameCache::default(),
         sync_soon: None,
+        announcer: None,
     })
 }

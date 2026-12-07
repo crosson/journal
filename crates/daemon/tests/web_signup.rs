@@ -123,8 +123,10 @@ fn a_browser_signs_up_joins_and_can_post() {
     let mut local = local(&setup);
     let me = browser(1);
     let prepared = prepare(&local, &keys(&me), now_ms()).unwrap();
-    let (identity, went) = hand_in(&mut local, &signed(&me, &prepared), now_ms()).unwrap();
-    assert_eq!(went, HandedIn::Shown);
+    let taken = hand_in(&mut local, &signed(&me, &prepared), now_ms()).unwrap();
+    assert_eq!(taken.went, HandedIn::Shown);
+    assert_eq!(taken.admit, prepared.admit.id);
+    let identity = taken.identity;
     assert_eq!(identity, prepared.inception.id);
     assert!(local.identities.contains_key(&identity));
     assert!(local.store.state().current().is_member(&identity));
@@ -249,7 +251,9 @@ fn an_old_prepared_cert_runs_out_the_same() {
 /// Sign up `me`; returns the identity and the end of its log (the cert).
 fn signed_up(local: &mut Local, me: &Browser) -> (Id, Id, Id) {
     let prepared = prepare(local, &keys(me), now_ms()).unwrap();
-    let (identity, _) = hand_in(local, &signed(me, &prepared), now_ms()).unwrap();
+    let identity = hand_in(local, &signed(me, &prepared), now_ms())
+        .unwrap()
+        .identity;
     (identity, prepared.cert.id, prepared.admit.id)
 }
 
@@ -430,7 +434,9 @@ fn a_newcomer_signs_up_with_an_invite() {
         cert: first.cert,
         admit,
     };
-    let (joined, _) = hand_in(&mut local, &signed(&me, &made), now_ms()).unwrap();
+    let joined = hand_in(&mut local, &signed(&me, &made), now_ms())
+        .unwrap()
+        .identity;
     assert!(local.store.state().current().is_member(&joined));
 }
 
@@ -516,7 +522,9 @@ fn someone_on_the_web_makes_an_invite_that_works() {
         cert: first.cert,
         admit,
     };
-    let (joined, _) = hand_in(&mut local, &signed(&friend, &all), now_ms()).unwrap();
+    let joined = hand_in(&mut local, &signed(&friend, &all), now_ms())
+        .unwrap()
+        .identity;
     assert!(local.store.state().current().is_member(&joined));
 }
 

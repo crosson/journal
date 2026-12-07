@@ -217,7 +217,7 @@ async fn hanging_up_does_not_give_the_turn_back_early() {
     let (_dir, site, club) = club(|open, topic| {
         post(open, topic, "Hello", "words");
     });
-    let local = site.journals[0].local.clone();
+    let local = site.journals()[0].local.clone();
     let held = std::thread::spawn({
         let local = local.clone();
         move || {

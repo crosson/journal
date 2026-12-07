@@ -165,7 +165,8 @@ async fn new_posts_show_at_once() {
     let before = ask(&site, &format!("GET {club}")).await;
     assert!(before.contains("No posts here."));
     {
-        let mut local = site.journals[0].local.lock().unwrap();
+        let shared = site.journals()[0].local.clone();
+        let mut local = shared.lock().unwrap();
         let talk = journal_daemon::read::topics(&local.store).unwrap()[0].id;
         let mut writer = writer_for(&mut local).unwrap();
         content::post(&mut writer, &talk, "Fresh", "words", &[]).unwrap();
@@ -201,7 +202,7 @@ async fn what_is_not_there_is_not_found() {
 #[tokio::test]
 async fn a_journal_that_crashed_says_little() {
     let (_dir, site, club) = club("", |_| {});
-    let local = site.journals[0].local.clone();
+    let local = site.journals()[0].local.clone();
     let _ = std::thread::spawn(move || {
         let _held = local.lock().unwrap();
         panic!("on purpose");

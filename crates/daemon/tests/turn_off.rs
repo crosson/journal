@@ -72,12 +72,12 @@ fn reopen(setup: &Setup) -> OpenJournal {
 }
 
 fn browser_posts(setup: &Setup, open: &mut OpenJournal, title: &str) -> Result<Id, DaemonError> {
-    let mut writer = Writer {
-        store: &mut open.store,
-        identities: &open.identities,
-        author: open.me.id,
-        device: &setup.browser,
-    };
+    let mut writer = Writer::new(
+        &mut open.store,
+        &open.identities,
+        open.me.id,
+        &setup.browser,
+    );
     content::post(&mut writer, &setup.topic, title, "words", &[])
 }
 

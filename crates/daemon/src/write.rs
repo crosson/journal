@@ -23,28 +23,47 @@ pub struct Writer<'a> {
     pub identities: &'a Identities,
     pub author: Id,
     pub device: &'a SecretKey,
+    /// Entries placed through this writer, so they can be announced.
+    pub wrote: Vec<Id>,
+}
+
+impl<'a> Writer<'a> {
+    pub fn new(
+        store: &'a mut JournalStore,
+        identities: &'a Identities,
+        author: Id,
+        device: &'a SecretKey,
+    ) -> Writer<'a> {
+        Writer {
+            store,
+            identities,
+            author,
+            device,
+            wrote: Vec::new(),
+        }
+    }
 }
 
 impl OpenJournal {
     pub fn writer(&mut self) -> Writer<'_> {
-        Writer {
-            store: &mut self.store,
-            identities: &self.identities,
-            author: self.me.id,
-            device: &self.me.device,
-        }
+        Writer::new(
+            &mut self.store,
+            &self.identities,
+            self.me.id,
+            &self.me.device,
+        )
     }
 }
 
 /// A writer for a journal sync holds. Only works where you are known.
 pub fn writer_for(local: &mut Local) -> Result<Writer<'_>, DaemonError> {
     let me = local.me.as_ref().ok_or(DaemonError::NoIdentity)?;
-    Ok(Writer {
-        store: &mut local.store,
-        identities: &local.identities,
-        author: me.identity,
-        device: &me.device,
-    })
+    Ok(Writer::new(
+        &mut local.store,
+        &local.identities,
+        me.identity,
+        &me.device,
+    ))
 }
 
 /// Sign an entry as you, add it, and return its ID. It must be accepted.
@@ -94,7 +113,10 @@ pub fn write_at(
         .store
         .add_batch(&[signed.entry], &bodies, writer.identities)?;
     match batch.entries.first() {
-        Some(Verdict::Accepted) => Ok(id),
+        Some(Verdict::Accepted) => {
+            writer.wrote.push(id);
+            Ok(id)
+        }
         Some(Verdict::Refused(error)) => Err(DaemonError::Refused(*error)),
         _ => Err(DaemonError::NotAccepted),
     }
