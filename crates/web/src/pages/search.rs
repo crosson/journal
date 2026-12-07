@@ -82,6 +82,7 @@ pub async fn search_page(
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
+    let journal = &journal;
     let ask = Ask::read(query.as_deref());
     let response = match ask.text.is_empty() {
         true => page(&site, "Search", &journal_head(&site, journal, false, "")),

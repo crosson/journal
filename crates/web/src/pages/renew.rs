@@ -53,6 +53,7 @@ pub async fn prepare(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.prepares, address) {
         return answer;
     }
@@ -96,6 +97,7 @@ pub async fn hand_in(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.hand_ins, address) {
         return answer;
     }

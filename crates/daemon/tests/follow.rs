@@ -6,7 +6,7 @@
 use std::fs;
 use std::net::SocketAddr;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iroh::endpoint::{Connection, presets};
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
@@ -14,10 +14,12 @@ use iroh::{Endpoint, TransportAddr};
 use journal_core::{Id, Seed, SignedEnvelope};
 use journal_daemon::journals::{self, folder_for};
 use journal_daemon::links::{Link, read_link, share_link};
+use journal_daemon::node_key::node_key;
 use journal_daemon::peer::Via;
 use journal_daemon::server::Server;
+use journal_daemon::unreached::LONGEST_WAIT;
 use journal_daemon::write::writer_for;
-use journal_daemon::{DaemonError, Home, Network, PeerAddr, content, found, read};
+use journal_daemon::{DaemonError, Home, Network, PeerAddr, content, found, node_id, read};
 use journal_store::IdentityStore;
 use journal_sync::net::ALPN;
 use journal_sync::wire::{Message, encode_frame};
@@ -208,8 +210,9 @@ impl ProtocolHandler for Rogue {
     }
 }
 
-/// What following it from a rogue peer gives.
-async fn follow_from_rogue(private: bool) -> (Result<(), DaemonError>, bool) {
+/// What following it from a rogue peer gives, whether anything was saved,
+/// and whether it was kept to try again.
+async fn follow_from_rogue(private: bool) -> (Result<(), DaemonError>, bool, bool) {
     let dir = tempfile::tempdir().unwrap();
     let alice_home = home(&dir.path().join("alice"));
     let id = founded(&alice_home, private);
@@ -250,24 +253,26 @@ async fn follow_from_rogue(private: bool) -> (Result<(), DaemonError>, bool) {
     let mut gate = start(&gate_home).await;
     let result = gate.follow(&gate_home, &link, Some(Via::Peer(peer))).await;
     let left = folder_for(&gate_home, &id).exists();
-    (result, left)
+    let kept = !gate.unreached().is_empty();
+    (result, left, kept)
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_journal_from_a_rogue_member_is_refused() {
-    let (result, left) = follow_from_rogue(true).await;
+    let (result, left, kept) = follow_from_rogue(true).await;
     assert!(
         matches!(result, Err(DaemonError::PrivateJournal)),
         "{result:?}"
     );
     assert!(!left, "nothing saved");
+    assert!(!kept, "waiting won't make it public");
 }
 
 /// The rogue's start is good enough for a public journal, so the test
 /// above fails only because it is private. The sync after it goes wrong.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_first_sync_leaves_nothing() {
-    let (result, left) = follow_from_rogue(false).await;
+    let (result, left, _) = follow_from_rogue(false).await;
     assert!(matches!(result, Err(DaemonError::Network(_))), "{result:?}");
     assert!(!left, "nothing saved");
 }
@@ -284,4 +289,78 @@ async fn a_private_journal_marked_as_followed_does_not_open() {
     assert!(server.journal(&id).is_none());
     assert_eq!(server.problems.len(), 1);
     server.close(&home).await.unwrap();
+}
+
+/// A free UDP port on this machine, for a node that starts later.
+fn free_port() -> u16 {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    socket.local_addr().unwrap().port()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peer_that_comes_online_late_is_still_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let alice_home = home(&dir.path().join("alice"));
+    let id = founded(&alice_home, false);
+    let alice_node = node_id(&node_key(&alice_home).unwrap());
+    let port = free_port();
+    let alice_at = PeerAddr {
+        id: alice_node,
+        addr: Some(SocketAddr::from(([127, 0, 0, 1], port))),
+    };
+    let link = Link {
+        journal: id,
+        secret: None,
+        peers: vec![alice_node],
+        entry: None,
+        from: None,
+        snapshot: None,
+    };
+    let gate_home = home(&dir.path().join("gate"));
+    let mut gate = start(&gate_home).await;
+
+    // Alice is offline: the follow fails, and is kept to try again.
+    let first = gate
+        .follow(&gate_home, &link, Some(Via::Peer(alice_at)))
+        .await;
+    assert!(matches!(first, Err(DaemonError::Network(_))), "{first:?}");
+    assert_eq!(gate.unreached().len(), 1);
+    assert!(gate.journal(&id).is_none());
+
+    // Not before its wait is over.
+    assert!(
+        gate.retry_follows(&gate_home, Instant::now())
+            .await
+            .is_empty()
+    );
+
+    let alice = Server::start(&alice_home, Network::Lan { port })
+        .await
+        .unwrap();
+    let later = Instant::now() + LONGEST_WAIT;
+    let reached = gate.retry_follows(&gate_home, later).await;
+    assert_eq!(reached, vec![id]);
+    assert!(gate.unreached().is_empty());
+    catch_up(&alice, &gate, &id).await;
+    gate.close(&gate_home).await.unwrap();
+    alice.close(&alice_home).await.unwrap();
+}
+
+/// A private journal's peer says the same as one that doesn't hold the
+/// journal yet, like a seed still fetching it. So it is asked again later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peer_that_wont_share_is_asked_again_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let alice_home = home(&dir.path().join("alice"));
+    let id = founded(&alice_home, true);
+    let alice = start(&alice_home).await;
+    let gate_home = home(&dir.path().join("gate"));
+    let mut gate = start(&gate_home).await;
+    let link = link_to(&alice, &id);
+    let went = gate.follow(&gate_home, &link, via(&alice)).await;
+    assert!(matches!(went, Err(DaemonError::Network(_))), "{went:?}");
+    assert_eq!(gate.unreached().len(), 1);
+    assert!(!folder_for(&gate_home, &id).exists());
+    gate.close(&gate_home).await.unwrap();
+    alice.close(&alice_home).await.unwrap();
 }

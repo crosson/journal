@@ -13,7 +13,9 @@ use journal_daemon::sign::now_ms;
 use journal_store::JournalStore;
 
 use super::parts::{note_html, post_meta};
-use super::{Site, app_link, journal_head, missing, page, read_journal, trouble, write_link};
+use super::{
+    Site, app_link, journal_head, missing, not_reached, page, read_journal, trouble, write_link,
+};
 use crate::html::escape;
 use crate::listing::{Listing, SORTS};
 use crate::names::Names;
@@ -54,8 +56,12 @@ async fn posts_page(
     query: Option<String>,
 ) -> Response {
     let Some(journal) = site.journal(journal) else {
-        return missing(site);
+        return match id_from_hex(journal) {
+            Some(id) if site.waiting().contains(&id) => not_reached(site),
+            _ => missing(site),
+        };
     };
+    let journal = &journal;
     let listing = Listing::read(query.as_deref());
     let now = now_ms();
     let cache = journal.names.clone();

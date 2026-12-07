@@ -6,7 +6,7 @@
 mod support;
 
 use journal_core::{Id, Seed};
-use journal_daemon::hex::digest_hex;
+use journal_daemon::hex::{digest_hex, id_to_hex};
 use journal_daemon::server::Server;
 use journal_daemon::{Home, Network, journals};
 use journal_web::keyless::must_hold_no_keys;
@@ -159,4 +159,37 @@ fn a_data_folder_with_keys_is_refused() {
 
     journals::create(&home, &Seed::from_bytes([7; 32]), "Club", false).unwrap();
     assert!(must_hold_no_keys(&home).is_err(), "a device key");
+}
+
+#[tokio::test]
+async fn a_journal_not_reached_yet_says_so_until_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = home(dir.path());
+    let open = new_journal(&home, "Late Club", "Here at last");
+    let id = open.store.id();
+    let site = site("", Vec::new());
+    site.set_waiting(vec![id]);
+    let front = ask(&site, "GET /").await;
+    assert!(front.contains("Not reached yet"), "{front}");
+    assert!(!front.contains("There are no journals here yet."));
+    let page = ask(&site, &format!("GET /j/{}", id_to_hex(&id))).await;
+    assert!(page.starts_with("HTTP/1.1 503"), "{page}");
+    assert!(page.contains("Not reached yet"), "{page}");
+
+    // Reached: shown like any other, and no longer waiting.
+    site.show(shown(&home, "Late Club", open));
+    let front = ask(&site, "GET /").await;
+    assert!(front.contains("Late Club"), "{front}");
+    assert!(!front.contains("Not reached yet"), "{front}");
+    let page = ask(&site, &format!("GET /j/{}", id_to_hex(&id))).await;
+    assert!(page.starts_with("HTTP/1.1 200"), "{page}");
+}
+
+#[tokio::test]
+async fn a_journal_not_listed_is_still_not_found() {
+    let site = site("", Vec::new());
+    site.set_waiting(vec![Id::hash_of(b"listed")]);
+    let other = id_to_hex(&Id::hash_of(b"not listed"));
+    let page = ask(&site, &format!("GET /j/{other}")).await;
+    assert!(page.starts_with("HTTP/1.1 404"), "{page}");
 }

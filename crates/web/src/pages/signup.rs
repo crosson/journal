@@ -87,6 +87,7 @@ pub async fn signup_page(State(site): State<Arc<Site>>, Path(journal): Path<Stri
     let Some(journal) = site.journal(&journal) else {
         return missing(&site);
     };
+    let journal = &journal;
     let open = read_journal(&site, journal, |local| {
         Ok(local.store.state().current().knobs.admission == Admission::Open)
     })
@@ -178,6 +179,7 @@ pub async fn prepare(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.prepares, visitor.0) {
         return answer;
     }
@@ -218,6 +220,7 @@ pub async fn prepare_admit(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.prepares, visitor.0) {
         return answer;
     }
@@ -252,6 +255,7 @@ pub async fn hand_in(
         Ok(journal) => journal,
         Err(answer) => return *answer,
     };
+    let journal = &journal;
     if let Some(answer) = take_turn(&site.signups, visitor.0) {
         return answer;
     }

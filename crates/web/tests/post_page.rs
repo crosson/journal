@@ -323,7 +323,7 @@ async fn a_new_name_shows_at_once() {
     for name in ["Sam", "Samuel"] {
         let seed = Seed::from_bytes([7; 32]);
         me::set_profile(&home, &seed, &mine, Some(name), None).unwrap();
-        let local = &served.site.journals[0].local;
+        let local = &served.site.journals()[0].local;
         local.lock().unwrap().store.profile_changed();
         let page = served.get("").await;
         assert!(page.contains(&format!("<bdi>{name}</bdi>")), "{page}");

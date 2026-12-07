@@ -21,7 +21,7 @@ use crate::wire::{Message, decode_message, encode_frame};
 
 mod schedule;
 
-pub use schedule::{Limits, MAX_TRIES, Peer, Schedule};
+pub use schedule::{Limits, MAX_TRIES, Peer, Schedule, wait_after};
 
 /// IDs per gossip message, to stay under gossip's message size.
 const IDS_PER_ANNOUNCE: usize = 100;

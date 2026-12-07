@@ -71,8 +71,9 @@ never one that holds your seed or keys.
 journal-web /etc/journal-web.conf
 ```
 
-If a journal could not be fetched, check that its peers are online, then
-start `journal-web` again.
+If a journal could not be fetched yet, the site says "Not reached yet"
+and keeps trying, waiting longer each time (up to 10 minutes). Check that
+its peers are online. There is no need to restart.
 
 To keep it running on Linux, save this as
 `/etc/systemd/system/journal-web.service`, then run

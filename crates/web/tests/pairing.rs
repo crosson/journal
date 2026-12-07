@@ -115,7 +115,8 @@ fn a_cert_past_its_end_has_run_out() {
     let setup = setup();
     pair(&setup);
     let site = site_now(&setup);
-    let local = site.journals[0].local.lock().unwrap();
+    let shared = site.journals()[0].local.clone();
+    let local = shared.lock().unwrap();
     let names = Default::default();
     let soon = check_key(&local, &names, &setup.journal, &browser(), now_ms());
     let later = check_key(

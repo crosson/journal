@@ -20,6 +20,7 @@ use crate::node::{Network, Node, PeerAddr};
 use crate::node_key::node_key;
 use crate::peer::Via;
 use crate::put_away;
+use crate::unreached::{Unreached, UnreachedList};
 
 /// One journal being served.
 pub struct Served {
@@ -39,6 +40,8 @@ pub struct Server {
     pub problems: Vec<String>,
     /// When every journal was served, so a quiet start isn't called offline.
     pub started: Instant,
+    /// Journals to follow that no peer answered for yet.
+    unreached: UnreachedList,
 }
 
 impl Server {
@@ -54,6 +57,7 @@ impl Server {
             served: Vec::new(),
             problems: Vec::new(),
             started: Instant::now(),
+            unreached: UnreachedList::default(),
         };
         for info in put_away::shown(home)? {
             if let Err(error) = server.add(home, &info.id, &info.name).await {
@@ -91,6 +95,7 @@ impl Server {
     }
 
     /// Follow a public journal, if we don't serve it yet, and serve it.
+    /// If no peer answers, it is tried again later: see `retry_follows`.
     pub async fn follow(
         &mut self,
         home: &Home,
@@ -100,8 +105,44 @@ impl Server {
         if self.journal(&link.journal).is_some() {
             return Ok(());
         }
+        let followed = self.follow_now(home, link, via).await;
+        match &followed {
+            Err(DaemonError::Network(why)) => {
+                self.unreached
+                    .missed(link, via, why.clone(), Instant::now());
+            }
+            // Reached, or something waiting won't fix.
+            _ => self.unreached.remove(&link.journal),
+        }
+        followed
+    }
+
+    async fn follow_now(
+        &mut self,
+        home: &Home,
+        link: &Link,
+        via: Option<Via>,
+    ) -> Result<(), DaemonError> {
         let name = follow::follow_online(home, link, via, &self.node).await?;
         self.add(home, &link.journal, &name).await
+    }
+
+    /// Journals to follow that no peer answered for yet.
+    pub fn unreached(&self) -> &[Unreached] {
+        self.unreached.all()
+    }
+
+    /// Try again each journal not reached yet whose wait is over at `now`.
+    /// Returns the ones now served.
+    pub async fn retry_follows(&mut self, home: &Home, now: Instant) -> Vec<Id> {
+        let mut reached = Vec::new();
+        for waiting in self.unreached.due(now) {
+            let journal = waiting.journal();
+            if self.follow(home, &waiting.link, waiting.via).await.is_ok() {
+                reached.push(journal);
+            }
+        }
+        reached
     }
 
     /// Stop serving a journal, saving who we met there first.
