@@ -184,8 +184,9 @@ impl Fetch {
                 continue;
             };
             let known = known.head;
-            let ours = local.identity_store.entries(&head.identity)?;
-            let behind = !ours.iter().any(|e| e.id == head.head);
+            // Same head as we read: we hold it. Reading the log file to
+            // check, for every member on every sync, was too slow.
+            let behind = known != head.head && !holds(local, head)?;
             let lacks_profile =
                 head.profile && local.identity_store.profile_body(&head.identity)?.is_none();
             if behind || lacks_profile {
@@ -232,6 +233,12 @@ impl Fetch {
 
 /// Journals share the identity folder, so another one's sync may have
 /// saved a newer log than this one has read.
+/// Does our saved copy of this log hold the peer's head?
+fn holds(local: &Local, head: &LogHead) -> Result<bool, SessionError> {
+    let ours = local.identity_store.entries(&head.identity)?;
+    Ok(ours.iter().any(|e| e.id == head.head))
+}
+
 pub(super) fn load_newer_logs(local: &mut Local) -> Result<(), SessionError> {
     let newer = local.identity_store.load_all()?;
     if newer != local.identities {
