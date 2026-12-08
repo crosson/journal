@@ -75,3 +75,10 @@ path = "fuzz_targets/settings.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "journal_file"
+path = "fuzz_targets/journal_file.rs"
+test = false
+doc = false
+bench = false

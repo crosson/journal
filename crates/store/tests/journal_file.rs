@@ -379,3 +379,28 @@ fn a_bad_last_record_in_a_big_file_is_trimmed() {
     assert!(opened.trimmed);
     assert_eq!(file_len(&path), record_start(&list, list.len() - 1));
 }
+
+#[test]
+fn read_bytes_matches_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = path_in(&dir);
+    let list = entries(3);
+    write_file(&path, &list);
+    let whole = fs::read(&path).unwrap();
+    let end = record_start(&list, 3);
+    assert_eq!(
+        JournalFile::read_bytes(&whole).unwrap(),
+        (list.clone(), end)
+    );
+
+    let cut = &whole[..end as usize - 5];
+    let good_end = record_start(&list, 2);
+    assert_eq!(
+        JournalFile::read_bytes(cut).unwrap(),
+        (list[..2].to_vec(), good_end)
+    );
+    assert!(matches!(
+        JournalFile::read_bytes(b"JRN"),
+        Err(StoreError::NotAJournalFile)
+    ));
+}
