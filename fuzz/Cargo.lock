@@ -108,6 +108,7 @@ dependencies = [
  "blake2",
  "cpufeatures 0.3.1",
  "password-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -182,6 +183,7 @@ checksum = "4559bb9225f8401dcea601cf8dc9ed81ea0dadd9cf7755fdefdd93ef7961e19e"
 dependencies = [
  "bitcoin_hashes",
  "unicode-normalization",
+ "zeroize",
 ]
 
 [[package]]
@@ -294,6 +296,7 @@ dependencies = [
  "cipher 0.5.2",
  "cpufeatures 0.3.1",
  "rand_core",
+ "zeroize",
 ]
 
 [[package]]
@@ -306,6 +309,7 @@ dependencies = [
  "chacha20",
  "cipher 0.5.2",
  "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -1583,6 +1587,7 @@ dependencies = [
  "bip39",
  "blake3",
  "ed25519-dalek",
+ "zeroize",
 ]
 
 [[package]]
