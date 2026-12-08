@@ -110,7 +110,6 @@ pub fn starred(local: &Local, check: &KeyCheck, post: &Id) -> Option<bool> {
     Some(local.store.viewer().starred(post, &id))
 }
 
-/// Lowercase hex of a real Ed25519 key, or nothing.
 pub fn check_key(
     local: &Local,
     names: &Names,
