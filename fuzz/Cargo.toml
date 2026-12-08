@@ -82,3 +82,10 @@ path = "fuzz_targets/journal_file.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "journal_rules"
+path = "fuzz_targets/journal_rules.rs"
+test = false
+doc = false
+bench = false
