@@ -1,0 +1,7 @@
+data = /tmp/x
+writing = paired
+public = 
+ad_top = /x
+ad_side = /y
+ad_bottom = /z
+footer = /f

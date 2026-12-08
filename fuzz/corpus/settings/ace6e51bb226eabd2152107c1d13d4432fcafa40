@@ -1,0 +1,8 @@
+# a sitmname = RC H0.0
+port = 8080
+path = /forum/
+data = /tmp/x
+journals = jrnl:010000000000000000000000000000000000000000000000000000000000000000?pe^r= 8080
+path = /forum/
+data = /tmp/x
+journals = jrnl:010000ic = httom/

@@ -1,0 +1,68 @@
+data =
+ad_side = 00000
+connections = 256
+connections_each = 0000
+connections = 256
+connections_each = 0
+css =00000000000
+connections = 256
+connections_each = 0
+css = 0000000000200<0
+connections = 256
+connections_each = 0
+css =cti_side = 0000000000000000000
+connections = 00000020000
+connections = 20000
+data =
+ad_side = 0000000000000000000
+connections = 256
+connections_each = 0000
+connections = 256
+connections_each = 0
+css =00000000000
+connections = 256
+connections_each = 0
+css = 0000000000000200<0
+connections = 50
+css =0000008=
+ad_side = 0000000000000000000
+connections = 00000020000
+connections = 20000
+connections = 256
+connections_each = 0000
+connections = 256
+connections_each = 0
+css = 00000000000002000
+connections = 256
+connections_each = 0
+css =0800000= 0
+css  = 00000000000000
+connections = 256
+connections_each = 0
+css =0 = 256
+connections_each = 0000
+connections = 256
+connections_each = 0
+css =00000000000
+connections = 256
+connections_each = 0
+css = 0000000000
+connections = 00000020000
+connections = 20000
+data =ide = 0000000000000000000
+connections = 256
+connections_each = 0000
+connections = 256
+connections_each = 0
+css =00000000000
+connections = 256
+connections_each = 0
+css = 000<0
+connections = 25
+css =0000008=
+ad_side = 0000000000000000000
+connections = 00000020000
+connections = 20000
+connections = 2560000020000
+connections = 256
+connections_each necta

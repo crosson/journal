@@ -1,0 +1,20 @@
+# a sit = 8080
+path = /forum/
+data = =/10
+path = /forum/
+data = 127.0.0.1rnals
+data = =/10.0
+port = 8080
+path = /forum/
+data = /1rnals = jrnl:0100s = 08080
+path = /forum/
+data = =/10.0
+port = 8080
+path = /forum/
+data = /127.0.0.1s
+data = =/10.0
+port = 8080
+path = /forum/
+data = /127.0.0.1rnals = j
+port = 8080
+pa = jrnl:/
