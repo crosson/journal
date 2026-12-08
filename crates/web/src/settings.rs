@@ -138,7 +138,15 @@ impl Settings {
             Some(path) => std::fs::read_to_string(path)
                 .map_err(|_| SettingsError::NoFile(path.display().to_string()))?,
         };
-        read(&text, env)
+        Settings::from_text(&text, env)
+    }
+
+    /// Read settings from text already in hand, then the variables.
+    pub fn from_text(
+        text: &str,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Result<Settings, SettingsError> {
+        read(text, env)
     }
 }
 
