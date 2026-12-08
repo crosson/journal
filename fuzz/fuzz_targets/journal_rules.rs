@@ -18,6 +18,7 @@ use libfuzzer_sys::arbitrary::{Result, Unstructured};
 use libfuzzer_sys::fuzz_target;
 use std::sync::OnceLock;
 
+/// Kept under `DEVICES`: each entry may use up one of Alice's devices.
 const MOST_ENTRIES: usize = 40;
 /// Signing everyone's identity logs is slow, so the forum is made once.
 static START: OnceLock<(Journal, Vec<Id>)> = OnceLock::new();
