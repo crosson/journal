@@ -115,7 +115,9 @@ fn log_of(entry: &SignedEnvelope) -> Option<Id> {
 
 fn id_from_file_name(name: &str) -> Option<Id> {
     let hex = name.strip_suffix(".jrnl")?;
-    if !hex.len().is_multiple_of(2) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    // Lowercase only, as `path_for` writes it, so one ID has one file name.
+    let lower = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+    if !hex.len().is_multiple_of(2) || !hex.bytes().all(lower) {
         return None;
     }
     let mut bytes = Vec::new();
@@ -139,5 +141,7 @@ mod tests {
         let at = at.expect("some byte below 0x10");
         let plus = format!("{}+{}.jrnl", &hex[..at], &hex[at + 1..]);
         assert_eq!(id_from_file_name(&plus), None);
+        let upper = format!("{}.jrnl", hex.to_ascii_uppercase());
+        assert_eq!(id_from_file_name(&upper), None);
     }
 }
