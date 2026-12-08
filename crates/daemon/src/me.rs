@@ -259,12 +259,18 @@ pub fn forget_key(home: &Home, branch: u32) -> Result<(), DaemonError> {
 fn branches(home: &Home) -> Result<Vec<u32>, DaemonError> {
     let mut found = Vec::new();
     for item in fs::read_dir(home.me_dir())? {
-        if let Some(branch) = item?.file_name().to_str().and_then(|n| n.parse().ok()) {
+        if let Some(branch) = item?.file_name().to_str().and_then(branch_from_name) {
             found.push(branch);
         }
     }
     found.sort();
     Ok(found)
+}
+
+/// A folder name as `branch_dir` writes it, so `+1` or `01` is not branch 1.
+fn branch_from_name(name: &str) -> Option<u32> {
+    let branch: u32 = name.parse().ok()?;
+    (branch.to_string() == name).then_some(branch)
 }
 
 fn branch_dir(home: &Home, branch: u32) -> PathBuf {
@@ -276,4 +282,18 @@ fn write_private(path: PathBuf, text: &str) -> Result<(), DaemonError> {
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn branch_names_have_one_form() {
+        assert_eq!(branch_from_name("0"), Some(0));
+        assert_eq!(branch_from_name("12"), Some(12));
+        for name in ["+1", "01", "00", " 1", "1a", "", "-1"] {
+            assert_eq!(branch_from_name(name), None, "{name:?}");
+        }
+    }
 }
