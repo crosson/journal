@@ -8,20 +8,19 @@ use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use journal_core::Signature;
-use journal_core::journal::{Admission, InviteProof};
-use journal_daemon::hex::{from_hex, id_from_hex, id_to_hex, to_hex};
+use journal_core::journal::Admission;
+use journal_daemon::hex::{id_to_hex, to_hex};
 use journal_daemon::sign::now_ms;
-use journal_daemon::web_signup::{self, SignupKeys, SignupSigned};
+use journal_daemon::web_signup;
 use journal_daemon::web_write::{HandedIn, Prepared};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use super::pairing::read_key;
 use super::writing::{bad, json, problem_from, take_turn, writable};
 use super::{
     Site, UsesScript, missing, not_listed, page_without_ads, read_journal, refresh_identities,
     trouble, use_journal,
 };
+use crate::asks::{Admit, read_admit, read_join, read_signup};
 use crate::html::escape;
 use crate::settings::Writing;
 use crate::shown::Shown;
@@ -29,14 +28,6 @@ use crate::shown::Shown;
 /// Sign-ups each address, and everyone, may make each hour.
 pub const SIGNUPS_EACH: u32 = 5;
 pub const SIGNUPS_ALL: u32 = 100;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SignupAsk {
-    root: String,
-    next_root_hash: String,
-    device: String,
-}
 
 #[derive(Serialize)]
 struct ToSign {
@@ -50,26 +41,6 @@ struct ToSign {
 struct SignupAnswer {
     inception: ToSign,
     cert: ToSign,
-}
-
-/// The join, for an identity that may be new. An invite comes as its
-/// entry and the browser's `invite_sig`, both in hex.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AdmitAsk {
-    identity: String,
-    device: String,
-    invite: Option<String>,
-    invite_sig: Option<String>,
-}
-
-/// Each entry, then its signature.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct JoinAsk {
-    inception: String,
-    cert: String,
-    admit: String,
 }
 
 #[derive(Serialize)]
@@ -183,10 +154,7 @@ pub async fn prepare(
     if let Some(answer) = take_turn(&site.prepares, visitor.0) {
         return answer;
     }
-    let Some(keys) = serde_json::from_slice::<SignupAsk>(&body)
-        .ok()
-        .and_then(read_keys)
-    else {
+    let Some(keys) = read_signup(&body) else {
         return bad();
     };
     let sealed = read_journal(&site, journal, move |local| {
@@ -224,9 +192,11 @@ pub async fn prepare_admit(
     if let Some(answer) = take_turn(&site.prepares, visitor.0) {
         return answer;
     }
-    let Some((identity, device, invite)) = serde_json::from_slice::<AdmitAsk>(&body)
-        .ok()
-        .and_then(read_admit)
+    let Some(Admit {
+        identity,
+        device,
+        invite,
+    }) = read_admit(&body)
     else {
         return bad();
     };
@@ -259,10 +229,7 @@ pub async fn hand_in(
     if let Some(answer) = take_turn(&site.signups, visitor.0) {
         return answer;
     }
-    let Some(signed) = serde_json::from_slice::<JoinAsk>(&body)
-        .ok()
-        .and_then(read_signed)
-    else {
+    let Some(signed) = read_join(&body) else {
         return bad();
     };
     let taken = use_journal(&site, journal, move |local| {
@@ -285,49 +252,6 @@ pub async fn hand_in(
         }
         Err(error) => problem_from(&error),
     }
-}
-
-fn read_keys(asked: SignupAsk) -> Option<SignupKeys> {
-    Some(SignupKeys {
-        root: read_key(&asked.root)?,
-        next_root_hash: id_from_hex(&asked.next_root_hash)?,
-        device: read_key(&asked.device)?,
-    })
-}
-
-type Admit = (
-    journal_core::Id,
-    journal_core::PublicKey,
-    Option<InviteProof>,
-);
-
-fn read_admit(asked: AdmitAsk) -> Option<Admit> {
-    let invite = read_invite(asked.invite.as_deref(), asked.invite_sig.as_deref())?;
-    Some((
-        id_from_hex(&asked.identity)?,
-        read_key(&asked.device)?,
-        invite,
-    ))
-}
-
-/// Both or neither. Some(None) is no invite; None is a bad ask.
-pub(super) fn read_invite(entry: Option<&str>, sig: Option<&str>) -> Option<Option<InviteProof>> {
-    match (entry, sig) {
-        (None, None) => Some(None),
-        (Some(entry), Some(sig)) => Some(Some(InviteProof {
-            invite: id_from_hex(entry)?,
-            sig: Signature::from_bytes(&from_hex(sig)?).ok()?,
-        })),
-        _ => None,
-    }
-}
-
-fn read_signed(asked: JoinAsk) -> Option<SignupSigned> {
-    Some(SignupSigned {
-        inception: from_hex(&asked.inception)?,
-        cert: from_hex(&asked.cert)?,
-        admit: from_hex(&asked.admit)?,
-    })
 }
 
 fn to_sign(prepared: &Prepared) -> ToSign {

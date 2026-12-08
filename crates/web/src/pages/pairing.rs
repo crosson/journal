@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use journal_core::display::{SIGIL_TILE, proquint_name, sigil};
 use journal_core::identity::{Action, IdentityState, LogStatus};
 use journal_core::{Id, PublicKey};
-use journal_daemon::hex::{from_hex, id_from_hex, id_to_hex};
+use journal_daemon::hex::{id_from_hex, id_to_hex};
 use journal_daemon::pair_code::key_id;
 use journal_daemon::read::name_of;
 use journal_daemon::sign::now_ms;
@@ -20,6 +20,7 @@ use serde::Serialize;
 use journal_core::limits::MAX_LABEL_CHARS;
 
 use super::{Site, UsesScript, missing, not_listed, page_without_ads, read_journal, trouble};
+use crate::asks::read_key;
 use crate::html::escape;
 use crate::names::Names;
 use crate::settings::Writing;
@@ -110,13 +111,6 @@ pub fn starred(local: &Local, check: &KeyCheck, post: &Id) -> Option<bool> {
 }
 
 /// Lowercase hex of a real Ed25519 key, or nothing.
-pub(super) fn read_key(text: &str) -> Option<PublicKey> {
-    if text.len() != 64 || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        return None;
-    }
-    PublicKey::from_bytes(&from_hex(text)?).ok()
-}
-
 pub fn check_key(
     local: &Local,
     names: &Names,

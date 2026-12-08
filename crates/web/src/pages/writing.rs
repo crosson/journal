@@ -12,18 +12,17 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use journal_core::Id;
 use journal_daemon::DaemonError;
-use journal_daemon::hex::{from_hex, id_from_hex, id_to_hex, to_hex};
+use journal_daemon::hex::{id_from_hex, id_to_hex, to_hex};
 use journal_daemon::read::topics;
 use journal_daemon::sign::now_ms;
-use journal_daemon::web_write::{HandedIn, WebWrite, hand_in as take_entry, prepare as seal};
-use serde::{Deserialize, Serialize};
+use journal_daemon::web_write::{HandedIn, hand_in as take_entry, prepare as seal};
+use serde::Serialize;
 
 use super::entry::{entry_html, find_entry};
-use super::pairing::read_key;
-use super::signup::read_invite;
 use super::{
     Site, UsesScript, missing, not_listed, page_without_ads, read_journal, trouble, use_journal,
 };
+use crate::asks::{HandIn, Prepare, read_hand_in, read_prepare};
 use crate::hourly::{Busy, HourlyCap};
 use crate::html::escape;
 use crate::limits::Visitor;
@@ -33,44 +32,11 @@ use crate::shown::Shown;
 /// The most a write request may carry: an entry and its body, in hex.
 pub const MAX_WRITE_BYTES: usize = 192 * 1024;
 
-/// A post has `topic`, `title`, `text`; a comment `post`, `text`; a star
-/// `post`, `star`; an edit `edit`, `text`, and `title` for a post; a
-/// delete just `delete`; a join `join`, and maybe `invite`, `invite_sig`;
-/// a new invite `invite_pub`, `uses`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PrepareAsk {
-    key: String,
-    last: Option<String>,
-    topic: Option<String>,
-    post: Option<String>,
-    title: Option<String>,
-    text: Option<String>,
-    star: Option<bool>,
-    edit: Option<String>,
-    delete: Option<String>,
-    /// Join this journal; with an invite, its entry and `invite_sig`.
-    join: Option<bool>,
-    invite: Option<String>,
-    invite_sig: Option<String>,
-    /// A new invite: its key's public half, and for how many people.
-    invite_pub: Option<String>,
-    uses: Option<u16>,
-}
-
 #[derive(Serialize)]
 struct PrepareAnswer {
     id: String,
     seq: u64,
     prev: Option<String>,
-    entry: String,
-    body: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HandInAsk {
-    /// The entry, then its signature.
     entry: String,
     body: Option<String>,
 }
@@ -104,10 +70,7 @@ pub async fn prepare(
     if let Some(answer) = take_turn(&site.prepares, address) {
         return answer;
     }
-    let Ok(asked) = serde_json::from_slice::<PrepareAsk>(&body) else {
-        return bad();
-    };
-    let Some((key, last, write)) = read_prepare(asked) else {
+    let Some(Prepare { key, last, write }) = read_prepare(&body) else {
         return bad();
     };
     let sealed = read_journal(&site, journal, move |local| {
@@ -145,16 +108,12 @@ pub async fn hand_in(
     if let Some(answer) = take_turn(&site.hand_ins, address) {
         return answer;
     }
-    let Ok(asked) = serde_json::from_slice::<HandInAsk>(&body) else {
+    let Some(HandIn {
+        entry: signed,
+        body: words,
+    }) = read_hand_in(&body)
+    else {
         return bad();
-    };
-    let Some(signed) = from_hex(&asked.entry) else {
-        return bad();
-    };
-    let words = match asked.body.as_deref().map(from_hex) {
-        None => None,
-        Some(Some(bytes)) => Some(bytes),
-        Some(None) => return bad(),
     };
     let taken = use_journal(&site, journal, move |local| {
         take_entry(local, &signed, words, now_ms())
@@ -226,82 +185,6 @@ pub(super) fn take_turn(cap: &HourlyCap, address: SocketAddr) -> Option<Response
         Err(Busy::Everyone) => "this site is busy; please try again later",
     };
     Some(problem(StatusCode::TOO_MANY_REQUESTS, "busy", why))
-}
-
-/// The key, the browser's last entry, and what to write.
-fn read_prepare(asked: PrepareAsk) -> Option<(journal_core::PublicKey, Option<Id>, WebWrite)> {
-    let key = read_key(&asked.key)?;
-    let last = match &asked.last {
-        Some(text) => Some(id_from_hex(text)?),
-        None => None,
-    };
-    Some((key, last, web_write_of(asked)?))
-}
-
-fn web_write_of(asked: PrepareAsk) -> Option<WebWrite> {
-    let PrepareAsk {
-        topic,
-        post,
-        title,
-        text,
-        star,
-        edit,
-        delete,
-        join,
-        invite,
-        invite_sig,
-        invite_pub,
-        uses,
-        ..
-    } = asked;
-    let others = [&topic, &post, &title, &text, &edit, &delete];
-    let only_these = |more: bool| more && star.is_none() && others.iter().all(|f| f.is_none());
-    if let Some(key) = invite_pub {
-        let alone = only_these(join.is_none() && invite.is_none() && invite_sig.is_none());
-        return alone.then_some(WebWrite::Invite {
-            invite_pub: read_key(&key)?,
-            uses: uses?,
-        });
-    }
-    if uses.is_some() {
-        return None;
-    }
-    if join == Some(true) {
-        let invite = read_invite(invite.as_deref(), invite_sig.as_deref())?;
-        return only_these(true).then_some(WebWrite::Join { invite });
-    }
-    if join.is_some() || invite.is_some() || invite_sig.is_some() {
-        return None;
-    }
-    let write = match (topic, post, star, edit, delete) {
-        (Some(topic), None, None, None, None) => WebWrite::Post {
-            topic: id_from_hex(&topic)?,
-            title: title?,
-            text: text?,
-        },
-        (None, Some(post), None, None, None) if title.is_none() => WebWrite::Comment {
-            post: id_from_hex(&post)?,
-            text: text?,
-        },
-        (None, Some(post), Some(on), None, None) if title.is_none() && text.is_none() => {
-            WebWrite::Star {
-                post: id_from_hex(&post)?,
-                on,
-            }
-        }
-        (None, None, None, Some(target), None) => WebWrite::Edit {
-            target: id_from_hex(&target)?,
-            title,
-            text: text?,
-        },
-        (None, None, None, None, Some(target)) if title.is_none() && text.is_none() => {
-            WebWrite::Delete {
-                target: id_from_hex(&target)?,
-            }
-        }
-        _ => return None,
-    };
-    Some(write)
 }
 
 pub(super) fn problem_from(error: &DaemonError) -> Response {
