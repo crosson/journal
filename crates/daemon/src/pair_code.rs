@@ -84,6 +84,9 @@ fn percent_decode(text: &str) -> Option<String> {
     while i < bytes.len() {
         if bytes[i] == b'%' {
             let pair = text.get(i + 1..i + 3)?;
+            if !pair.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
             out.push(u8::from_str_radix(pair, 16).ok()?);
             i += 3;
         } else {
@@ -207,6 +210,7 @@ mod tests {
         assert_eq!(reason(&code("&site=%ff")), wrong);
         assert_eq!(reason(&code("&site=%4")), wrong);
         assert_eq!(reason(&code("&site=%zz")), wrong);
+        assert_eq!(reason(&code("&site=%+4")), wrong);
     }
 
     #[test]

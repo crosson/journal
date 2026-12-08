@@ -115,7 +115,7 @@ fn log_of(entry: &SignedEnvelope) -> Option<Id> {
 
 fn id_from_file_name(name: &str) -> Option<Id> {
     let hex = name.strip_suffix(".jrnl")?;
-    if !hex.len().is_multiple_of(2) {
+    if !hex.len().is_multiple_of(2) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let mut bytes = Vec::new();
@@ -123,4 +123,21 @@ fn id_from_file_name(name: &str) -> Option<Id> {
         bytes.push(u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()?);
     }
     Id::from_bytes(&bytes).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names_must_be_hex() {
+        let id = Id::hash_of(b"someone");
+        let hex = id_to_hex(&id);
+        assert_eq!(id_from_file_name(&format!("{hex}.jrnl")), Some(id));
+        // A byte like `0a` written as `+a` must not read as the same ID.
+        let at = (0..hex.len()).step_by(2).find(|&i| &hex[i..i + 1] == "0");
+        let at = at.expect("some byte below 0x10");
+        let plus = format!("{}+{}.jrnl", &hex[..at], &hex[at + 1..]);
+        assert_eq!(id_from_file_name(&plus), None);
+    }
 }
