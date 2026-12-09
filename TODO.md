@@ -61,8 +61,16 @@ are web links only; journals never hold image files. This changes the
 - Limits: HTTPS only; no SVG; type from the file's first bytes; size,
   width x height, and GIF frame caps; a timeout; few redirects; no
   local or private addresses (check after the name lookup).
+- Keep it fast: decode in the background, never on the page's thread.
+  Shrink to display size (say 1600 px wide) when re-encoding; decode
+  the full size only on "view full size". Keep recent images in a small
+  memory cache (say 50 MB). GIFs: cap frames, show the first frame with
+  a play button. Size cap about 10 MB (phone photos are big).
 - Keep images in memory only, never on disk.
 - Web gateway: show the link only, at least at first.
+- Use case: RC members share photos of their soldering for advice.
+  Today they'd upload to an image site first. If that puts people off,
+  think about holding small images in the journal itself (bigger step).
 
 ## Build
 
