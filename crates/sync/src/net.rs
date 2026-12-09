@@ -385,3 +385,28 @@ pub(crate) async fn write(send: &mut SendStream, messages: &[Message]) -> Result
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::Misbehavior;
+
+    fn failed(error: NetError) -> Result<(), NetError> {
+        Err(error)
+    }
+
+    #[test]
+    fn only_the_peer_breaking_rules_is_a_strike() {
+        let bad = Misbehavior::BadAdmit;
+        assert!(misbehaved(&failed(NetError::Session(
+            SessionError::Misbehaved(bad)
+        ))));
+        assert!(misbehaved(&failed(NetError::Wire(WireError::TooBig))));
+        assert!(!misbehaved(&failed(NetError::Session(
+            SessionError::AdmitRefused
+        ))));
+        assert!(!misbehaved(&failed(NetError::Wire(WireError::CantSend))));
+        assert!(!misbehaved(&failed(NetError::TimedOut)));
+        assert!(!misbehaved(&failed(NetError::BlockedUs)));
+    }
+}

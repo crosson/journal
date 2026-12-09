@@ -77,6 +77,8 @@ pub enum SessionError {
     Local(StoreError),
     /// We couldn't get random bytes for a login nonce.
     NoRandomness,
+    /// The journal won't take their admit, say its invite was revoked.
+    AdmitRefused,
 }
 
 impl fmt::Display for SessionError {
@@ -85,6 +87,7 @@ impl fmt::Display for SessionError {
             SessionError::Misbehaved(what) => write!(f, "the peer misbehaved: {what:?}"),
             SessionError::Local(error) => write!(f, "{error}"),
             SessionError::NoRandomness => write!(f, "no random bytes for a login"),
+            SessionError::AdmitRefused => write!(f, "the journal won't take this invite"),
         }
     }
 }
