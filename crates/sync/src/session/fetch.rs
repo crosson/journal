@@ -170,20 +170,25 @@ impl Fetch {
         body: &[u8],
         local: &mut Local,
     ) -> Result<(), SessionError> {
-        self.proofs += 1;
-        if self.proofs > MAX_PROOFS {
-            return Err(Misbehavior::TooManyProofs.into());
-        }
         let entry = open_envelope(envelope).map_err(|_| Misbehavior::Forged)?;
         if entry.envelope.body_hash != Some(Id::hash_of(body)) {
             return Err(Misbehavior::Forged.into());
         }
-        self.forget_body(&entry.id);
+        // Proofs for bodies we asked for are already bounded by our asks.
+        if !self.forget_body(&entry.id) {
+            self.proofs += 1;
+            if self.proofs > MAX_PROOFS {
+                return Err(Misbehavior::TooManyProofs.into());
+            }
+        }
         let id = entry.id;
         local
             .store
             .add_batch(&[entry], &[body.to_vec()], &local.identities)?;
-        if local.store.state().accepted.contains_key(&id) {
+        // A hidden entry stays valid with a bad body, so check the body too.
+        let state = local.store.state();
+        let is_proof = state.bad_bodies.iter().any(|p| p.entry == id);
+        if state.accepted.contains_key(&id) && !is_proof {
             return Err(Misbehavior::FalseProof.into());
         }
         Ok(())
