@@ -160,6 +160,12 @@ impl Schedule {
     /// We reached this peer: no more waiting.
     pub fn reached(&mut self, peer: &Peer) {
         self.backoff.remove(peer);
+        self.blocks.answered(peer);
+    }
+
+    /// This peer closed on us because it blocked us.
+    pub fn blocked_us(&self, peer: Peer, now: Instant) {
+        self.blocks.turned_us_away(peer, now);
     }
 
     /// When we will try this peer next, if we are waiting on it.

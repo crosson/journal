@@ -47,6 +47,8 @@ struct Inner {
     strikes: BTreeMap<Node, u32>,
     /// Blocked by hand, until unblocked by hand.
     by_hand: BTreeSet<Node>,
+    /// Peers that turned us away, and when they last did.
+    blocked_us: BTreeMap<Node, Instant>,
 }
 
 impl Blocks {
@@ -61,6 +63,7 @@ impl Blocks {
             until: BTreeMap::new(),
             strikes: BTreeMap::new(),
             by_hand: BTreeSet::new(),
+            blocked_us: BTreeMap::new(),
         })))
     }
 
@@ -119,6 +122,28 @@ impl Blocks {
     /// When this node's block ends, if it has one.
     pub fn blocked_until(&self, node: &Node) -> Option<Instant> {
         Some(self.0.lock().ok()?.until.get(node)?.until)
+    }
+
+    /// This peer turned us away: it blocked us.
+    pub fn turned_us_away(&self, node: Node, now: Instant) {
+        let Ok(mut inner) = self.0.lock() else {
+            return;
+        };
+        if inner.blocked_us.len() < inner.room || inner.blocked_us.contains_key(&node) {
+            inner.blocked_us.insert(node, now);
+        }
+    }
+
+    /// This peer answered us, so it no longer blocks us.
+    pub fn answered(&self, node: &Node) {
+        if let Ok(mut inner) = self.0.lock() {
+            inner.blocked_us.remove(node);
+        }
+    }
+
+    /// When this peer last turned us away, if it still does.
+    pub fn blocked_us_at(&self, node: &Node) -> Option<Instant> {
+        self.0.lock().ok()?.blocked_us.get(node).copied()
     }
 
     /// Blocks made without us asking that have not run out yet.
@@ -230,6 +255,17 @@ mod tests {
         let whys: Vec<(Node, Why)> = found.iter().map(|(n, b)| (*n, b.why)).collect();
         assert_eq!(whys, [(BOB, Why::BadData), (CAROL, Why::TooManySessions)]);
         assert!(blocks.automatic(now + LONGEST_BLOCK).is_empty());
+    }
+
+    #[test]
+    fn a_peer_that_answers_no_longer_blocks_us() {
+        let blocks = Blocks::new();
+        let now = Instant::now();
+        blocks.turned_us_away(BOB, now);
+        assert_eq!(blocks.blocked_us_at(&BOB), Some(now));
+        assert_eq!(blocks.blocked_us_at(&CAROL), None);
+        blocks.answered(&BOB);
+        assert_eq!(blocks.blocked_us_at(&BOB), None);
     }
 
     #[test]

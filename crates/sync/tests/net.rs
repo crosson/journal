@@ -21,7 +21,7 @@ use journal_core::journal::{Admission, PostRights, Visibility};
 use journal_core::{Id, SignedEnvelope};
 use journal_sync::blocks::{Blocks, Why};
 use journal_sync::gate::MOST_SESSIONS_EACH;
-use journal_sync::net::{ALPN, Ending, Journals, Shared, SyncProtocol, sync_with};
+use journal_sync::net::{ALPN, Ending, Journals, NetError, Shared, SyncProtocol, sync_with};
 use journal_sync::session::Local;
 use peers::*;
 
@@ -266,11 +266,8 @@ async fn a_node_that_sends_us_junk_is_blocked() {
         )))
     };
     let (evil_local, other_local) = (local("evil"), local("other"));
-    assert!(
-        sync_with(&evil, addr(&server_end), &evil_local)
-            .await
-            .is_err()
-    );
+    let refused = sync_with(&evil, addr(&server_end), &evil_local).await;
+    assert!(matches!(refused, Err(NetError::BlockedUs)), "{refused:?}");
     assert!(placed(&evil_local).len() < placed_count(&journal, &dir));
     let other = endpoint().await;
     let ending = sync_with(&other, addr(&server_end), &other_local)

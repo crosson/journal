@@ -292,6 +292,7 @@ async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedul
         Err(_) => Err(NetError::Connect("not a node ID".to_string())),
     };
     let misbehaved = misbehaved(&result);
+    let blocked_us = matches!(result, Err(NetError::BlockedUs));
     let misses = match local.lock() {
         Ok(mut local) if result.is_ok() => {
             local.peers.reached(&peer);
@@ -306,6 +307,9 @@ async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedul
     match misses {
         0 => schedule.reached(&peer),
         n => schedule.missed(peer, n, Instant::now()),
+    }
+    if blocked_us {
+        schedule.blocked_us(peer, Instant::now());
     }
     let waiting = schedule.waiting_on(&peer);
     let still_missing: BTreeSet<Id> = unknown(&local, &waiting)

@@ -6,7 +6,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use iroh::endpoint::{Connection, RecvStream, SendStream};
+use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream};
 use iroh::protocol::{AcceptError, ProtocolHandler};
 use iroh::{Endpoint, EndpointAddr};
 use journal_core::Id;
@@ -19,6 +19,9 @@ use crate::wire::{Message, VERSIONS, WireError, decode_message, encode_frame, fr
 
 /// The protocol name both ends must agree on (SPEC §14.1).
 pub const ALPN: &[u8] = b"jrnl/1";
+
+/// Why we close a connection to a node we blocked.
+const BLOCKED: &[u8] = b"blocked";
 
 /// A peer that goes quiet this long is dropped.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
@@ -40,6 +43,8 @@ pub enum NetError {
     Refused,
     /// While joining, the peer sent something wrong.
     BadStart(&'static str),
+    /// The peer closed the connection because it blocked us.
+    BlockedUs,
 }
 
 impl fmt::Display for NetError {
@@ -53,6 +58,7 @@ impl fmt::Display for NetError {
             NetError::Poisoned => write!(f, "the journal is not usable after an earlier crash"),
             NetError::Refused => write!(f, "the peer won't share this journal with us"),
             NetError::BadStart(what) => write!(f, "the peer sent a bad start: {what}"),
+            NetError::BlockedUs => write!(f, "the peer blocked us for now"),
         }
     }
 }
@@ -78,7 +84,21 @@ pub async fn sync_with(
         .connect(peer, ALPN)
         .await
         .map_err(|e| NetError::Connect(e.to_string()))?;
-    let nodes = nodes_of(endpoint, &connection);
+    let ending = talk(endpoint, &connection, local).await;
+    let ending = match ending {
+        Err(_) if closed_as_blocked(&connection) => Err(NetError::BlockedUs),
+        other => other,
+    };
+    connection.close(0u32.into(), b"bye");
+    ending
+}
+
+async fn talk(
+    endpoint: &Endpoint,
+    connection: &Connection,
+    local: &Shared,
+) -> Result<Ending, NetError> {
+    let nodes = nodes_of(endpoint, connection);
     let (mut send, mut recv) = connection
         .open_bi()
         .await
@@ -92,8 +112,15 @@ pub async fn sync_with(
         let _ = write(&mut send, &[Message::Bye]).await;
     }
     let _ = send.finish();
-    connection.close(0u32.into(), b"bye");
     ending
+}
+
+/// Did the peer close the connection because it blocked us?
+fn closed_as_blocked(connection: &Connection) -> bool {
+    match connection.close_reason() {
+        Some(ConnectionError::ApplicationClosed(close)) => close.reason.as_ref() == BLOCKED,
+        _ => false,
+    }
 }
 
 /// Answers peers that connect with ALPN `jrnl/1`. Give it to an iroh
@@ -197,7 +224,7 @@ impl ProtocolHandler for SyncProtocol {
                 drop(pass);
             });
         }
-        connection.close(0u32.into(), b"blocked");
+        connection.close(0u32.into(), BLOCKED);
         Ok(())
     }
 }
