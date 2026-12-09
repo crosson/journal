@@ -1,6 +1,6 @@
 //! Nodes you blocked by hand (SPEC §15.4), kept for this computer in
 //! `blocked-nodes`: one node ID per line, as lowercase hex. Only this
-//! machine uses it; nobody is told.
+//! machine uses it. A blocked node learns it only when it tries to sync.
 
 use std::collections::BTreeSet;
 use std::fs;

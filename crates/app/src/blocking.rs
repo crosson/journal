@@ -1,5 +1,5 @@
 //! Nodes you blocked by hand (SPEC §15.4): saved on this computer, used by
-//! every journal, and nobody is told.
+//! every journal. A blocked node learns it only when it tries to sync.
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
