@@ -26,6 +26,9 @@ import { setOpening, startStatus } from "./statusbar.js";
 import { sigil } from "./sigil.js";
 import { needsRenewing } from "./yourpage.js";
 import { watchLinks } from "./links.js";
+import { applySavedTheme } from "./theme.js";
+
+applySavedTheme();
 
 const page = document.getElementById("page");
 const name = document.getElementById("journal-name");

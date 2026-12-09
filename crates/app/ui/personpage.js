@@ -14,6 +14,7 @@ import { letOffButton, probationText } from "./waitingpage.js";
 import { advancedDrawer, loadAdvanced } from "./advanced.js";
 import { devicesBox, mutedBox, passphraseForm } from "./yourpage.js";
 import { personTools } from "./peopletools.js";
+import { themeSection } from "./theme.js";
 
 let page = null;
 // What the page shows: { info, posts, more, fullPrint, offer, typed }.
@@ -78,6 +79,7 @@ export function drawPerson() {
   // Petnames are for other people; your own page has your words instead.
   if (you) {
     view.append(
+      themeSection(),
       nameForm(info),
       backupBox(drawPerson),
       passphraseForm(drawPerson),
