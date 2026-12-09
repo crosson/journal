@@ -81,3 +81,20 @@ fn reads_sign_up_asks() {
     let renew = format!(r#"{{"identity":"{id}","device":"{key}","last":"{id}"}}"#);
     assert!(read_renew(renew.as_bytes()).is_some());
 }
+
+#[test]
+fn ids_and_signatures_have_one_form() {
+    let (key, id) = (key(), id());
+    let admit = |identity: &str, sig: &str| {
+        let text = format!(
+            r#"{{"identity":"{identity}","device":"{key}","invite":"{id}","invite_sig":"{sig}"}}"#
+        );
+        read_admit(text.as_bytes())
+    };
+    let sig = "0a".repeat(64);
+    assert!(admit(&id, &sig).is_some());
+    assert!(admit(&id.to_uppercase(), &sig).is_none());
+    assert!(admit(&format!(" {id}"), &sig).is_none());
+    assert!(admit(&id, &sig.to_uppercase()).is_none());
+    assert!(admit(&id, &format!("{sig} ")).is_none());
+}

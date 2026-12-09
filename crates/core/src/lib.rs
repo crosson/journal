@@ -7,6 +7,7 @@ pub mod display;
 pub mod envelope;
 pub mod error;
 pub mod fields;
+pub mod hex;
 pub mod id;
 pub mod identity;
 pub mod journal;
