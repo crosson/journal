@@ -23,11 +23,12 @@ pub fn dispatch(
     input: &mut impl Read,
     out: &mut impl Write,
 ) -> Result<(), CliError> {
-    if !matches!(command, Command::Help | Command::Init) {
+    if !matches!(command, Command::Help | Command::Version | Command::Init) {
         renew_quietly(home);
     }
     match command {
         Command::Help => write!(out, "{HELP}")?,
+        Command::Version => writeln!(out, "journal {}", env!("CARGO_PKG_VERSION"))?,
         Command::Renew => renew_all(home, out)?,
         Command::Init
         | Command::WhoAmI

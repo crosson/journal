@@ -7,6 +7,7 @@ use crate::error::CliError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Help,
+    Version,
     Init,
     WhoAmI,
     NewIdentity,
@@ -246,6 +247,7 @@ pub fn parse(words: &[String]) -> Result<Typed, CliError> {
     let names: Vec<&str> = words.iter().map(String::as_str).collect();
     let command = match names.as_slice() {
         [] | ["help"] | ["--help"] | ["-h"] => Command::Help,
+        ["--version"] | ["version"] => Command::Version,
         ["init"] => Command::Init,
         ["whoami"] => Command::WhoAmI,
         ["identity", "new"] => Command::NewIdentity,
@@ -447,6 +449,7 @@ journal: a forum with no server (testing tool)
 
 usage: journal [--home DIR] COMMAND          things not inside a journal
        journal [--home DIR] JOURNAL COMMAND  things inside one journal
+       journal --version                     show which release this is
 
 Put the journal first, so you can press up and change only the end.
 
