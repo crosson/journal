@@ -8,25 +8,36 @@ it does not own the journal or decide who belongs.
 
 ## Why Journal?
 
-- **No owner.** Journal's are not hosted and not owned by any one company. No one can shut your Journal down. Every member keeps a full copy.
+- **No owner.** No company hosts or owns a journal, and no one can shut
+  yours down. Every member keeps a full copy.
 - **No owned names.** A journal is known by an ID made from its first entry,
-  not a name someone reserves. Anyone can start their own "RC Club". No one owns a name, theme, or topic. Multiple competing Journal's might have the same name.
+  not a name someone reserves. Anyone can start their own "RC Club". No one
+  owns a name, theme, or topic, so several competing journals may share a
+  name.
 - **No algorithm.** You pick which journals to join. Posts are sorted in
   plain ways you choose, like newest or most stars. Nothing is trying to keep
-  you scrolling. No Algorithms, no doom scrolling.
+  you scrolling: no algorithm, no doom scrolling.
 - **No downvotes.** Members can star posts. That's it. We think downvotes
-  push people toward agreeing and away from honest talk. They re-enforce echo chambers. It's not the Journal's job to cull undesired posts. The mods can do that, Journal's that abuse this risk losing members.
+  push people toward agreeing and away from honest talk, and they reinforce
+  echo chambers. It's not the app's job to bury unwanted posts. Mods can do
+  that, and journals whose mods abuse it risk losing members.
 - **Communities make their own rules.** Mods handle abuse. Every mod action
-  is signed, public, and needs a reason. Hidden posts are one click away. Transparency is important. We might hide bad posts but users can often reveal hidden posts and see why they were hidden.
-- **Forking a Journal** You can always leave and take the forum with you. If a community dislikes how a journal is managed, anyone in it can fork it: keep the members and history, and carry on under new admins. People migrate to the fork and continue on as if nothing happened under new moderation. 
+  is signed, public, and needs a reason. Transparency matters: a hidden post
+  is one click away, and you can see why it was hidden.
+- **Forking a journal.** You can always leave and take the forum with you.
+  If a community dislikes how a journal is run, anyone in it can fork it:
+  keep the members and history, and carry on under new admins. People move
+  to the fork and pick up where they left off, under new mods.
 - **Works offline.** Write posts with no connection. They sync later.
-- **Simple Markdown** No funky WYSWYG editors. Simple markdown syntax.
+- **Simple Markdown.** No fussy WYSIWYG editors, just plain Markdown.
 
 ![Example](./app_showcase.png)
 
 ## Installation
 
-#### Build from Source
+There are no downloads yet, so for now you build from source. Both the app
+and the CLI are for testing, not real use yet. You need
+[Rust](https://rustup.rs) 1.100 or newer.
 
 ### The desktop app
 
@@ -45,7 +56,7 @@ the app before using the CLI on the same folder.
 
 ### Set up the CLI
 
-You need [Rust](https://rustup.rs) 1.100 or newer. From the repo folder:
+From the repo folder:
 
 ```sh
 cargo install --path crates/cli
@@ -81,11 +92,14 @@ Clean up with `rm -rf /tmp/demo`.
 two machines, and syncing over the network. A test runs its CLI
 steps, so they stay correct. `journal help` lists every command.
 
-### Web Gateway
+### Web gateway
 
-The web gateway is a work in progress. The idea is that you might want a way to host your journal in a traditional web front ended way. We'll even let you run some ads. But I don't think we'll restrict people from using the client for now. 
+The web gateway is a work in progress. It shows a journal as a normal
+website, so people can read it in a browser without the app. You can even
+run a few ads on it. People can still use the app with the same journal.
+See [HOSTING.md](HOSTING.md) to run one.
 
-## Some Journal Notes
+## How it works
 
 - Each post, comment, and mod action is an **entry**, signed by the person
   who made it.
@@ -98,12 +112,13 @@ The web gateway is a work in progress. The idea is that you might want a way to 
   the same forum, no matter what order the entries arrived in.
 - On a network, peers connect by public key using [iroh](https://iroh.computer).
   It works on a LAN or across the internet.
-- The desktop app never touches the network or the journal files itself.
-  It asks a local sync process (the daemon), which does that work.
+- The desktop app syncs only while it is open, like a book you open to
+  read. When you close it, nothing keeps running.
 
 **Never copy your `~/.journal` folder to another machine.** It holds your
 device keys. If two machines post with the same key, their posts clash and
-are thrown out. Use `export` and `import` instead. Make sure you password protect your generated words.
+are thrown out. Use `export` and `import` instead. And protect your 24
+words with a passphrase.
 
 ## For reviewers
 
