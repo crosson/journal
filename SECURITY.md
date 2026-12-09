@@ -96,6 +96,6 @@ handle. Showing the real domain before a link opens (above) helps.
 ## Known gaps
 
 - **Sync runs inside the app.** §15.3 asks for a separate low-privilege
-  sync process. This is not built yet (PLAN.md, TODO later).
+  sync process. This is not built yet (TODO.md).
 - **Web key life.** The 30-day limit on web keys is set by our pairing code.
   The protocol itself takes any expiry date.
