@@ -163,7 +163,11 @@ pub async fn join_volume(state: State<'_, AppState>) -> Reply<JournalEntry> {
         let local = shared
             .lock()
             .map_err(|_| "the journal stopped working; please restart".to_string())?;
-        volume_link(&local.store, &local.peers.ids()).ok_or("this journal names no new volume")?
+        // The link names only a few peers, so put the ones that answer first.
+        let mut peers = local.peers.all().to_vec();
+        peers.sort_by_key(|p| p.misses);
+        let ids: Vec<[u8; 32]> = peers.iter().map(|p| p.id).collect();
+        volume_link(&local.store, &ids).ok_or("this journal names no new volume")?
     };
     let link = read_link(&text).map_err(|e| e.to_string())?;
     let server = state
