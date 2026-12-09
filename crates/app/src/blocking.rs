@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 use journal_daemon::blocked_nodes::{self, Node};
 use journal_daemon::hex::{from_typed_hex, to_hex};
+use journal_daemon::node_key::our_node_id;
 use tauri::State;
 
 use crate::state::AppState;
@@ -28,8 +29,8 @@ pub async fn blocked_nodes(state: State<'_, AppState>) -> Reply<Vec<String>> {
 #[tauri::command]
 pub async fn block_node(state: State<'_, AppState>, node: String) -> Reply<()> {
     let node = parse_node(&node)?;
-    let ours = state.server().as_ref().map(|s| s.node().id());
-    if ours == Some(node) {
+    let ours = our_node_id(&state.home).map_err(|e| e.to_string())?;
+    if ours == node {
         return Err("that is this computer".to_string());
     }
     change(&state, |nodes| {
