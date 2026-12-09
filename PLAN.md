@@ -217,7 +217,7 @@ Built in this order:
   5. Whole entries through validation (envelope, then checker).
   Fix what they find. Each crash found becomes a normal test.
 - **D. Run the checks in CI.**
-  1. Each fuzz target runs for a short time on a schedule (nightly Rust), and its corpus is kept in the repo.
+  1. Each fuzz target runs for a short time on a schedule (nightly Rust). A few seeds per target are kept in the repo (`fuzz/seeds`); the grown corpus is kept in the CI cache, not the repo.
   2. The browser key test (`tests/js/keys_test.js`) runs on each push.
   3. `cargo audit` and `cargo vet` run beside `cargo deny`. Start `cargo vet` by trusting what we use today, then check each new crate.
 - **E. Security review.** Go through SPEC §15 one line at a time and write down, for each rule, where the code does it and which test proves it. Things to look at first:

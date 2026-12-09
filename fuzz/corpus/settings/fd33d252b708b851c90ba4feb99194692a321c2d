@@ -1,9 +1,0 @@
-data = /tmp
-writing = paired
-
-ad_top =p/x
-writing = paired
-public = http://[:60]
-ad_top = tm/x
-writing = paired
-p= /f
