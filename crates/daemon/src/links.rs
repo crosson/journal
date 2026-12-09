@@ -114,10 +114,11 @@ pub fn read_link(link: &str) -> Result<Link, DaemonError> {
         if let Some(value) = pair.strip_prefix("invite=") {
             found.secret = Some(bytes_32(value).ok_or_else(bad)?);
         } else if let Some(value) = pair.strip_prefix("peer=") {
-            if found.peers.len() == MAX_LINK_PEERS {
-                return Err(bad());
+            let peer = bytes_32(value).ok_or_else(bad)?;
+            // Older links may name more; the first few are enough.
+            if found.peers.len() < MAX_LINK_PEERS {
+                found.peers.push(peer);
             }
-            found.peers.push(bytes_32(value).ok_or_else(bad)?);
         } else if let Some(value) = pair.strip_prefix("entry=") {
             found.entry = Some(id_from_hex(value).ok_or_else(bad)?);
         } else if let Some(value) = pair.strip_prefix("from=") {
@@ -168,6 +169,7 @@ mod tests {
         };
         let most = read_link(&naming(MAX_LINK_PEERS)).unwrap();
         assert_eq!(most.peers.len(), MAX_LINK_PEERS);
-        assert!(read_link(&naming(MAX_LINK_PEERS + 1)).is_err());
+        let more = read_link(&naming(MAX_LINK_PEERS + 2)).unwrap();
+        assert_eq!(more.peers.len(), MAX_LINK_PEERS, "extra peers are left out");
     }
 }
