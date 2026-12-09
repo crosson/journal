@@ -1,6 +1,9 @@
 //! The open journal's info page, and making invites from it.
 
 use journal_daemon::info::{JournalInfo, info};
+use std::time::Instant;
+
+use journal_daemon::hex::to_hex;
 use journal_daemon::links;
 use journal_daemon::sign::now_ms;
 use serde::Serialize;
@@ -25,6 +28,18 @@ pub struct InfoOut {
     /// Public journals hear news by gossip; private ones only sync on a
     /// timer, so they don't show who is active (SPEC §14.7).
     pub uses_gossip: bool,
+    pub peers: Vec<PeerOut>,
+}
+
+/// One peer of this journal, for the info page.
+#[derive(Serialize)]
+pub struct PeerOut {
+    pub node: String,
+    /// The last try could not reach it.
+    pub missed: bool,
+    /// Ignored for now, for misbehaving.
+    pub blocked_for_now: bool,
+    pub blocked_by_hand: bool,
 }
 
 #[tauri::command]
@@ -33,12 +48,28 @@ pub async fn journal_info(state: State<'_, AppState>) -> Reply<InfoOut> {
     let opened = slot.as_ref().ok_or("no journal is open")?;
     let local = opened.local()?;
     let info = info(&local.store, &opened.folder, now_ms()).map_err(|e| e.to_string())?;
-    let peers = local.peers.all();
+    let known = local.peers.all();
+    let server = state.server();
+    let blocks = server.as_ref().map(|s| s.node().blocks());
+    let peers = known
+        .iter()
+        .map(|peer| {
+            let by_hand = blocks.is_some_and(|b| b.is_blocked_by_hand(&peer.id));
+            let blocked = blocks.is_some_and(|b| b.is_blocked(&peer.id, Instant::now()));
+            PeerOut {
+                node: to_hex(&peer.id),
+                missed: peer.misses > 0,
+                blocked_for_now: blocked && !by_hand,
+                blocked_by_hand: by_hand,
+            }
+        })
+        .collect();
     Ok(InfoOut {
         uses_gossip: !info.private,
         info,
-        peers_known: peers.len(),
-        peers_missed: peers.iter().filter(|p| p.misses > 0).count(),
+        peers_known: known.len(),
+        peers_missed: known.iter().filter(|p| p.misses > 0).count(),
+        peers,
     })
 }
 

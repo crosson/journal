@@ -1,7 +1,8 @@
-//! Nodes we ignore for misbehaving, shared by every journal (SPEC §15.4).
-//! Kept in memory only: blocks end when the app closes.
+//! Nodes we ignore, shared by every journal (SPEC §15.4). Blocks for
+//! misbehaving are kept in memory only, so they end when the app closes.
+//! Blocks by hand are saved by the daemon and given here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -24,6 +25,8 @@ struct Inner {
     until: BTreeMap<Node, Instant>,
     /// How many times each node has misbehaved since the app started.
     strikes: BTreeMap<Node, u32>,
+    /// Blocked by hand, until unblocked by hand.
+    by_hand: BTreeSet<Node>,
 }
 
 impl Blocks {
@@ -43,7 +46,20 @@ impl Blocks {
     }
 
     pub fn is_blocked(&self, node: &Node, now: Instant) -> bool {
-        self.blocked_until(node).is_some_and(|until| now < until)
+        self.is_blocked_by_hand(node) || self.blocked_until(node).is_some_and(|until| now < until)
+    }
+
+    /// Use exactly these blocks by hand from now on.
+    pub fn set_by_hand(&self, nodes: BTreeSet<Node>) {
+        if let Ok(mut inner) = self.0.lock() {
+            inner.by_hand = nodes;
+        }
+    }
+
+    pub fn is_blocked_by_hand(&self, node: &Node) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|inner| inner.by_hand.contains(node))
     }
 
     /// When this node's block ends, if it has one.
@@ -72,6 +88,17 @@ mod tests {
             now += wait;
         }
         assert!(!blocks.is_blocked(&CAROL, now));
+    }
+
+    #[test]
+    fn blocks_by_hand_never_run_out() {
+        let blocks = Blocks::new();
+        let now = Instant::now();
+        blocks.set_by_hand(BTreeSet::from([BOB]));
+        assert!(blocks.is_blocked(&BOB, now + LONGEST_BLOCK * 365));
+        assert!(!blocks.is_blocked(&CAROL, now));
+        blocks.set_by_hand(BTreeSet::new());
+        assert!(!blocks.is_blocked(&BOB, now));
     }
 
     #[test]

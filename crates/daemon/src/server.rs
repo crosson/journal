@@ -9,6 +9,7 @@ use journal_store::Laps;
 use journal_sync::live::LiveConfig;
 use journal_sync::net::Shared;
 
+use crate::blocked_nodes;
 use crate::error::DaemonError;
 use crate::follow;
 use crate::hex::digest_hex;
@@ -52,6 +53,7 @@ impl Server {
         let node = Node::start(node_key(home)?, network)
             .await
             .map_err(|e| DaemonError::Network(e.to_string()))?;
+        node.blocks().set_by_hand(blocked_nodes::load(home));
         let mut server = Server {
             node,
             served: Vec::new(),

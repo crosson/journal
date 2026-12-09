@@ -113,6 +113,15 @@ impl Node {
         })
     }
 
+    /// The node's one block list, shared by every journal.
+    pub fn blocks(&self) -> &Blocks {
+        &self.blocks
+    }
+
+    pub fn is_blocked(&self, peer: &Peer) -> bool {
+        self.blocks.is_blocked(peer, std::time::Instant::now())
+    }
+
     /// Our node ID, which peers use to reach us.
     pub fn id(&self) -> Peer {
         *self.endpoint.id().as_bytes()

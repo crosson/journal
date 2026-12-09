@@ -12,6 +12,7 @@ use iroh::endpoint::{Connection, presets};
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::{Endpoint, TransportAddr};
 use journal_core::{Id, Seed, SignedEnvelope};
+use journal_daemon::blocked_nodes;
 use journal_daemon::journals::{self, folder_for};
 use journal_daemon::links::{Link, read_link, share_link};
 use journal_daemon::node_key::node_key;
@@ -363,4 +364,25 @@ async fn a_peer_that_wont_share_is_asked_again_later() {
     assert!(!folder_for(&gate_home, &id).exists());
     gate.close(&gate_home).await.unwrap();
     alice.close(&alice_home).await.unwrap();
+}
+
+/// A node you blocked by hand stays blocked after a restart, and a follow
+/// won't use it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_blocked_by_hand_is_not_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let alice_home = home(&dir.path().join("alice"));
+    let id = founded(&alice_home, false);
+    let alice = start(&alice_home).await;
+    let gate_home = home(&dir.path().join("gate"));
+    blocked_nodes::save(&gate_home, &[alice.node().id()].into()).unwrap();
+    let mut gate = start(&gate_home).await;
+    assert!(gate.node().is_blocked(&alice.node().id()));
+    let link = link_to(&alice, &id);
+    let error = gate
+        .follow(&gate_home, &link, via(&alice))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("blocked"), "{error}");
+    assert!(gate.journal(&id).is_none());
 }

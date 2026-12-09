@@ -1,0 +1,59 @@
+//! Nodes you blocked by hand (SPEC §15.4): saved on this computer, used by
+//! every journal, and nobody is told.
+
+use std::collections::BTreeSet;
+
+use journal_daemon::blocked_nodes::{self, Node};
+use journal_daemon::hex::{from_typed_hex, to_hex};
+use tauri::State;
+
+use crate::state::AppState;
+
+type Reply<T> = Result<T, String>;
+
+/// The nodes you blocked, as hex.
+#[tauri::command]
+pub async fn blocked_nodes(state: State<'_, AppState>) -> Reply<Vec<String>> {
+    Ok(blocked_nodes::load(&state.home)
+        .iter()
+        .map(|n| to_hex(n))
+        .collect())
+}
+
+/// Block a node, as typed or pasted.
+#[tauri::command]
+pub async fn block_node(state: State<'_, AppState>, node: String) -> Reply<()> {
+    let node = parse_node(&node)?;
+    let ours = state.server().as_ref().map(|s| s.node().id());
+    if ours == Some(node) {
+        return Err("that is this computer".to_string());
+    }
+    change(&state, |nodes| {
+        nodes.insert(node);
+    })
+}
+
+#[tauri::command]
+pub async fn unblock_node(state: State<'_, AppState>, node: String) -> Reply<()> {
+    let node = parse_node(&node)?;
+    change(&state, |nodes| {
+        nodes.remove(&node);
+    })
+}
+
+fn parse_node(text: &str) -> Reply<Node> {
+    from_typed_hex(text)
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or_else(|| "that is not a node ID: it is 64 letters and digits".to_string())
+}
+
+/// Save the change, then use it at once if sync is running.
+fn change(state: &AppState, edit: impl FnOnce(&mut BTreeSet<Node>)) -> Reply<()> {
+    let mut nodes = blocked_nodes::load(&state.home);
+    edit(&mut nodes);
+    blocked_nodes::save(&state.home, &nodes).map_err(|e| e.to_string())?;
+    if let Some(server) = state.server().as_ref() {
+        server.node().blocks().set_by_hand(nodes);
+    }
+    Ok(())
+}

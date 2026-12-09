@@ -76,6 +76,7 @@ pub enum DaemonError {
     BadPairCode(&'static str),
     /// A peer typed wrong.
     BadPeer(String),
+    TooManyBlocked,
     BadNodeKeyFile,
     /// The sync node could not start or serve.
     Network(String),
@@ -184,6 +185,11 @@ impl fmt::Display for DaemonError {
             DaemonError::BadPeer(text) => write!(
                 f,
                 "not a peer: {text} (use NODE_ID, NODE_ID@IP:PORT, or IP:PORT with join)"
+            ),
+            DaemonError::TooManyBlocked => write!(
+                f,
+                "you can block at most {} nodes",
+                crate::blocked_nodes::MAX_BLOCKED
             ),
             DaemonError::BadNodeKeyFile => f.write_str("the node key file is damaged"),
             DaemonError::Network(why) => write!(f, "{why}"),

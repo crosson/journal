@@ -4,6 +4,7 @@
 
 pub mod alerts;
 pub mod archive;
+pub mod blocked_nodes;
 pub mod content;
 pub mod delete_local;
 pub mod devices;

@@ -98,6 +98,7 @@ button:disabled { opacity: 0.35; cursor: default; }
 /* Your devices, and the You button in the bar. */
 .device { display: flex; gap: 1rem; align-items: baseline; padding: 0.3rem 0; }
 .device .meta { font-size: 0.85rem; }
+.node-id { font: 0.85rem ui-monospace, monospace; color: var(--quiet); }
 .renew { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; }
 .warning-text { color: #e3c06a; margin: 0; }
 .pair { margin-top: 1rem; }

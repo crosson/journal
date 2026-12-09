@@ -11,6 +11,7 @@ import { nameFor, ownName, sigil } from "./sigil.js";
 import { isMod, isMuted, loadProfiles, state } from "./state.js";
 import { ago } from "./time.js";
 import { letOffButton, probationText } from "./waitingpage.js";
+import { blockedBox } from "./nodes.js";
 import { devicesBox, mutedBox, passphraseForm } from "./yourpage.js";
 import { personTools } from "./peopletools.js";
 
@@ -28,6 +29,7 @@ export async function loadPerson(id) {
   const yours = Boolean(state.you) && state.you.id === id;
   const devices = yours ? await api.devices() : [];
   const mutes = yours ? await api.mutes() : null;
+  const blocked = yours ? await api.blockedNodes() : [];
   // Stepping down warns the last admin, so count them.
   const admins = yours && info.role === "admin"
     ? (await api.members()).filter((m) => m.role === "admin").length
@@ -37,6 +39,7 @@ export async function loadPerson(id) {
     info,
     devices,
     mutes,
+    blocked,
     admins,
     posts: list.posts,
     more: list.more,
@@ -78,6 +81,7 @@ export function drawPerson() {
       passphraseForm(drawPerson),
       devicesBox(shown.devices, () => act(reloadPerson(info.id))),
       mutedBox(shown.mutes),
+      blockedBox(shown.blocked, () => act(reloadPerson(info.id))),
     );
   } else {
     view.append(petnameForm(info), muteLine(info));
