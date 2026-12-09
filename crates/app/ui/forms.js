@@ -60,7 +60,7 @@ export function newPost(topic) {
       state.composing.add(topic.id);
       hooks.drawTopic(topic.id);
     };
-    return button("link new-post", "New post", open);
+    return button("send new-post", "New post", open);
   }
   const key = `post:${topic.id}`;
   const form = el("div", "composer");

@@ -281,11 +281,17 @@ pub async fn comments(
     state: State<'_, AppState>,
     post: String,
     start: usize,
+    newest: bool,
 ) -> Reply<CommentPage> {
     let post = parse_id(&post)?;
     let slot = state.slot();
     let opened = opened(&slot)?;
-    let page = read::comments(&opened.local()?.store, &post, start, now_ms()).map_err(text)?;
+    let order = match newest {
+        true => journal_store::CommentOrder::NewestFirst,
+        false => journal_store::CommentOrder::OldestFirst,
+    };
+    let page = read::comments_order(&opened.local()?.store, &post, start, now_ms(), order)
+        .map_err(text)?;
     Ok(page)
 }
 

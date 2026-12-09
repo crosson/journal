@@ -225,6 +225,13 @@ button {
   position: sticky;
   top: calc(var(--bar-h) + var(--topic-h));
   z-index: 1;
+  padding-top: 0.7rem;
+  padding-bottom: 0.7rem;
+}
+
+.post.open > .post-head .title {
+  font-size: 1.15rem;
+  font-weight: 700;
 }
 
 .post-head .title { flex: 1; }
@@ -252,6 +259,10 @@ button {
 .post-body {
   padding: 0.5rem 1.25rem 1rem 3.1rem;
   border-bottom: 1px solid var(--line);
+}
+
+.post.open > .post-body {
+  padding-top: 0.85rem;
 }
 
 .words > :first-child { margin-top: 0; }
@@ -316,6 +327,17 @@ button:focus-visible, select:focus-visible {
   margin-right: 1.25rem;
 }
 
+.topic-body > .new-post {
+  display: inline-block;
+  margin-left: 3.25rem;
+  margin-top: 0.4rem;
+  margin-bottom: 0.6rem;
+}
+
+.topic-body > .new-post:hover {
+  filter: brightness(1.08);
+}
+
 .title-box, .text-box, .number-box {
   width: 100%;
   font: inherit;
@@ -344,6 +366,10 @@ button:focus-visible, select:focus-visible {
   font-weight: 600;
 }
 
+.composer .send {
+  min-width: 6rem;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -353,6 +379,11 @@ button:focus-visible, select:focus-visible {
 }
 
 .post-body > .actions { margin-top: 0.6rem; }
+.post-sort {
+  margin-left: auto;
+  padding: 0.2rem 0;
+  font-size: 0.8rem;
+}
 .comment .meta { display: flex; gap: 1rem; align-items: baseline; }
 .comment .meta .actions { margin-left: auto; }
 

@@ -9,7 +9,7 @@ import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { addQuote, startEdit } from "./forms.js";
 import { hooks, write } from "./hooks.js";
-import { canWrite, findPost, isMine, isMod, state } from "./state.js";
+import { canWrite, findPost, isMine, isMod, setCommentOrder, state } from "./state.js";
 
 export const REASONS = [
   ["spam", "spam"],
@@ -74,6 +74,7 @@ export function postChoices(post) {
 // Only this computer changes; nobody is told (SPEC §9.5).
 function hideForMe(post) {
   state.postOpen.delete(post.id);
+  state.details.delete(post.id);
   write(api.setHidden(post.id, true).then(() => hooks.report("Hidden just for you. You can show it again from your page.")));
 }
 
@@ -124,15 +125,23 @@ export function questionFor(id, what) {
 // The row under an open post's words: the star, then "…".
 export function postActions(item) {
   const row = el("div", "actions");
-  if (!canWrite()) return row;
-  const on = hasStar(item.id);
-  const star = starChoice(item);
-  row.append(button(on ? "link starred" : "link", on ? "★ Starred" : "☆ Star", star.run));
-  const quote = quotePostChoice(item);
-  if (quote) row.append(button("link", quote.label, quote.run));
-  const watch = watchChoice(item);
-  if (watch) row.append(button("link", watch.label, watch.run));
-  addMenu(row, item.id, item.topic, postChoices(item));
+  if (canWrite()) {
+    const on = hasStar(item.id);
+    const star = starChoice(item);
+    row.append(button(on ? "link starred" : "link", on ? "★ Starred" : "☆ Star", star.run));
+    const quote = quotePostChoice(item);
+    if (quote) row.append(button("link", quote.label, quote.run));
+    const watch = watchChoice(item);
+    if (watch) row.append(button("link", watch.label, watch.run));
+    addMenu(row, item.id, item.topic, postChoices(item));
+  }
+  const newest = state.details.get(item.id)?.newest ?? false;
+  const order = button("link quiet post-sort", newest ? "Newest First" : "Oldest First", () => {
+    Promise.resolve(setCommentOrder(item.id, !newest))
+      .then(() => hooks.drawTopic(item.topic))
+      .catch((error) => hooks.report(error));
+  });
+  row.append(order);
   return row;
 }
 

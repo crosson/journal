@@ -159,24 +159,42 @@ export async function loadMorePosts(topicId) {
 export async function loadDetail(postId) {
   const before = state.details.get(postId);
   const want = before ? before.comments.length : 0;
+  const newest = before?.newest ?? false;
   const detail = await api.post(postId);
-  const page = await api.comments(postId, 0);
+  const page = await api.comments(postId, 0, newest);
   state.starred.set(postId, await api.starred(postId));
   const comments = page.comments;
   let more = page.more;
   while (more && comments.length < want) {
-    const next = await api.comments(postId, comments.length);
+    const next = await api.comments(postId, comments.length, newest);
     comments.push(...next.comments);
     more = next.more;
   }
-  state.details.set(postId, { detail, comments, more });
+  state.details.set(postId, { detail, comments, more, newest });
 }
 
 export async function loadMoreComments(postId) {
   const found = state.details.get(postId);
-  const next = await api.comments(postId, found.comments.length);
+  const next = await api.comments(postId, found.comments.length, found.newest);
   found.comments.push(...next.comments);
   found.more = next.more;
+}
+
+export async function setCommentOrder(postId, newest) {
+  const found = state.details.get(postId);
+  if (!found || found.newest === newest) return;
+  const want = found.comments.length;
+  const page = await api.comments(postId, 0, newest);
+  const comments = page.comments;
+  let more = page.more;
+  while (more && comments.length < want) {
+    const next = await api.comments(postId, comments.length, newest);
+    comments.push(...next.comments);
+    more = next.more;
+  }
+  found.comments = comments;
+  found.more = more;
+  found.newest = newest;
 }
 
 // Everything again, after a change. Open posts are marked read again,

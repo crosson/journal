@@ -26,6 +26,13 @@ pub struct Page {
     pub count: usize,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CommentOrder {
+    #[default]
+    OldestFirst,
+    NewestFirst,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TopicRow {
     pub id: Id,
@@ -205,10 +212,25 @@ impl Index {
         now: u64,
         page: Page,
     ) -> Result<Vec<CommentRow>, StoreError> {
-        let mut query = self.conn.prepare(
-            "SELECT id, post, author, time, status FROM comments WHERE post = ?1 \
-             ORDER BY MIN(time, ?2), id LIMIT ?3 OFFSET ?4",
-        )?;
+        self.comment_rows_order(post, now, page, CommentOrder::OldestFirst)
+    }
+
+    /// A post's comments in the chosen direction, paged.
+    pub fn comment_rows_order(
+        &self,
+        post: &Id,
+        now: u64,
+        page: Page,
+        order: CommentOrder,
+    ) -> Result<Vec<CommentRow>, StoreError> {
+        let direction = match order {
+            CommentOrder::OldestFirst => "ASC",
+            CommentOrder::NewestFirst => "DESC",
+        };
+        let sql = format!(
+            "SELECT id, post, author, time, status FROM comments WHERE post = ?1 ORDER BY MIN(time, ?2) {direction}, id {direction} LIMIT ?3 OFFSET ?4"
+        );
+        let mut query = self.conn.prepare(&sql)?;
         let rows = query.query_map(
             params![
                 id_bytes(post),
