@@ -2,6 +2,7 @@
 //! every journal, and nobody is told.
 
 use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 use journal_daemon::blocked_nodes::{self, Node};
 use journal_daemon::hex::{from_typed_hex, to_hex};
@@ -10,6 +11,8 @@ use tauri::State;
 use crate::state::AppState;
 
 type Reply<T> = Result<T, String>;
+
+static CHANGING: Mutex<()> = Mutex::new(());
 
 /// The nodes you blocked, as hex.
 #[tauri::command]
@@ -49,6 +52,8 @@ fn parse_node(text: &str) -> Reply<Node> {
 
 /// Save the change, then use it at once if sync is running.
 fn change(state: &AppState, edit: impl FnOnce(&mut BTreeSet<Node>)) -> Reply<()> {
+    // Two clicks at once must not both read, then each save over the other.
+    let _one_at_a_time = CHANGING.lock().unwrap_or_else(|p| p.into_inner());
     let mut nodes = blocked_nodes::load(&state.home);
     edit(&mut nodes);
     blocked_nodes::save(&state.home, &nodes).map_err(|e| e.to_string())?;
