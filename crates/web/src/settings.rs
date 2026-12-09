@@ -198,7 +198,7 @@ impl Found {
         match key {
             "name" => self.name = Some(value.to_string()),
             "address" => self.address = Some(value.parse().map_err(|_| bad("address"))?),
-            "port" => self.port = Some(value.parse().map_err(|_| bad("port"))?),
+            "port" => self.port = Some(port(value)?),
             "path" => self.path = clean_path(value)?,
             "data" => self.data = Some(PathBuf::from(value)),
             "journals" => self.journals.extend(links(value)?),
@@ -268,9 +268,22 @@ fn file(value: &str) -> Option<PathBuf> {
     }
 }
 
+/// Digits only: Rust's own parser also takes a leading `+`.
+fn digits(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn port(value: &str) -> Result<u16, SettingsError> {
+    match value.parse() {
+        Ok(port) if digits(value) => Ok(port),
+        _ => Err(bad("port")),
+    }
+}
+
 /// A number from `least` to 100,000.
 fn whole_number(value: &str, key: &'static str, least: usize) -> Result<usize, SettingsError> {
     match value.parse() {
+        Ok(_) if !digits(value) => Err(bad(key)),
         Ok(number) if (least..=100_000).contains(&number) => Ok(number),
         _ => Err(bad(key)),
     }

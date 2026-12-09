@@ -9,8 +9,25 @@ fuzz_target!(|data: &[u8]| {
     };
     if let Ok(settings) = Settings::from_text(text, |_| None) {
         check(&settings);
+        check_numbers(text);
     }
 });
+
+/// Number settings we accept are written in digits only, so `+80` is refused.
+fn check_numbers(text: &str) {
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if ["port", "connections", "connections_each"].contains(&key.trim()) {
+            let value = value.trim();
+            assert!(value.bytes().all(|b| b.is_ascii_digit()), "{value:?}");
+        }
+    }
+}
 
 /// What the rest of the gateway counts on, for any settings we accept.
 fn check(settings: &Settings) {
