@@ -204,10 +204,12 @@ async fn answer(
 /// Did the session end because the peer broke the rules? Timeouts and lost
 /// connections don't count: those happen to honest peers too.
 pub(crate) fn misbehaved<T>(result: &Result<T, NetError>) -> bool {
-    matches!(
-        result,
-        Err(NetError::Wire(_) | NetError::Session(SessionError::Misbehaved(_)))
-    )
+    match result {
+        // We could not build our own message: our fault, not theirs.
+        Err(NetError::Wire(WireError::CantSend)) => false,
+        Err(NetError::Wire(_) | NetError::Session(SessionError::Misbehaved(_))) => true,
+        _ => false,
+    }
 }
 
 async fn answer_stream(
