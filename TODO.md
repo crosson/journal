@@ -41,6 +41,14 @@ things we might do, or that someone could send as a pull request.
 - App: join more journals as an identity brought over from the web. Today an import brings one journal.
 - The app as a book: it syncs while open, and when closed nothing runs. SPEC §15.3 asks for sync in a separate low-privilege process; today it runs inside the app. Decide how the app runs sync, then update SPEC to match. No background process.
 
+## Build
+
+- One test program per crate. Each file in a crate's `tests/` folder
+  builds as its own program (146 in all), which makes `target/` big and
+  linking slow. Merge each crate's tests into one program, with the old
+  files as modules: 146 programs become 7. Until then, run `cargo clean`
+  (in the repo and in `fuzz/`) after each merged PR.
+
 ## Post-quantum cryptography review
 
 Do this before version 1.0, since 1.0 is when the formats stop changing. Start with the network connection: iroh's key exchange may not be post-quantum yet, so private journals' traffic could be recorded now and read later. Entry signatures can switch later through the `alg` field.
