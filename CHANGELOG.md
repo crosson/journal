@@ -1,0 +1,14 @@
+# Changelog
+
+A few plain lines for each release. Newest first.
+
+## 0.1.0
+
+The first release. It is for testing, not real use yet.
+
+- Desktop app for Linux and Windows: join journals, post, comment, star,
+  moderate, invite, and fork.
+- `journal`, a command-line tool for testing.
+- `journal-web`, a web gateway: read journals in a browser, and sign up
+  or post from it if the journal allows.
+- Sync over the network, or by passing a file around.
