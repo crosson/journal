@@ -63,8 +63,6 @@ pub enum Misbehavior {
     TooManyRefused,
     /// A login carried an admit that isn't theirs or doesn't pass.
     BadAdmit,
-    /// A body that breaks the rules, sent as a plain body (SPEC §9.7).
-    BadBody,
     /// A proof whose body is fine after all.
     FalseProof,
     TooManyProofs,
@@ -79,6 +77,9 @@ pub enum SessionError {
     NoRandomness,
     /// The journal won't take their admit, say its invite was revoked.
     AdmitRefused,
+    /// A body that breaks the rules came plainly, not as a proof (SPEC
+    /// §9.7). We keep the proof and stop, but it's no strike.
+    PlainBadBody,
 }
 
 impl fmt::Display for SessionError {
@@ -88,6 +89,7 @@ impl fmt::Display for SessionError {
             SessionError::Local(error) => write!(f, "{error}"),
             SessionError::NoRandomness => write!(f, "no random bytes for a login"),
             SessionError::AdmitRefused => write!(f, "the journal won't take this invite"),
+            SessionError::PlainBadBody => write!(f, "the peer sent a broken body"),
         }
     }
 }

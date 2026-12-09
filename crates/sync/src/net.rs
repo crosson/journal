@@ -405,6 +405,9 @@ mod tests {
         assert!(!misbehaved(&failed(NetError::Session(
             SessionError::AdmitRefused
         ))));
+        assert!(!misbehaved(&failed(NetError::Session(
+            SessionError::PlainBadBody
+        ))));
         assert!(!misbehaved(&failed(NetError::Wire(WireError::CantSend))));
         assert!(!misbehaved(&failed(NetError::TimedOut)));
         assert!(!misbehaved(&failed(NetError::BlockedUs)));
