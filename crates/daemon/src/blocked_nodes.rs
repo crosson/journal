@@ -20,21 +20,30 @@ const MAX_FILE_BYTES: u64 = (MAX_BLOCKED as u64) * 65;
 
 pub type Node = [u8; 32];
 
-/// Your blocks. None yet, or a damaged or huge file, means none, so the
+/// Your blocks for sync to use. A damaged or huge file means none, so the
 /// app always starts.
 pub fn load(home: &Home) -> BTreeSet<Node> {
-    let Ok(file) = fs::File::open(home.dir().join(FILE)) else {
-        return BTreeSet::new();
+    read(home).unwrap_or_default()
+}
+
+/// Your blocks, or an error if the file can't be read, so a change never
+/// saves over blocks we could not see.
+pub fn read(home: &Home) -> Result<BTreeSet<Node>, DaemonError> {
+    let file = match fs::File::open(home.dir().join(FILE)) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(_) => return Err(DaemonError::BadBlockedFile),
     };
     let mut text = String::new();
     let read = file.take(MAX_FILE_BYTES + 1).read_to_string(&mut text);
     if read.is_err() || text.len() as u64 > MAX_FILE_BYTES {
-        return BTreeSet::new();
+        return Err(DaemonError::BadBlockedFile);
     }
-    text.lines()
+    Ok(text
+        .lines()
         .filter_map(|line| from_hex(line)?.try_into().ok())
         .take(MAX_BLOCKED)
-        .collect()
+        .collect())
 }
 
 /// Save to a new file first, then swap it in.
@@ -84,6 +93,7 @@ mod tests {
         let line = to_hex(&[1; 32]) + "\n";
         fs::write(dir.path().join(FILE), line.repeat(MAX_BLOCKED + 1)).unwrap();
         assert!(load(&home).is_empty());
+        assert!(read(&home).is_err());
         let too_many: BTreeSet<Node> = (0..=MAX_BLOCKED as u16)
             .map(|n| {
                 let mut node = [0; 32];

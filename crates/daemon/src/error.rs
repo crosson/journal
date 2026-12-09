@@ -77,6 +77,7 @@ pub enum DaemonError {
     /// A peer typed wrong.
     BadPeer(String),
     TooManyBlocked,
+    BadBlockedFile,
     BadNodeKeyFile,
     /// The sync node could not start or serve.
     Network(String),
@@ -191,6 +192,9 @@ impl fmt::Display for DaemonError {
                 "you can block at most {} nodes",
                 crate::blocked_nodes::MAX_BLOCKED
             ),
+            DaemonError::BadBlockedFile => {
+                f.write_str("the blocked nodes file is damaged; fix or delete it")
+            }
             DaemonError::BadNodeKeyFile => f.write_str("the node key file is damaged"),
             DaemonError::Network(why) => write!(f, "{why}"),
             DaemonError::BadProfile => f.write_str(

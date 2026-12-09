@@ -17,7 +17,8 @@ static CHANGING: Mutex<()> = Mutex::new(());
 /// The nodes you blocked, as hex.
 #[tauri::command]
 pub async fn blocked_nodes(state: State<'_, AppState>) -> Reply<Vec<String>> {
-    Ok(blocked_nodes::load(&state.home)
+    Ok(blocked_nodes::read(&state.home)
+        .map_err(|e| e.to_string())?
         .iter()
         .map(|n| to_hex(n))
         .collect())
@@ -54,7 +55,7 @@ fn parse_node(text: &str) -> Reply<Node> {
 fn change(state: &AppState, edit: impl FnOnce(&mut BTreeSet<Node>)) -> Reply<()> {
     // Two clicks at once must not both read, then each save over the other.
     let _one_at_a_time = CHANGING.lock().unwrap_or_else(|p| p.into_inner());
-    let mut nodes = blocked_nodes::load(&state.home);
+    let mut nodes = blocked_nodes::read(&state.home).map_err(|e| e.to_string())?;
     edit(&mut nodes);
     blocked_nodes::save(&state.home, &nodes).map_err(|e| e.to_string())?;
     if let Some(server) = state.server().as_ref() {
