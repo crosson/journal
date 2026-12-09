@@ -160,3 +160,31 @@ fn too_many_proofs_drop_the_peer() {
         other => panic!("expected too many proofs, got {other:?}"),
     }
 }
+
+/// Two edits with the very same body: fine on a post, broken on a comment
+/// (a comment has no title). The good one's plain body must not make the
+/// honest sender look like it sent the bad one plainly.
+#[test]
+fn a_shared_body_does_not_blame_an_honest_peer() {
+    let mut journal = Journal::new();
+    let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    let post = journal.add(ALICE, &new_post(topic), &[topic]);
+    let note = journal.add(BOB, &comment(post), &[post]);
+    let words = Value::Map(vec![
+        (Value::Uint(0), Value::Text("new title".to_string())),
+        (Value::Uint(1), Value::Text("new words".to_string())),
+    ]);
+    // The helper picks each nonce from the entry count, so making both at
+    // the same count gives them the same body, as an attacker could.
+    let good = journal.add_with_content(ALICE, &edit(post), &[note], words.clone());
+    let good_entry = journal.entries.pop().unwrap();
+    let bad = journal.add_with_content(BOB, &edit(note), &[note], words);
+    journal.entries.push(good_entry);
+    assert_eq!(journal.body_hash(good), journal.body_hash(bad));
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, mut b) = empty_and_full(&journal, &dir);
+    assert!(has_proof(&b, bad));
+    run(&mut a, &mut b, |_, _| {}).unwrap();
+    assert!(has_proof(&a, bad));
+    assert!(a.store.state().accepted.contains_key(&good));
+}
