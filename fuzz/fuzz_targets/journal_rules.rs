@@ -1,8 +1,10 @@
 #![no_main]
 
-//! Members acting as attackers: each entry is signed with a real key, but
-//! its type, targets, parents, chain and words come from the fuzzer. Every
-//! order must give the same journal, and the checker must agree.
+//! People acting as attackers, members and an outsider alike. Each entry is
+//! signed with that person's real key, but what it does, who or what it
+//! points at, its parents, its chain and its words come from the fuzzer.
+//! Any order must give the same journal, and the fast checker must agree
+//! with the full check.
 
 #[allow(dead_code, clippy::all)]
 #[path = "../../crates/core/tests/common/mod.rs"]
@@ -138,8 +140,9 @@ fn facts(u: &mut Unstructured, journal: &Journal, ids: &[Id]) -> Result<JournalF
     Ok(facts)
 }
 
-/// Words that may not fit the entry: wrong keys, wrong kinds, or longer
-/// than a title or note may be (but under the body cap).
+/// Words that may not fit the entry: none at all, a key it doesn't use, a
+/// value of the wrong kind, or text longer than any title or note allows.
+/// All stay under the size cap, which is checked before the rules run.
 fn odd_words(u: &mut Unstructured) -> Result<Value> {
     let words = match u.int_in_range(0..=3)? {
         0 => Value::Map(vec![]),

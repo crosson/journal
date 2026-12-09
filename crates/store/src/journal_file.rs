@@ -89,7 +89,8 @@ impl JournalFile {
     }
 
     /// The same as `read`, for a file already in memory. Also says where
-    /// the good part ends, so a fuzz test can check it.
+    /// the last whole entry ends: `open` cuts a half-written entry off there,
+    /// and a fuzz test checks that nothing good is cut.
     pub fn read_bytes(bytes: &[u8]) -> Result<(Vec<SignedEnvelope>, u64), StoreError> {
         let file_len = bytes.len() as u64;
         let mut reader = std::io::Cursor::new(bytes);
