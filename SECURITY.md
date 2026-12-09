@@ -45,7 +45,7 @@ start with `.github/`, `fuzz/` or `tests/`.
 | Bounded pending buffer | `store/src/journal_store/mod.rs` `drop_extra_orphans` | `store/tests/journal_batch.rs`: `a_full_pending_file_drops_the_newest_orphans` |
 | Bounded reconcile rounds (64) | `sync/src/reconcile.rs` `MAX_ROUNDS` | `sync/tests/reconcile.rs`: `a_peer_cannot_keep_us_going_forever`, `a_peer_cannot_keep_the_initiator_going_forever` |
 | Bounded sessions: 256 at once, 64 per node (can be raised) | `sync/src/gate.rs`, `sync/src/limits.rs`, `daemon/src/network_limits.rs` | `sync/tests/net.rs`: `one_node_cannot_take_every_session`; `network_limits.rs` tests |
-| A link names at most 8 peers | `daemon/src/links.rs` `MAX_LINK_PEERS` | `links_name_a_few_peers_at_most`; `fuzz/fuzz_targets/links.rs` |
+| A link uses at most 8 peers; extra ones are left out | `daemon/src/links.rs` `MAX_LINK_PEERS` | `links_name_a_few_peers_at_most`; `fuzz/fuzz_targets/links.rs` |
 | One strict hex reader everywhere | `core/src/hex.rs` | `core`: `reads_what_it_writes`, `refuses_every_other_form` |
 
 **Code**
@@ -83,7 +83,8 @@ start with `.github/`, `fuzz/` or `tests/`.
 | Seed keys only sync | `core/src/identity/` | `core/tests/identity_permission.rs`: `seed_cert_only_syncs` |
 | Web keys can't moderate and don't last long (30 days) | `core/src/identity/`, `daemon/src/pairing.rs` | `core/tests/journal_devices.rs`: `a_web_key_cannot_moderate`; `identity_facts.rs`: `web_cert_with_moderate_anywhere_is_refused`; `daemon/tests/pairing.rs`: `a_paired_browser_may_post_here_only_for_30_days` |
 | A device that signs two entries as the same step is caught | `core/src/journal/chain.rs` | `core/tests/journal_chains.rs` |
-| A broken body is kept as proof and sent on only as a proof | `core/src/journal/bodies.rs`, `sync/src/session/serve.rs`, `fetch.rs` | `core/tests/journal_bodies.rs`; `sync/tests/session_proofs.rs` (travels as proof, plain sender dropped, false proof dropped, forged proof, too many proofs, shared body) |
+| A broken body is kept as proof and sent on only as a proof | `core/src/journal/bodies.rs`, `sync/src/session/serve.rs`, `fetch.rs` | `core/tests/journal_bodies.rs`; `sync/tests/session_proofs.rs` (travels as proof, false or forged proof drops the peer, too many unasked proofs, shared bodies, deleted posts) |
+| A broken body sent plainly ends the sync, but is no strike: the sender may not have been able to judge it yet | `sync/src/session/fetch.rs` `check_plain_bodies` | `session_proofs.rs`: `a_bad_body_sent_plainly_ends_the_sync`; `net.rs`: `only_the_peer_breaking_rules_is_a_strike` |
 | Mods are shown both kinds of proof | `daemon/src/notices.rs`, `app/ui/noticepage.js` | `daemon/tests/notices.rs`: `mods_hear_of_proofs_against_a_device` |
 | Block a node by hand, saved | `daemon/src/blocked_nodes.rs`, `app/src/blocking.rs` | `blocked_nodes.rs` tests; `daemon/tests/follow.rs`: `a_node_blocked_by_hand_is_not_used`, `a_bare_node_knows_your_blocks` |
 
@@ -96,8 +97,5 @@ handle. Showing the real domain before a link opens (above) helps.
 
 - **Sync runs inside the app.** §15.3 asks for a separate low-privilege
   sync process. This is not built yet (PLAN.md, TODO later).
-- **Rare honest blocks.** A peer can pass on a broken body before its own app
-  has judged it. If that reaches us as a plain body, we block that honest
-  peer for an hour. This needs someone to make a broken post on purpose.
 - **Web key life.** The 30-day limit on web keys is set by our pairing code.
   The protocol itself takes any expiry date.
