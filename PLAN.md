@@ -225,6 +225,7 @@ Built in this order:
   2. Equivocation and bad bodies auto-flagged (§15.4, §9.2, §9.7): check what is built, and build what is missing.
   3. Caps everywhere (§15.3): sizes, depths, pending buffers, reconcile rounds.
   4. The webview: CSP, IPC allowlist, no remote navigation.
+  5. One strict hex reader. Today keys must be lowercase hex, but IDs and signatures in web requests also take capitals and spaces. Use one function everywhere that takes lowercase hex digits only, so each value has one form.
   For each gap, fix it here or move it to TODO later with a line in SPEC, as you decide.
 - **F. Release versions.**
   1. One version for everything (the workspace, the app's `tauri.conf.json`), with a test that they match. Semantic versioning under 1.0 for now.
