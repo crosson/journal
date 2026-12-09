@@ -63,6 +63,9 @@ Today a release builds the desktop app for Linux and Windows.
 - Code signing on Windows, so SmartScreen doesn't warn on first run.
 - Ship the license notices of the libraries we use (for example with
   `cargo-about`).
+- Build the app with Tauri's `custom-protocol` feature. Today releases
+  are Tauri "dev" builds. They work only because `tauri.conf.json` has
+  no `devUrl`; adding one would give released apps a blank window.
 
 ## Post-quantum cryptography review
 
