@@ -183,7 +183,7 @@ impl ProtocolHandler for SyncProtocol {
             let pass = match self.gate.enter(nodes.theirs) {
                 Ok(pass) => pass,
                 Err(Full::ThisNode) => {
-                    self.blocks.misbehaved(nodes.theirs, Instant::now());
+                    self.blocks.flooded(nodes.theirs, Instant::now());
                     continue;
                 }
                 Err(Full::Everyone) => continue,

@@ -18,6 +18,22 @@ pub const LONGEST_BLOCK: Duration = Duration::from_secs(24 * 60 * 60);
 /// Strikes and blocks kept for at most this many nodes, by default.
 pub const MOST_REMEMBERED: usize = 4096;
 
+/// Why a node was blocked without us asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// It sent data that breaks the rules.
+    BadData,
+    /// It opened more sessions at once than we allow one node.
+    TooManySessions,
+}
+
+/// A block that runs out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Block {
+    pub until: Instant,
+    pub why: Why,
+}
+
 /// Cheap to clone; all clones share one list.
 #[derive(Debug, Clone)]
 pub struct Blocks(Arc<Mutex<Inner>>);
@@ -26,7 +42,7 @@ pub struct Blocks(Arc<Mutex<Inner>>);
 struct Inner {
     /// Remember at most this many nodes.
     room: usize,
-    until: BTreeMap<Node, Instant>,
+    until: BTreeMap<Node, Block>,
     /// How many times each node has misbehaved since the app started.
     strikes: BTreeMap<Node, u32>,
     /// Blocked by hand, until unblocked by hand.
@@ -50,6 +66,15 @@ impl Blocks {
 
     /// This node broke the rules: block it, longer each time.
     pub fn misbehaved(&self, node: Node, now: Instant) {
+        self.strike(node, Why::BadData, now);
+    }
+
+    /// This node opened too many sessions at once.
+    pub fn flooded(&self, node: Node, now: Instant) {
+        self.strike(node, Why::TooManySessions, now);
+    }
+
+    fn strike(&self, node: Node, why: Why, now: Instant) {
         let Ok(mut inner) = self.0.lock() else {
             return;
         };
@@ -60,7 +85,7 @@ impl Blocks {
             strikes,
             ..
         } = &mut *inner;
-        until.retain(|_, until| *until > now);
+        until.retain(|_, block| block.until > now);
         if strikes.len() >= *room {
             strikes.retain(|node, _| until.contains_key(node));
         }
@@ -70,7 +95,8 @@ impl Blocks {
         let strikes = inner.strikes.entry(node).or_insert(0);
         *strikes = strikes.saturating_add(1);
         let wait = wait_after(*strikes, FIRST_BLOCK, LONGEST_BLOCK);
-        inner.until.insert(node, now + wait);
+        let until = now + wait;
+        inner.until.insert(node, Block { until, why });
     }
 
     pub fn is_blocked(&self, node: &Node, now: Instant) -> bool {
@@ -92,7 +118,20 @@ impl Blocks {
 
     /// When this node's block ends, if it has one.
     pub fn blocked_until(&self, node: &Node) -> Option<Instant> {
-        self.0.lock().ok()?.until.get(node).copied()
+        Some(self.0.lock().ok()?.until.get(node)?.until)
+    }
+
+    /// Blocks made without us asking that have not run out yet.
+    pub fn automatic(&self, now: Instant) -> Vec<(Node, Block)> {
+        let Ok(inner) = self.0.lock() else {
+            return Vec::new();
+        };
+        inner
+            .until
+            .iter()
+            .filter(|(_, block)| block.until > now)
+            .map(|(node, block)| (*node, *block))
+            .collect()
     }
 }
 
@@ -103,10 +142,10 @@ impl Default for Blocks {
 }
 
 /// Drop the node whose block ends first.
-fn forget_soonest(until: &mut BTreeMap<Node, Instant>, strikes: &mut BTreeMap<Node, u32>) {
+fn forget_soonest(until: &mut BTreeMap<Node, Block>, strikes: &mut BTreeMap<Node, u32>) {
     let soonest = until
         .iter()
-        .min_by_key(|(_, end)| **end)
+        .min_by_key(|(_, block)| block.until)
         .map(|(node, _)| *node);
     if let Some(node) = soonest {
         until.remove(&node);
@@ -179,6 +218,18 @@ mod tests {
         };
         assert!(inner.strikes.len() <= ROOM);
         assert!(inner.until.len() <= ROOM);
+    }
+
+    #[test]
+    fn each_block_says_why() {
+        let blocks = Blocks::new();
+        let now = Instant::now();
+        blocks.misbehaved(BOB, now);
+        blocks.flooded(CAROL, now);
+        let found = blocks.automatic(now);
+        let whys: Vec<(Node, Why)> = found.iter().map(|(n, b)| (*n, b.why)).collect();
+        assert_eq!(whys, [(BOB, Why::BadData), (CAROL, Why::TooManySessions)]);
+        assert!(blocks.automatic(now + LONGEST_BLOCK).is_empty());
     }
 
     #[test]

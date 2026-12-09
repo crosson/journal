@@ -19,7 +19,7 @@ use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr};
 use journal_core::journal::{Admission, PostRights, Visibility};
 use journal_core::{Id, SignedEnvelope};
-use journal_sync::blocks::Blocks;
+use journal_sync::blocks::{Blocks, Why};
 use journal_sync::gate::MOST_SESSIONS_EACH;
 use journal_sync::net::{ALPN, Ending, Journals, Shared, SyncProtocol, sync_with};
 use journal_sync::session::Local;
@@ -199,6 +199,12 @@ async fn one_node_cannot_take_every_session() {
     let turned_away = tokio::time::timeout(Duration::from_secs(10), recv.read_to_end(1024)).await;
     assert!(turned_away.is_ok_and(|read| read.unwrap_or_default().is_empty()));
     assert!(blocks.is_blocked(greedy.id().as_bytes(), Instant::now()));
+    let whys: Vec<Why> = blocks
+        .automatic(Instant::now())
+        .iter()
+        .map(|(_, b)| b.why)
+        .collect();
+    assert_eq!(whys, [Why::TooManySessions]);
 
     let other = endpoint().await;
     let a: Shared = Arc::new(Mutex::new(peer(
@@ -244,6 +250,12 @@ async fn a_node_that_sends_us_junk_is_blocked() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(blocks.is_blocked(&evil_id, Instant::now()));
+    let whys: Vec<Why> = blocks
+        .automatic(Instant::now())
+        .iter()
+        .map(|(_, b)| b.why)
+        .collect();
+    assert_eq!(whys, [Why::BadData]);
 
     let local = |name: &str| -> Shared {
         Arc::new(Mutex::new(peer(
