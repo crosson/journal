@@ -33,6 +33,10 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), String> {
     let file = std::env::args_os().nth(1);
+    if file.as_deref() == Some("--version".as_ref()) {
+        println!("journal-web {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     let settings = Settings::load(file.as_deref().map(Path::new), |name| {
         std::env::var(name).ok()
     })
