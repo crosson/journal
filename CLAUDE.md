@@ -57,6 +57,16 @@ See SPEC.md §15 for detail.
 - Validation must give the same answer no matter what order entries arrive in. Test with shuffled order.
 - Use small fixed test files ("test vectors") for encoding and hashing.
 
+## Versions and changelog
+
+- If a change is something people would notice, add a short line under
+  "## Unreleased" in CHANGELOG.md.
+- Don't change the version in Cargo.toml. That only happens when we make
+  a release.
+- To release: rename "Unreleased" to the new number, set it in
+  Cargo.toml, then tag it like v0.2.0. Before 1.0, raise the middle
+  number if peers must update to agree; otherwise raise the last one.
+
 ## Commands
 
 Run all of these before saying a step is done:
