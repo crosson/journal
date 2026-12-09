@@ -88,6 +88,17 @@ impl JournalFile {
         Ok(read_records(&mut reader, file_len)?.entries)
     }
 
+    /// The same as `read`, for a file already in memory. Also says where
+    /// the last whole entry ends: `open` cuts a half-written entry off there,
+    /// and a fuzz test checks that nothing good is cut.
+    pub fn read_bytes(bytes: &[u8]) -> Result<(Vec<SignedEnvelope>, u64), StoreError> {
+        let file_len = bytes.len() as u64;
+        let mut reader = std::io::Cursor::new(bytes);
+        read_header(&mut reader, file_len)?;
+        let records = read_records(&mut reader, file_len)?;
+        Ok((records.entries, records.end))
+    }
+
     /// Add one entry to the end of the file and flush it to disk.
     pub fn append(&mut self, entry: &SignedEnvelope) -> Result<(), StoreError> {
         let bytes = entry.to_bytes();

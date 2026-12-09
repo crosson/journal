@@ -28,3 +28,26 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-vet
+      - run: cargo audit
+      # Every crate must be audited or listed in supply-chain/config.toml.
+      - run: cargo vet --locked
+
+  js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install gjs to run the browser key test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gjs
+      - run: gjs -m tests/js/keys_test.js

@@ -7,37 +7,21 @@ use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use journal_daemon::hex::{from_hex, id_from_hex, id_to_hex, to_hex};
+use journal_daemon::hex::{id_to_hex, to_hex};
 use journal_daemon::sign::now_ms;
 use journal_daemon::web_renew;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use super::pairing::read_key;
 use super::writing::{bad, json, problem_from, take_turn, writable};
 use super::{Site, read_journal, refresh_identities, use_journal};
+use crate::asks::{Renew, read_renew, read_renewed};
 use crate::limits::Visitor;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RenewAsk {
-    identity: String,
-    device: String,
-    /// The end of the identity's log, as the browser knows it.
-    last: String,
-}
 
 #[derive(Serialize)]
 struct RenewAnswer {
     id: String,
     seq: u64,
     prev: Option<String>,
-    entry: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RenewedAsk {
-    /// The entry, then its signature.
     entry: String,
 }
 
@@ -57,14 +41,12 @@ pub async fn prepare(
     if let Some(answer) = take_turn(&site.prepares, address) {
         return answer;
     }
-    let Ok(asked) = serde_json::from_slice::<RenewAsk>(&body) else {
-        return bad();
-    };
-    let (Some(identity), Some(device), Some(last)) = (
-        id_from_hex(&asked.identity),
-        read_key(&asked.device),
-        id_from_hex(&asked.last),
-    ) else {
+    let Some(Renew {
+        identity,
+        device,
+        last,
+    }) = read_renew(&body)
+    else {
         return bad();
     };
     let sealed = read_journal(&site, journal, move |local| {
@@ -101,10 +83,7 @@ pub async fn hand_in(
     if let Some(answer) = take_turn(&site.hand_ins, address) {
         return answer;
     }
-    let Some(signed) = serde_json::from_slice::<RenewedAsk>(&body)
-        .ok()
-        .and_then(|asked| from_hex(&asked.entry))
-    else {
+    let Some(signed) = read_renewed(&body) else {
         return bad();
     };
     let taken = use_journal(&site, journal, move |local| {
