@@ -1,7 +1,7 @@
 #![no_main]
 
 use journal_daemon::hex::{from_hex, from_typed_hex, id_to_hex, to_hex};
-use journal_daemon::links::{Link, read_link};
+use journal_daemon::links::{Link, MAX_LINK_PEERS, read_link};
 use journal_daemon::pair_code::{PairCode, read_pair_code};
 use libfuzzer_sys::fuzz_target;
 
@@ -11,6 +11,7 @@ fuzz_target!(|data: &[u8]| {
     };
     check_hex(text);
     if let Ok(link) = read_link(text) {
+        assert!(link.peers.len() <= MAX_LINK_PEERS);
         assert_eq!(read_link(&link_text(&link)).ok(), Some(link));
     }
     if let Ok(code) = read_pair_code(text) {
