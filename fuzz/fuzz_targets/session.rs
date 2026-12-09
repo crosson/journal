@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 use std::sync::{Mutex, OnceLock};
 

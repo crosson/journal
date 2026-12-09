@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 use journal_web::settings::{Settings, Writing};
 use libfuzzer_sys::fuzz_target;

@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 use journal_sync::wire::{decode_message, encode_frame, frame_len};
 use libfuzzer_sys::fuzz_target;

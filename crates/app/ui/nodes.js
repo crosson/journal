@@ -1,5 +1,5 @@
 // Nodes you block by hand (SPEC §15.4): this app won't sync with them in
-// any journal. Only on this computer; nobody is told.
+// any journal. Only on this computer; a blocked node learns it only when it tries to sync.
 
 import * as api from "./api.js";
 import { button, el } from "./dom.js";
@@ -26,7 +26,7 @@ export function blockButton(node, blocked, redraw) {
 export function blockedBox(nodes, redraw) {
   const box = el("div", "petname-form");
   box.append(el("h2", "", "Blocked nodes"));
-  box.append(el("p", "quiet hint", "Computers this app won't sync with, in any journal. Only on this computer. Nobody is told."));
+  box.append(el("p", "quiet hint", "Computers this app won't sync with, in any journal. Only on this computer. A blocked node learns it only if it tries to sync with you."));
   if (nodes.length === 0) box.append(el("p", "quiet", "None right now."));
   for (const node of nodes) {
     const row = el("div", "device");

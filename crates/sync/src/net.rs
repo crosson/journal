@@ -86,7 +86,10 @@ pub async fn sync_with(
         .map_err(|e| NetError::Connect(e.to_string()))?;
     let ending = talk(endpoint, &connection, local).await;
     let ending = match ending {
-        Err(_) if closed_as_blocked(&connection) => Err(NetError::BlockedUs),
+        // A peer that broke the rules can't hide it by saying it blocked us.
+        Err(_) if !misbehaved(&ending) && closed_as_blocked(&connection) => {
+            Err(NetError::BlockedUs)
+        }
         other => other,
     };
     connection.close(0u32.into(), b"bye");
@@ -381,4 +384,32 @@ pub(crate) async fn write(send: &mut SendStream, messages: &[Message]) -> Result
             .map_err(|e| NetError::Stream(e.to_string()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::Misbehavior;
+
+    fn failed(error: NetError) -> Result<(), NetError> {
+        Err(error)
+    }
+
+    #[test]
+    fn only_the_peer_breaking_rules_is_a_strike() {
+        let bad = Misbehavior::BadAdmit;
+        assert!(misbehaved(&failed(NetError::Session(
+            SessionError::Misbehaved(bad)
+        ))));
+        assert!(misbehaved(&failed(NetError::Wire(WireError::TooBig))));
+        assert!(!misbehaved(&failed(NetError::Session(
+            SessionError::AdmitRefused
+        ))));
+        assert!(!misbehaved(&failed(NetError::Session(
+            SessionError::PlainBadBody
+        ))));
+        assert!(!misbehaved(&failed(NetError::Wire(WireError::CantSend))));
+        assert!(!misbehaved(&failed(NetError::TimedOut)));
+        assert!(!misbehaved(&failed(NetError::BlockedUs)));
+    }
 }

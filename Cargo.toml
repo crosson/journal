@@ -17,6 +17,14 @@ unsafe_code = "forbid"
 unwrap_used = "deny"
 expect_used = "deny"
 
+# Smaller debug builds: each test file is its own program, and full debug
+# info made each one about 280 MB. Panics still show file and line.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Sealing the seed runs Argon2 at full cost; unoptimized it takes many
 # seconds, so build these few crates fast even in debug builds.
 [profile.dev.package.argon2]

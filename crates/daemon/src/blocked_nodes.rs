@@ -1,6 +1,6 @@
 //! Nodes you blocked by hand (SPEC §15.4), kept for this computer in
 //! `blocked-nodes`: one node ID per line, as lowercase hex. Only this
-//! machine uses it; nobody is told.
+//! machine uses it. A blocked node learns it only when it tries to sync.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -41,7 +41,7 @@ pub fn read(home: &Home) -> Result<BTreeSet<Node>, DaemonError> {
     }
     Ok(text
         .lines()
-        .filter_map(|line| from_hex(line)?.try_into().ok())
+        .filter_map(|line| from_hex(line.trim())?.try_into().ok())
         .take(MAX_BLOCKED)
         .collect())
 }
@@ -82,6 +82,15 @@ mod tests {
             good.to_uppercase(),
             "ab".repeat(31)
         );
+        fs::write(dir.path().join(FILE), text).unwrap();
+        assert_eq!(load(&home), BTreeSet::from([[1; 32]]));
+    }
+
+    #[test]
+    fn hand_edited_lines_may_have_spaces() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().to_path_buf());
+        let text = format!("  {} \r\n", to_hex(&[1; 32]));
         fs::write(dir.path().join(FILE), text).unwrap();
         assert_eq!(load(&home), BTreeSet::from([[1; 32]]));
     }

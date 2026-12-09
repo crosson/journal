@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 use journal_core::cbor::{decode, encode};
 use journal_core::identity::read_identity_facts;

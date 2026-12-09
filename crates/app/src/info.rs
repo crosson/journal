@@ -67,7 +67,7 @@ pub async fn journal_info(state: State<'_, AppState>) -> Reply<InfoOut> {
             missed: peer.misses > 0,
             ignored_because: automatic.get(&peer.id).map(|block| why_text(block.why)),
             blocked_by_hand: blocks.is_some_and(|b| b.is_blocked_by_hand(&peer.id)),
-            blocked_us: blocks.is_some_and(|b| b.blocked_us_at(&peer.id).is_some()),
+            blocked_us: blocks.is_some_and(|b| b.blocks_us(&peer.id, Instant::now())),
         })
         .collect();
     Ok(InfoOut {

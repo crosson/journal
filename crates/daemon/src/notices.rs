@@ -37,7 +37,8 @@ pub struct Notice {
     #[serde(serialize_with = "json::id")]
     pub id: Id,
     /// "reply", "quote", "mention", "mod", "joined", "approved", "role",
-    /// "archived", "watched", or "activity".
+    /// "archived", "watched", "activity", or for mods "bad-post" and
+    /// "stolen-key".
     pub kind: &'static str,
     #[serde(serialize_with = "json::id")]
     pub who: Id,
@@ -57,6 +58,8 @@ pub struct Notice {
     pub reason: Option<&'static str>,
     /// For roles: "admin" or "mod".
     pub role: Option<&'static str>,
+    /// For a bad post: what is wrong with it.
+    pub problem: Option<String>,
     pub time: u64,
 }
 
@@ -97,6 +100,9 @@ pub fn notices(
         .filter_map(|(id, entry)| look.notice(id, entry.author, &entry.facts))
         .filter(|notice| notice.post.is_none_or(|post| !muted.posts.contains(&post)))
         .collect();
+    if store.state().current().can_moderate(me) {
+        found.extend(look.proofs());
+    }
     found.sort_by(|a, b| b.time.min(now).cmp(&a.time.min(now)).then(a.id.cmp(&b.id)));
     found.truncate(MAX_NOTICES);
     found
@@ -215,6 +221,30 @@ impl Look<'_> {
         Some(notice)
     }
 
+    /// Proof that a device misbehaved, for mods (SPEC §9.2, §9.7). It
+    /// points at the device, not the person: the key may be stolen.
+    fn proofs(&self) -> Vec<Notice> {
+        let state = self.store.state();
+        let mut found = Vec::new();
+        for proof in &state.bad_bodies {
+            if let Some(mut notice) = self.proof_notice(&proof.entry, "bad-post") {
+                notice.problem = Some(proof.reason.to_string());
+                found.push(notice);
+            }
+        }
+        for fork in &state.forks {
+            if let Some(first) = fork.entries.first() {
+                found.extend(self.proof_notice(first, "stolen-key"));
+            }
+        }
+        found
+    }
+
+    fn proof_notice(&self, entry: &Id, kind: &'static str) -> Option<Notice> {
+        let who = self.store.envelope(entry)?.envelope.author?;
+        Some(self.make(entry, who, kind, None))
+    }
+
     fn is_mine(&self, entry: &Id) -> bool {
         let state = self.store.state();
         state
@@ -250,6 +280,7 @@ impl Look<'_> {
             action: None,
             reason: None,
             role: None,
+            problem: None,
             time: self.store.envelope(id).map_or(0, |e| e.envelope.ts),
         }
     }

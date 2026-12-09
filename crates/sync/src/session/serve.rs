@@ -67,12 +67,15 @@ fn bodies(ids: &[Id], local: &Local) -> Result<Vec<Message>, StoreError> {
             None => gone.push(*id),
         }
     }
-    let mut out: Vec<Message> = pack(found)
-        .into_iter()
-        .map(|bodies| Message::Bodies { bodies })
-        .collect();
+    // Proofs first: a good entry may share a bad one's body, and the bad
+    // one must not look sent plainly.
+    let mut out = proofs;
+    out.extend(
+        pack(found)
+            .into_iter()
+            .map(|bodies| Message::Bodies { bodies }),
+    );
     out.extend(gone_messages(gone));
-    out.extend(proofs);
     Ok(out)
 }
 

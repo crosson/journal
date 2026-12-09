@@ -81,6 +81,14 @@ impl Blocks {
         let Ok(mut inner) = self.0.lock() else {
             return;
         };
+        // Sessions already running when the block began don't add strikes.
+        if inner
+            .until
+            .get(&node)
+            .is_some_and(|block| block.until > now)
+        {
+            return;
+        }
         // Node IDs cost nothing, so forget old ones before memory fills.
         let Inner {
             room,
@@ -129,6 +137,12 @@ impl Blocks {
         let Ok(mut inner) = self.0.lock() else {
             return;
         };
+        if inner.blocked_us.len() >= inner.room {
+            // Old news would fill the list for good and hide new blocks.
+            inner
+                .blocked_us
+                .retain(|_, at| now.saturating_duration_since(*at) < LONGEST_BLOCK);
+        }
         if inner.blocked_us.len() < inner.room || inner.blocked_us.contains_key(&node) {
             inner.blocked_us.insert(node, now);
         }
@@ -141,9 +155,16 @@ impl Blocks {
         }
     }
 
-    /// When this peer last turned us away, if it still does.
-    pub fn blocked_us_at(&self, node: &Node) -> Option<Instant> {
-        self.0.lock().ok()?.blocked_us.get(node).copied()
+    /// Did this peer turn us away lately? No block lasts past a day, so
+    /// older news is dropped even if we never reach the peer again.
+    pub fn blocks_us(&self, node: &Node, now: Instant) -> bool {
+        let Ok(inner) = self.0.lock() else {
+            return false;
+        };
+        inner
+            .blocked_us
+            .get(node)
+            .is_some_and(|at| now.saturating_duration_since(*at) < LONGEST_BLOCK)
     }
 
     /// Blocks made without us asking that have not run out yet.
@@ -199,6 +220,16 @@ mod tests {
             now += wait;
         }
         assert!(!blocks.is_blocked(&CAROL, now));
+    }
+
+    #[test]
+    fn one_bad_moment_is_one_strike() {
+        let blocks = Blocks::new();
+        let now = Instant::now();
+        for _ in 0..5 {
+            blocks.misbehaved(BOB, now);
+        }
+        assert!(!blocks.is_blocked(&BOB, now + HOUR));
     }
 
     #[test]
@@ -262,10 +293,21 @@ mod tests {
         let blocks = Blocks::new();
         let now = Instant::now();
         blocks.turned_us_away(BOB, now);
-        assert_eq!(blocks.blocked_us_at(&BOB), Some(now));
-        assert_eq!(blocks.blocked_us_at(&CAROL), None);
+        assert!(blocks.blocks_us(&BOB, now));
+        assert!(!blocks.blocks_us(&CAROL, now));
+        assert!(!blocks.blocks_us(&BOB, now + LONGEST_BLOCK), "old news");
         blocks.answered(&BOB);
-        assert_eq!(blocks.blocked_us_at(&BOB), None);
+        assert!(!blocks.blocks_us(&BOB, now));
+    }
+
+    #[test]
+    fn old_news_makes_room_for_new() {
+        let blocks = Blocks::with_room(1);
+        let now = Instant::now();
+        blocks.turned_us_away(BOB, now);
+        let later = now + LONGEST_BLOCK;
+        blocks.turned_us_away(CAROL, later);
+        assert!(blocks.blocks_us(&CAROL, later));
     }
 
     #[test]
