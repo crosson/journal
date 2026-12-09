@@ -17,6 +17,7 @@ use crate::home::Home;
 use crate::journals;
 use crate::known_peers;
 use crate::links::Link;
+use crate::network_limits;
 use crate::node::{Network, Node, PeerAddr};
 use crate::node_key::node_key;
 use crate::peer::Via;
@@ -50,7 +51,7 @@ impl Server {
     pub async fn start(home: &Home, network: Network) -> Result<Server, DaemonError> {
         // On the app's first run the folders aren't there yet.
         home.make_folders()?;
-        let node = Node::start(node_key(home)?, network)
+        let node = Node::start_with(node_key(home)?, network, network_limits::load(home))
             .await
             .map_err(|e| DaemonError::Network(e.to_string()))?;
         node.blocks().set_by_hand(blocked_nodes::load(home));

@@ -78,6 +78,7 @@ pub enum DaemonError {
     BadPeer(String),
     TooManyBlocked,
     BadBlockedFile,
+    BadNetLimits,
     BadNodeKeyFile,
     /// The sync node could not start or serve.
     Network(String),
@@ -195,6 +196,9 @@ impl fmt::Display for DaemonError {
             DaemonError::BadBlockedFile => {
                 f.write_str("the blocked nodes file is damaged; fix or delete it")
             }
+            DaemonError::BadNetLimits => f.write_str(
+                "sessions in all: 16 to 4096; from one node: 4 up to that; nodes remembered: 256 to 1000000",
+            ),
             DaemonError::BadNodeKeyFile => f.write_str("the node key file is damaged"),
             DaemonError::Network(why) => write!(f, "{why}"),
             DaemonError::BadProfile => f.write_str(
