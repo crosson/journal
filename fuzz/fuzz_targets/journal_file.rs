@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 use journal_core::identity::build_identity;
 use journal_store::JournalFile;

@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 use journal_daemon::hex::{from_hex, from_typed_hex, id_to_hex, to_hex};
 use journal_daemon::links::{Link, MAX_LINK_PEERS, read_link};

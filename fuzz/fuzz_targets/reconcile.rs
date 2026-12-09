@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 use journal_core::Id;
 use journal_sync::reconcile::{Initiator, Responder};

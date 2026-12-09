@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 use journal_web::asks::{
     read_admit, read_hand_in, read_join, read_prepare, read_renew, read_renewed, read_signup,

@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 use journal_daemon::markdown::{to_html, to_html_with_mentions};
 use libfuzzer_sys::fuzz_target;
