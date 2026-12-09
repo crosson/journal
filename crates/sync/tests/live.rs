@@ -33,6 +33,7 @@ struct Node {
     endpoint: Endpoint,
     local: Shared,
     gossip: Gossip,
+    blocks: Blocks,
     _router: Router,
 }
 
@@ -46,10 +47,12 @@ impl Node {
         lookup.add_endpoint_info(endpoint.addr());
         let local: Shared = Arc::new(Mutex::new(local));
         let gossip = Gossip::builder().spawn(endpoint.clone());
+        let blocks = Blocks::new();
+        let journals = Journals::one(local.clone()).unwrap();
         let router = Router::builder(endpoint.clone())
             .accept(
                 ALPN,
-                SyncProtocol::new(endpoint.clone(), Journals::one(local.clone()).unwrap()),
+                SyncProtocol::new(endpoint.clone(), journals, blocks.clone()),
             )
             .accept(iroh_gossip::ALPN, gossip.clone())
             .spawn();
@@ -57,6 +60,7 @@ impl Node {
             endpoint,
             local,
             gossip,
+            blocks,
             _router: router,
         }
     }
@@ -81,7 +85,7 @@ impl Node {
             self.local.clone(),
             peers,
             config,
-            Blocks::new(),
+            self.blocks.clone(),
         )
         .await
         .unwrap()

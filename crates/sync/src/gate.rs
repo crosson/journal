@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex};
 use crate::wire::NODE_ID_LEN;
 
 /// Sessions we answer at once, from all nodes together.
-pub const MOST_SESSIONS: usize = 128;
-/// Sessions we answer at once for one node: about one per shared journal.
-pub const MOST_SESSIONS_EACH: usize = 16;
+pub const MOST_SESSIONS: usize = 256;
+/// Sessions we answer at once for one node. An honest node opens about one
+/// per journal we share, so more than this is a flood.
+pub const MOST_SESSIONS_EACH: usize = 64;
 
 type Node = [u8; NODE_ID_LEN];
 
@@ -24,6 +25,15 @@ pub struct Gate {
 struct Counts {
     total: usize,
     by_node: BTreeMap<Node, usize>,
+}
+
+/// Why there was no place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Full {
+    /// Too many sessions in all: nobody's fault.
+    Everyone,
+    /// This node has too many open: a flood.
+    ThisNode,
 }
 
 /// One place in the gate. It is given back when dropped.
@@ -41,16 +51,19 @@ impl Gate {
         }
     }
 
-    /// A place for this node's session, or None if we are full.
-    pub fn enter(&self, node: Node) -> Option<Pass> {
-        let mut counts = self.counts.lock().ok()?;
+    /// A place for this node's session, or why there is none.
+    pub fn enter(&self, node: Node) -> Result<Pass, Full> {
+        let mut counts = self.counts.lock().map_err(|_| Full::Everyone)?;
         let theirs = counts.by_node.get(&node).copied().unwrap_or(0);
-        if counts.total >= self.most || theirs >= self.most_each {
-            return None;
+        if theirs >= self.most_each {
+            return Err(Full::ThisNode);
+        }
+        if counts.total >= self.most {
+            return Err(Full::Everyone);
         }
         counts.total += 1;
         counts.by_node.insert(node, theirs + 1);
-        Some(Pass {
+        Ok(Pass {
             counts: self.counts.clone(),
             node,
         })
@@ -87,13 +100,13 @@ mod tests {
         let gate = Gate::new(3, 2);
         let first = gate.enter([1; 32]);
         let second = gate.enter([1; 32]);
-        assert!(first.is_some() && second.is_some());
-        assert!(gate.enter([1; 32]).is_none());
+        assert!(first.is_ok() && second.is_ok());
+        assert_eq!(gate.enter([1; 32]).err(), Some(Full::ThisNode));
         let other = gate.enter([2; 32]);
-        assert!(other.is_some());
-        assert!(gate.enter([3; 32]).is_none());
+        assert!(other.is_ok());
+        assert_eq!(gate.enter([3; 32]).err(), Some(Full::Everyone));
         drop(first);
-        assert!(gate.enter([3; 32]).is_some());
+        assert!(gate.enter([3; 32]).is_ok());
     }
 
     #[test]
@@ -101,8 +114,8 @@ mod tests {
         let gate = Gate::new(1, 1);
         for _ in 0..3 {
             let pass = gate.enter([1; 32]);
-            assert!(pass.is_some());
-            assert!(gate.enter([2; 32]).is_none());
+            assert!(pass.is_ok());
+            assert!(gate.enter([2; 32]).is_err());
         }
     }
 }

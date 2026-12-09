@@ -12,7 +12,8 @@ use iroh::{Endpoint, EndpointAddr};
 use journal_core::Id;
 use tokio::time::timeout;
 
-use crate::gate::Gate;
+use crate::blocks::Blocks;
+use crate::gate::{Full, Gate};
 use crate::session::{Local, Nodes, Session, SessionError};
 use crate::wire::{Message, VERSIONS, WireError, decode_message, encode_frame, frame_len};
 
@@ -102,14 +103,17 @@ pub struct SyncProtocol {
     endpoint: Endpoint,
     journals: Journals,
     gate: Gate,
+    blocks: Blocks,
 }
 
 impl SyncProtocol {
-    pub fn new(endpoint: Endpoint, journals: Journals) -> SyncProtocol {
+    /// `blocks` is the node's one block list, shared with its live syncs.
+    pub fn new(endpoint: Endpoint, journals: Journals, blocks: Blocks) -> SyncProtocol {
         SyncProtocol {
             endpoint,
             journals,
             gate: Gate::default(),
+            blocks,
         }
     }
 }
@@ -156,26 +160,54 @@ impl fmt::Debug for SyncProtocol {
 impl ProtocolHandler for SyncProtocol {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
         let nodes = nodes_of(&self.endpoint, &connection);
-        while let Ok((send, recv)) = connection.accept_bi().await {
+        let blocked = || self.blocks.is_blocked(&nodes.theirs, Instant::now());
+        while !blocked() {
+            let Ok((send, recv)) = connection.accept_bi().await else {
+                return Ok(());
+            };
             // Full: drop the stream unanswered. An honest peer tries later.
-            let Some(pass) = self.gate.enter(nodes.theirs) else {
-                continue;
+            let pass = match self.gate.enter(nodes.theirs) {
+                Ok(pass) => pass,
+                Err(Full::ThisNode) => {
+                    self.blocks.misbehaved(nodes.theirs, Instant::now());
+                    continue;
+                }
+                Err(Full::Everyone) => continue,
             };
             let journals = self.journals.clone();
+            let blocks = self.blocks.clone();
             tokio::spawn(async move {
-                answer(nodes, journals, send, recv).await;
+                if answer(nodes, journals, send, recv).await {
+                    blocks.misbehaved(nodes.theirs, Instant::now());
+                }
                 drop(pass);
             });
         }
+        connection.close(0u32.into(), b"blocked");
         Ok(())
     }
 }
 
 /// One answering session on one stream. Its first two messages say which
-/// journal it is for.
-async fn answer(nodes: Nodes, journals: Journals, mut send: SendStream, mut recv: RecvStream) {
-    let _ = answer_stream(nodes, &journals, &mut send, &mut recv).await;
+/// journal it is for. True if the peer misbehaved.
+async fn answer(
+    nodes: Nodes,
+    journals: Journals,
+    mut send: SendStream,
+    mut recv: RecvStream,
+) -> bool {
+    let result = answer_stream(nodes, &journals, &mut send, &mut recv).await;
     let _ = send.finish();
+    misbehaved(&result)
+}
+
+/// Did the session end because the peer broke the rules? Timeouts and lost
+/// connections don't count: those happen to honest peers too.
+pub(crate) fn misbehaved<T>(result: &Result<T, NetError>) -> bool {
+    matches!(
+        result,
+        Err(NetError::Wire(_) | NetError::Session(SessionError::Misbehaved(_)))
+    )
 }
 
 async fn answer_stream(

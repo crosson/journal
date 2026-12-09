@@ -16,8 +16,7 @@ use n0_future::StreamExt;
 use tokio::task::JoinHandle;
 
 use crate::blocks::Blocks;
-use crate::net::{NetError, Shared, sync_with};
-use crate::session::SessionError;
+use crate::net::{NetError, Shared, misbehaved, sync_with};
 use crate::wire::{Message, decode_message, encode_frame};
 
 mod schedule;
@@ -292,10 +291,7 @@ async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedul
         Ok(id) => sync_with(&endpoint, EndpointAddr::new(id), &local).await,
         Err(_) => Err(NetError::Connect("not a node ID".to_string())),
     };
-    let misbehaved = matches!(
-        result,
-        Err(NetError::Wire(_) | NetError::Session(SessionError::Misbehaved(_)))
-    );
+    let misbehaved = misbehaved(&result);
     let misses = match local.lock() {
         Ok(mut local) if result.is_ok() => {
             local.peers.reached(&peer);

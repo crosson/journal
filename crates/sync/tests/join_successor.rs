@@ -16,6 +16,7 @@ use iroh::endpoint::presets;
 use iroh::protocol::Router;
 use journal_core::Id;
 use journal_core::journal::{PostRights, SnapshotPart};
+use journal_sync::blocks::Blocks;
 use journal_sync::join::{JoinLogin, Start, fetch_start};
 use journal_sync::net::{ALPN, Journals, NetError, Shared, SyncProtocol};
 use journal_sync::session::Me;
@@ -57,7 +58,11 @@ async fn join(journal: &Journal, snapshot: Option<Id>) -> Result<Start, NetError
     let _router = Router::builder(server.clone())
         .accept(
             ALPN,
-            SyncProtocol::new(server.clone(), Journals::one(shared).unwrap()),
+            SyncProtocol::new(
+                server.clone(),
+                Journals::one(shared).unwrap(),
+                Blocks::new(),
+            ),
         )
         .spawn();
     let login = JoinLogin {

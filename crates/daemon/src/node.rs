@@ -95,9 +95,11 @@ impl Node {
             .await
             .map_err(|e| NodeError::Bind(e.to_string()))?;
         let journals = Journals::new();
+        let blocks = Blocks::new();
         let gossip = Gossip::builder().spawn(endpoint.clone());
+        let protocol = SyncProtocol::new(endpoint.clone(), journals.clone(), blocks.clone());
         let router = Router::builder(endpoint.clone())
-            .accept(ALPN, SyncProtocol::new(endpoint.clone(), journals.clone()))
+            .accept(ALPN, protocol)
             .accept(iroh_gossip::ALPN, gossip.clone())
             .spawn();
         Ok(Node {
@@ -107,7 +109,7 @@ impl Node {
             addresses,
             journals,
             lives: Vec::new(),
-            blocks: Blocks::new(),
+            blocks,
         })
     }
 
