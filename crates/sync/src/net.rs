@@ -109,10 +109,20 @@ pub struct SyncProtocol {
 impl SyncProtocol {
     /// `blocks` is the node's one block list, shared with its live syncs.
     pub fn new(endpoint: Endpoint, journals: Journals, blocks: Blocks) -> SyncProtocol {
+        SyncProtocol::with_gate(endpoint, journals, blocks, Gate::default())
+    }
+
+    /// The same, with our own limits on sessions.
+    pub fn with_gate(
+        endpoint: Endpoint,
+        journals: Journals,
+        blocks: Blocks,
+        gate: Gate,
+    ) -> SyncProtocol {
         SyncProtocol {
             endpoint,
             journals,
-            gate: Gate::default(),
+            gate,
             blocks,
         }
     }

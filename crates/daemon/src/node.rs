@@ -11,7 +11,9 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use iroh_gossip::Gossip;
 use journal_core::Id;
 use journal_sync::blocks::Blocks;
+use journal_sync::gate::Gate;
 use journal_sync::join::{JoinLogin, Start, fetch_start};
+use journal_sync::limits::NetLimits;
 use journal_sync::live::{Announcer, Live, LiveConfig, Peer, SyncSoon};
 use journal_sync::net::{ALPN, Ending, Journals, NetError, Shared, SyncProtocol, sync_with};
 
@@ -78,6 +80,15 @@ pub struct Node {
 impl Node {
     /// Start the node with this node key (SPEC §4.9: one per client).
     pub async fn start(node_key: [u8; 32], network: Network) -> Result<Node, NodeError> {
+        Node::start_with(node_key, network, NetLimits::default()).await
+    }
+
+    /// The same, with our own limits on sessions and blocks.
+    pub async fn start_with(
+        node_key: [u8; 32],
+        network: Network,
+        limits: NetLimits,
+    ) -> Result<Node, NodeError> {
         let addresses = MemoryLookup::new();
         let builder = match network {
             Network::Internet => Endpoint::builder(presets::N0),
@@ -95,9 +106,11 @@ impl Node {
             .await
             .map_err(|e| NodeError::Bind(e.to_string()))?;
         let journals = Journals::new();
-        let blocks = Blocks::new();
+        let blocks = Blocks::with_room(limits.remembered);
         let gossip = Gossip::builder().spawn(endpoint.clone());
-        let protocol = SyncProtocol::new(endpoint.clone(), journals.clone(), blocks.clone());
+        let gate = Gate::new(limits.sessions, limits.sessions_each);
+        let protocol =
+            SyncProtocol::with_gate(endpoint.clone(), journals.clone(), blocks.clone(), gate);
         let router = Router::builder(endpoint.clone())
             .accept(ALPN, protocol)
             .accept(iroh_gossip::ALPN, gossip.clone())

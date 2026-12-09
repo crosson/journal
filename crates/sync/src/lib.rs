@@ -6,6 +6,7 @@ pub mod blocks;
 pub mod gate;
 pub mod history;
 pub mod join;
+pub mod limits;
 pub mod live;
 pub mod net;
 pub mod peers;

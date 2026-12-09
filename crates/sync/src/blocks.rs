@@ -15,15 +15,17 @@ type Node = [u8; NODE_ID_LEN];
 pub const FIRST_BLOCK: Duration = Duration::from_secs(60 * 60);
 /// No block lasts longer than this.
 pub const LONGEST_BLOCK: Duration = Duration::from_secs(24 * 60 * 60);
-/// Strikes and blocks kept for at most this many nodes.
-const MOST_REMEMBERED: usize = 4096;
+/// Strikes and blocks kept for at most this many nodes, by default.
+pub const MOST_REMEMBERED: usize = 4096;
 
 /// Cheap to clone; all clones share one list.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Blocks(Arc<Mutex<Inner>>);
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Inner {
+    /// Remember at most this many nodes.
+    room: usize,
     until: BTreeMap<Node, Instant>,
     /// How many times each node has misbehaved since the app started.
     strikes: BTreeMap<Node, u32>,
@@ -33,7 +35,17 @@ struct Inner {
 
 impl Blocks {
     pub fn new() -> Blocks {
-        Blocks::default()
+        Blocks::with_room(MOST_REMEMBERED)
+    }
+
+    /// A list that remembers at most `room` nodes.
+    pub fn with_room(room: usize) -> Blocks {
+        Blocks(Arc::new(Mutex::new(Inner {
+            room,
+            until: BTreeMap::new(),
+            strikes: BTreeMap::new(),
+            by_hand: BTreeSet::new(),
+        })))
     }
 
     /// This node broke the rules: block it, longer each time.
@@ -42,12 +54,17 @@ impl Blocks {
             return;
         };
         // Node IDs cost nothing, so forget old ones before memory fills.
-        let Inner { until, strikes, .. } = &mut *inner;
+        let Inner {
+            room,
+            until,
+            strikes,
+            ..
+        } = &mut *inner;
         until.retain(|_, until| *until > now);
-        if strikes.len() >= MOST_REMEMBERED {
+        if strikes.len() >= *room {
             strikes.retain(|node, _| until.contains_key(node));
         }
-        if strikes.len() >= MOST_REMEMBERED {
+        if strikes.len() >= *room {
             forget_soonest(until, strikes);
         }
         let strikes = inner.strikes.entry(node).or_insert(0);
@@ -79,6 +96,12 @@ impl Blocks {
     }
 }
 
+impl Default for Blocks {
+    fn default() -> Blocks {
+        Blocks::new()
+    }
+}
+
 /// Drop the node whose block ends first.
 fn forget_soonest(until: &mut BTreeMap<Node, Instant>, strikes: &mut BTreeMap<Node, u32>) {
     let soonest = until
@@ -98,6 +121,7 @@ mod tests {
     const BOB: Node = [2; 32];
     const CAROL: Node = [3; 32];
     const HOUR: Duration = Duration::from_secs(60 * 60);
+    const ROOM: usize = 64;
 
     #[test]
     fn each_block_lasts_longer_up_to_a_day() {
@@ -126,9 +150,9 @@ mod tests {
 
     #[test]
     fn many_new_nodes_do_not_fill_memory() {
-        let blocks = Blocks::new();
+        let blocks = Blocks::with_room(ROOM);
         let mut now = Instant::now();
-        for n in 0..(MOST_REMEMBERED as u32 * 2) {
+        for n in 0..(ROOM as u32 * 2) {
             let mut node = [0; 32];
             node[..4].copy_from_slice(&n.to_be_bytes());
             blocks.misbehaved(node, now);
@@ -137,15 +161,15 @@ mod tests {
         let Ok(inner) = blocks.0.lock() else {
             panic!("poisoned");
         };
-        assert!(inner.strikes.len() <= MOST_REMEMBERED);
+        assert!(inner.strikes.len() <= ROOM);
         assert!(inner.until.len() <= 1);
     }
 
     #[test]
     fn many_new_nodes_at_once_do_not_fill_memory() {
-        let blocks = Blocks::new();
+        let blocks = Blocks::with_room(ROOM);
         let now = Instant::now();
-        for n in 0..(MOST_REMEMBERED as u32 * 2) {
+        for n in 0..(ROOM as u32 * 2) {
             let mut node = [0; 32];
             node[..4].copy_from_slice(&n.to_be_bytes());
             blocks.misbehaved(node, now);
@@ -153,8 +177,8 @@ mod tests {
         let Ok(inner) = blocks.0.lock() else {
             panic!("poisoned");
         };
-        assert!(inner.strikes.len() <= MOST_REMEMBERED);
-        assert!(inner.until.len() <= MOST_REMEMBERED);
+        assert!(inner.strikes.len() <= ROOM);
+        assert!(inner.until.len() <= ROOM);
     }
 
     #[test]
