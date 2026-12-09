@@ -86,7 +86,10 @@ pub async fn sync_with(
         .map_err(|e| NetError::Connect(e.to_string()))?;
     let ending = talk(endpoint, &connection, local).await;
     let ending = match ending {
-        Err(_) if closed_as_blocked(&connection) => Err(NetError::BlockedUs),
+        // A peer that broke the rules can't hide it by saying it blocked us.
+        Err(_) if !misbehaved(&ending) && closed_as_blocked(&connection) => {
+            Err(NetError::BlockedUs)
+        }
         other => other,
     };
     connection.close(0u32.into(), b"bye");
