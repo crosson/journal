@@ -16,6 +16,9 @@ pub const MAX_LOG_ENTRIES: usize = 1000;
 /// More refused entries than this in one session ends it (SPEC §14.9).
 pub const MAX_REFUSED: usize = 1000;
 
+/// More proofs than this in one session ends it.
+pub const MAX_PROOFS: usize = 64;
+
 #[derive(Default)]
 pub(super) struct Fetch {
     /// Envelopes to ask for once nothing else is outstanding.
@@ -31,6 +34,10 @@ pub(super) struct Fetch {
     logs_tried: BTreeSet<Id>,
     bodies_tried: BTreeSet<Id>,
     refused: usize,
+    /// Entries whose bodies came as plain bodies. Honest peers send a bad
+    /// body only as a proof (SPEC §9.7).
+    plain_bodies: BTreeSet<Id>,
+    proofs: usize,
     /// Looked for newer logs on our disk: once a session is enough.
     reloaded: bool,
 }
@@ -138,9 +145,47 @@ impl Fetch {
                 .ok_or(Misbehavior::Unsolicited)?;
             for entry in entries {
                 self.asked_bodies.remove(&entry);
+                self.plain_bodies.insert(entry);
             }
         }
         local.store.add_batch(&[], bodies, &local.identities)?;
+        Ok(())
+    }
+
+    /// A body sent plainly that turned out bad, now or after later entries.
+    pub(super) fn check_plain_bodies(&self, local: &Local) -> Result<(), SessionError> {
+        let proofs = &local.store.state().bad_bodies;
+        let bad = |id: &Id| proofs.binary_search_by_key(id, |p| p.entry).is_ok();
+        match self.plain_bodies.iter().any(bad) {
+            true => Err(Misbehavior::BadBody.into()),
+            false => Ok(()),
+        }
+    }
+
+    /// A bad-body proof (SPEC §9.7). We check it ourselves: a body that
+    /// turns out fine was a false proof. One we can't judge yet waits.
+    pub(super) fn take_proof(
+        &mut self,
+        envelope: &[u8],
+        body: &[u8],
+        local: &mut Local,
+    ) -> Result<(), SessionError> {
+        self.proofs += 1;
+        if self.proofs > MAX_PROOFS {
+            return Err(Misbehavior::TooManyProofs.into());
+        }
+        let entry = open_envelope(envelope).map_err(|_| Misbehavior::Forged)?;
+        if entry.envelope.body_hash != Some(Id::hash_of(body)) {
+            return Err(Misbehavior::Forged.into());
+        }
+        self.forget_body(&entry.id);
+        let id = entry.id;
+        local
+            .store
+            .add_batch(&[entry], &[body.to_vec()], &local.identities)?;
+        if local.store.state().accepted.contains_key(&id) {
+            return Err(Misbehavior::FalseProof.into());
+        }
         Ok(())
     }
 

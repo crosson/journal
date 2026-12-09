@@ -63,6 +63,11 @@ pub enum Misbehavior {
     TooManyRefused,
     /// A login carried an admit that isn't theirs or doesn't pass.
     BadAdmit,
+    /// A body that breaks the rules, sent as a plain body (SPEC §9.7).
+    BadBody,
+    /// A proof whose body is fine after all.
+    FalseProof,
+    TooManyProofs,
 }
 
 #[derive(Debug)]
@@ -192,7 +197,9 @@ impl Session {
         if self.closed {
             return Ok(Vec::new());
         }
-        let result = self.dispatch(message, local);
+        let result = self
+            .dispatch(message, local)
+            .and_then(|out| self.fetch.check_plain_bodies(local).map(|()| out));
         match result {
             Ok(mut out) => {
                 out.extend(self.answer_done());
@@ -301,8 +308,10 @@ impl Session {
                 self.fetch.take_heads(&heads, local)?;
                 self.fetch.next_wants(local)
             }
-            // Proofs come in a later piece.
-            Message::Proof { .. } => Ok(Vec::new()),
+            Message::Proof { envelope, body } => {
+                self.fetch.take_proof(&envelope, &body, local)?;
+                self.fetch.next_wants(local)
+            }
             Message::Done => self.heard_done(),
             Message::Hello { .. } => Err(Misbehavior::OutOfOrder.into()),
         }

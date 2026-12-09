@@ -39,14 +39,19 @@ fn envelopes(ids: &[Id], local: &Local) -> Vec<Message> {
 }
 
 /// Bodies by entry ID. Deleted or pruned ones are gone (SPEC §14.6). One
-/// body named by two entries is sent once.
+/// body named by two entries is sent once. A bad body goes as a proof.
 fn bodies(ids: &[Id], local: &Local) -> Result<Vec<Message>, StoreError> {
     let state = local.store.state();
     let all = state.everything();
     let mut sent: BTreeSet<Id> = BTreeSet::new();
     let mut found = Vec::new();
     let mut gone = Vec::new();
+    let mut proofs = Vec::new();
     for id in ids {
+        if let Some(proof) = proof_of(id, local)? {
+            proofs.push(proof);
+            continue;
+        }
         let hash = local.store.envelope(id).and_then(|e| e.envelope.body_hash);
         let bytes = match hash {
             Some(_) if removal(state, id, &all).is_some() => None,
@@ -67,7 +72,26 @@ fn bodies(ids: &[Id], local: &Local) -> Result<Vec<Message>, StoreError> {
         .map(|bodies| Message::Bodies { bodies })
         .collect();
     out.extend(gone_messages(gone));
+    out.extend(proofs);
     Ok(out)
+}
+
+/// The proof for this entry, if its body is bad and we hold it.
+fn proof_of(id: &Id, local: &Local) -> Result<Option<Message>, StoreError> {
+    let proofs = &local.store.state().bad_bodies;
+    if proofs.binary_search_by_key(id, |p| p.entry).is_err() {
+        return Ok(None);
+    }
+    let Some(entry) = local.store.envelope(id) else {
+        return Ok(None);
+    };
+    let Some(hash) = entry.envelope.body_hash else {
+        return Ok(None);
+    };
+    Ok(local.store.body(&hash)?.map(|body| Message::Proof {
+        envelope: entry.to_bytes(),
+        body,
+    }))
 }
 
 /// One `LOG` per identity we hold, or `GONE` for those we don't.
