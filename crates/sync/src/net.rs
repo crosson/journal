@@ -165,6 +165,10 @@ impl ProtocolHandler for SyncProtocol {
             let Ok((send, recv)) = connection.accept_bi().await else {
                 return Ok(());
             };
+            // They may have been blocked while we waited.
+            if blocked() {
+                break;
+            }
             // Full: drop the stream unanswered. An honest peer tries later.
             let pass = match self.gate.enter(nodes.theirs) {
                 Ok(pass) => pass,
