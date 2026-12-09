@@ -332,15 +332,10 @@ button:focus-visible, select:focus-visible {
   margin-left: 3.25rem;
   margin-top: 0.4rem;
   margin-bottom: 0.6rem;
-  padding: 0.35rem 0.7rem;
-  color: var(--text);
-  background: var(--open-ground);
-  border: 1px solid var(--open-line);
-  border-radius: 4px;
 }
 
 .topic-body > .new-post:hover {
-  background: var(--open-line);
+  filter: brightness(1.08);
 }
 
 .title-box, .text-box, .number-box {
@@ -369,6 +364,10 @@ button:focus-visible, select:focus-visible {
   border-radius: 4px;
   padding: 0.25rem 0.9rem;
   font-weight: 600;
+}
+
+.composer .send {
+  min-width: 6rem;
 }
 
 .actions {
