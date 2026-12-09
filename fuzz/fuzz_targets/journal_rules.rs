@@ -1,4 +1,5 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
 //! People acting as attackers, members and an outsider alike. Each entry is
 //! signed with that person's real key, but what it does, who or what it

@@ -1,6 +1,7 @@
 # To do later
 
-Ideas for a later release. Not part of the PLAN.md steps.
+Ideas for a later release. Not part of the PLAN.md steps. Not a promise:
+things we might do, or that someone could send as a pull request.
 
 ## Secrets in memory
 
@@ -32,3 +33,31 @@ Ideas for a later release. Not part of the PLAN.md steps.
   a fake is much harder to make; this changes SPEC §4.7 and every sigil),
   or warnings only for nicknames once they exist (hand-made confusables
   table, no new crate).
+
+## Features
+
+- A second desktop as the same person, and "I lost this device" (was step 9c).
+- Web: lost your browser data? Type your 24 words on the web to sign in again (SPEC §4.4).
+- App: join more journals as an identity brought over from the web. Today an import brings one journal.
+- The app as a book: it syncs while open, and when closed nothing runs. SPEC §15.3 asks for sync in a separate low-privilege process; today it runs inside the app. Decide how the app runs sync, then update SPEC to match. No background process.
+
+## Build
+
+- One test program per crate. Each file in a crate's `tests/` folder
+  builds as its own program (146 in all), which makes `target/` big and
+  linking slow. Merge each crate's tests into one program, with the old
+  files as modules: 146 programs become 7. Until then, run `cargo clean`
+  (in the repo and in `fuzz/`) after each merged PR.
+
+## Post-quantum cryptography review
+
+Do this before version 1.0, since 1.0 is when the formats stop changing. Start with the network connection: iroh's key exchange may not be post-quantum yet, so private journals' traffic could be recorded now and read later. Entry signatures can switch later through the `alg` field.
+
+Review Journal's cryptographic design against the NSA's [Immediate Actions: Push Toward PQC](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF) and [Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks](https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks), along with current NIST PQC standards and guidance. Treat these as technical inputs to the project review, not as a claim that Journal is subject to federal requirements.
+
+Inventory and assess each cryptographic use, including Ed25519 signatures, BLAKE3 hashing and key derivation, BIP39 seed handling, and iroh's QUIC/TLS transport security. Check algorithm identifiers and versioning, signed historical data, device and root key rotation, network key establishment, and the implications of future end-to-end encryption. Evaluate standardized PQC or hybrid options for security, interoperability, wire and storage size, performance, and a safe migration path for existing journals.
+
+Done when:
+- The inventory and assessment are documented, with risks and recommendations for each use.
+- The review concludes whether changes are needed; if so, it includes a migration plan that preserves verification of existing data and avoids downgrade or algorithm-confusion risks.
+- Required design or implementation follow-up is added to the plan with compatibility tests and updated test vectors identified.

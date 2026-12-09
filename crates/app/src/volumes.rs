@@ -14,6 +14,7 @@ use journal_daemon::successor::start_successor;
 use journal_daemon::votes;
 use journal_daemon::write::write_as;
 use journal_sync::net::Shared;
+use std::time::Instant;
 use tauri::State;
 
 use crate::commands::{JournalEntry, parse_id};
@@ -159,11 +160,20 @@ pub async fn join_volume(state: State<'_, AppState>) -> Reply<JournalEntry> {
         let opened = slot.as_ref().ok_or("no journal is open")?;
         (opened.id, opened.local.clone())
     };
+    let blocks = state.server().as_ref().map(|s| s.node().blocks().clone());
     let text = {
         let local = shared
             .lock()
             .map_err(|_| "the journal stopped working; please restart".to_string())?;
-        volume_link(&local.store, &local.peers.ids()).ok_or("this journal names no new volume")?
+        // The link names only a few peers, so put the ones that answer first.
+        // Blocked peers are skipped by the join, so leave them out.
+        let mut peers = local.peers.all().to_vec();
+        if let Some(blocks) = &blocks {
+            peers.retain(|p| !blocks.is_blocked(&p.id, Instant::now()));
+        }
+        peers.sort_by_key(|p| p.misses);
+        let ids: Vec<[u8; 32]> = peers.iter().map(|p| p.id).collect();
+        volume_link(&local.store, &ids).ok_or("this journal names no new volume")?
     };
     let link = read_link(&text).map_err(|e| e.to_string())?;
     let server = state

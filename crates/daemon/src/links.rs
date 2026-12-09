@@ -10,6 +10,9 @@ use crate::hex::{from_hex, id_from_hex, id_to_hex, to_hex};
 use crate::sign::random_32;
 use crate::write::{Writer, write_as};
 
+/// A join tries each peer a link names, one by one, so keep the list short.
+pub const MAX_LINK_PEERS: usize = 8;
+
 /// What a journal link says (SPEC §6.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
@@ -45,6 +48,7 @@ pub fn peers_link(store: &JournalStore, peers: &[[u8; 32]]) -> String {
     let mut link = format!("jrnl:{}?", id_to_hex(&store.id()));
     let named: Vec<String> = peers
         .iter()
+        .take(MAX_LINK_PEERS)
         .map(|p| format!("peer={}", to_hex(p)))
         .collect();
     link.push_str(&named.join("&"));
@@ -81,7 +85,7 @@ pub fn volume_link(store: &JournalStore, peers: &[[u8; 32]]) -> Option<String> {
     let archive = store.viewer().archived()?;
     let next = archive.successor?;
     let mut link = format!("jrnl:{}?", id_to_hex(&next));
-    for peer in peers {
+    for peer in peers.iter().take(MAX_LINK_PEERS) {
         link.push_str(&format!("peer={}&", to_hex(peer)));
     }
     link.push_str(&format!("from={}", id_to_hex(&store.id())));
@@ -110,7 +114,11 @@ pub fn read_link(link: &str) -> Result<Link, DaemonError> {
         if let Some(value) = pair.strip_prefix("invite=") {
             found.secret = Some(bytes_32(value).ok_or_else(bad)?);
         } else if let Some(value) = pair.strip_prefix("peer=") {
-            found.peers.push(bytes_32(value).ok_or_else(bad)?);
+            let peer = bytes_32(value).ok_or_else(bad)?;
+            // Older links may name more; the first few are enough.
+            if found.peers.len() < MAX_LINK_PEERS {
+                found.peers.push(peer);
+            }
         } else if let Some(value) = pair.strip_prefix("entry=") {
             found.entry = Some(id_from_hex(value).ok_or_else(bad)?);
         } else if let Some(value) = pair.strip_prefix("from=") {
@@ -143,5 +151,25 @@ fn parent_of(store: &JournalStore) -> Option<Id> {
             ..
         }) => Some(parent.journal),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_name_a_few_peers_at_most() {
+        let journal = id_to_hex(&Id::hash_of(b"journal"));
+        let naming = |n: usize| {
+            let peers: Vec<String> = (0..n)
+                .map(|_| format!("peer={}", "0a".repeat(32)))
+                .collect();
+            format!("jrnl:{journal}?{}", peers.join("&"))
+        };
+        let most = read_link(&naming(MAX_LINK_PEERS)).unwrap();
+        assert_eq!(most.peers.len(), MAX_LINK_PEERS);
+        let more = read_link(&naming(MAX_LINK_PEERS + 2)).unwrap();
+        assert_eq!(more.peers.len(), MAX_LINK_PEERS, "extra peers are left out");
     }
 }

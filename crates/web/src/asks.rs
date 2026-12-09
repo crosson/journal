@@ -184,7 +184,7 @@ pub fn read_renewed(body: &[u8]) -> Option<Vec<u8>> {
 
 /// A public key as 64 lowercase hex digits.
 pub fn read_key(text: &str) -> Option<PublicKey> {
-    if text.len() != 64 || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if text.len() != 64 {
         return None;
     }
     PublicKey::from_bytes(&from_hex(text)?).ok()

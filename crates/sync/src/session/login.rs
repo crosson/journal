@@ -183,8 +183,9 @@ fn take_their_admit(local: &mut Local, identity: &Id, bytes: &[u8]) -> Result<()
         return Err(Misbehavior::BadAdmit.into());
     }
     let batch = local.store.add_batch(&[entry], &[], &local.identities)?;
+    // An invite revoked or used up while they were offline: not their fault.
     if matches!(batch.entries.first(), Some(Verdict::Refused(_))) {
-        return Err(Misbehavior::BadAdmit.into());
+        return Err(SessionError::AdmitRefused);
     }
     Ok(())
 }

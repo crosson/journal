@@ -212,7 +212,7 @@ jrnl-pair:<journal-id>?key=<public-key>&site=<site-name>
 3. Signing up is also joining a journal, so a gateway keeps no identity that isn't in one. Other journals on the same site then use the same identity; the page says so (§4.9).
 4. **Moving to the app:** you type the 24 words and the journal's link. The app fetches your log first, and stops if it can't. It rotates to the next root (§4.6), so the browser's root is dead. **Certs outlive a rotation**, so it then lists every device and revokes each one you don't keep; all are revoked unless you say otherwise. You are the same person; the browser can be paired. An app that already has a seed needs a new data folder for this.
    - **In the app:** its first screen offers *Make a new identity* or *Import from a web client* (and, smaller, restoring the app's own 24 words). Import asks for the words and the journal's link, then a passphrase as usual. The app follows the journal (§3), finds the identity whose inception root is root key 0 of identity 0, and stops if there is none. It rotates, gives itself an app cert, and lists the other devices, each with a *Keep* box left empty; it turns off the rest with one cut (§4.5). A kept browser still writes until its cert runs out, but can't renew it; pairing it from the app keeps it going.
-5. **Lost browser data:** type the words on the web. It does the same as step 4, in the browser. *Not built; we might do it later (PLAN.md, TODO later).*
+5. **Lost browser data:** type the words on the web. It does the same as step 4, in the browser. *Not built; we might do it later (TODO.md).*
 
 **Signing in the browser:**
 - The gateway prepares each entry and the browser signs its ID. Nobody signs in and there are no sessions: anyone may ask for an entry to be prepared, and it is worth nothing without the key.
@@ -235,7 +235,7 @@ jrnl-pair:<journal-id>?key=<public-key>&site=<site-name>
 ### 4.5 Revocation
 - Revocation entries specify a **causal cut**: the last legitimate entry hashes from that key. Anything else signed by that key is void.
 - **One revoke covers every journal.** `id.device_revoke` lives in the owner's identity log, which every journal that identity is in reads; no journal admin is involved. Its cut lists the device's last good entry in **every** journal it wrote in. In a journal the cut lists nothing for, all of that device's entries are void, so a thief's posts there can't survive.
-- **"I lost this device"** in the client writes a revoke into **each** of the user's identity logs that certified the device (one per journal under the default of a new identity per journal), in one step. *Not built; we might do it later (PLAN.md, TODO later).*
+- **"I lost this device"** in the client writes a revoke into **each** of the user's identity logs that certified the device (one per journal under the default of a new identity per journal), in one step. *Not built; we might do it later (TODO.md).*
 
 ### 4.6 Loss vs. compromise
 **No social recovery** (rejected as ripe for abuse). The design goal: a *lost* key is an inconvenience; a key *used by an attacker* is the threat.
@@ -1177,7 +1177,7 @@ Primary defense against an attacker "leaving something behind":
 - **Sync process:** iroh, parsing, validation. Low privilege; access to the journal directory only.
 - **UI process (Tauri):** receives only validated data over a minimal IPC channel.
 - A bug in network-facing code lands an attacker in a sandbox with nothing worth having.
-- *Not built: sync runs inside the app's process for now. We might change this later (PLAN.md, TODO later).*
+- *Not built: sync runs inside the app's process for now. We might change this later (TODO.md).*
 
 **Webview:** markdown rendered to HTML **in Rust** (raw HTML disabled), then sanitized (e.g., `ammonia`) before reaching the webview. Strict CSP — no inline scripts, no remote content. The webview never navigates to remote URLs; Tauri IPC is an explicit allowlist.
 

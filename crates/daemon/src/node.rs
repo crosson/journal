@@ -10,7 +10,10 @@ use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use iroh_gossip::Gossip;
 use journal_core::Id;
+use journal_sync::blocks::Blocks;
+use journal_sync::gate::Gate;
 use journal_sync::join::{JoinLogin, Start, fetch_start};
+use journal_sync::limits::NetLimits;
 use journal_sync::live::{Announcer, Live, LiveConfig, Peer, SyncSoon};
 use journal_sync::net::{ALPN, Ending, Journals, NetError, Shared, SyncProtocol, sync_with};
 
@@ -70,11 +73,22 @@ pub struct Node {
     journals: Journals,
     /// Each journal's live sync, by journal ID.
     lives: Vec<(Id, Live)>,
+    /// Nodes we ignore, shared by every journal.
+    blocks: Blocks,
 }
 
 impl Node {
     /// Start the node with this node key (SPEC §4.9: one per client).
     pub async fn start(node_key: [u8; 32], network: Network) -> Result<Node, NodeError> {
+        Node::start_with(node_key, network, NetLimits::default()).await
+    }
+
+    /// The same, with our own limits on sessions and blocks.
+    pub async fn start_with(
+        node_key: [u8; 32],
+        network: Network,
+        limits: NetLimits,
+    ) -> Result<Node, NodeError> {
         let addresses = MemoryLookup::new();
         let builder = match network {
             Network::Internet => Endpoint::builder(presets::N0),
@@ -92,9 +106,13 @@ impl Node {
             .await
             .map_err(|e| NodeError::Bind(e.to_string()))?;
         let journals = Journals::new();
+        let blocks = Blocks::with_room(limits.remembered);
         let gossip = Gossip::builder().spawn(endpoint.clone());
+        let gate = Gate::new(limits.sessions, limits.sessions_each);
+        let protocol =
+            SyncProtocol::with_gate(endpoint.clone(), journals.clone(), blocks.clone(), gate);
         let router = Router::builder(endpoint.clone())
-            .accept(ALPN, SyncProtocol::new(endpoint.clone(), journals.clone()))
+            .accept(ALPN, protocol)
             .accept(iroh_gossip::ALPN, gossip.clone())
             .spawn();
         Ok(Node {
@@ -104,7 +122,17 @@ impl Node {
             addresses,
             journals,
             lives: Vec::new(),
+            blocks,
         })
+    }
+
+    /// The node's one block list, shared by every journal.
+    pub fn blocks(&self) -> &Blocks {
+        &self.blocks
+    }
+
+    pub fn is_blocked(&self, peer: &Peer) -> bool {
+        self.blocks.is_blocked(peer, std::time::Instant::now())
     }
 
     /// Our node ID, which peers use to reach us.
@@ -155,7 +183,16 @@ impl Node {
             .id();
         self.journals.add(local.clone())?;
         let ids: Vec<Peer> = peers.iter().map(|p| p.id).collect();
-        let live = Live::start(self.endpoint.clone(), &self.gossip, local, &ids, config).await?;
+        let blocks = self.blocks.clone();
+        let live = Live::start(
+            self.endpoint.clone(),
+            &self.gossip,
+            local,
+            &ids,
+            config,
+            blocks,
+        );
+        let live = live.await?;
         self.lives.push((journal, live));
         Ok(())
     }

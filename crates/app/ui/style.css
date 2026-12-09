@@ -98,6 +98,7 @@ button:disabled { opacity: 0.35; cursor: default; }
 /* Your devices, and the You button in the bar. */
 .device { display: flex; gap: 1rem; align-items: baseline; padding: 0.3rem 0; }
 .device .meta { font-size: 0.85rem; }
+.node-id { font: 0.85rem ui-monospace, monospace; color: var(--quiet); }
 .renew { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; }
 .warning-text { color: #e3c06a; margin: 0; }
 .pair { margin-top: 1rem; }
@@ -592,6 +593,20 @@ button:focus-visible, select:focus-visible {
 input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .setup-page h2 { font-size: 1rem; margin: 0.6rem 0 0; }
 .petname-form h2 { font-size: 1rem; margin: 0; }
+
+.advanced { margin: 1.5rem 0; border-top: 1px solid var(--line); }
+.advanced-head {
+  width: 100%;
+  padding: 0.6rem 0;
+  text-align: left;
+  font-weight: 600;
+  background: none;
+  border-bottom: 1px solid var(--line);
+}
+.advanced-head::after { content: " ▸"; color: var(--quiet); }
+.advanced.open > .advanced-head::after { content: " ▾"; }
+.limit-row { display: flex; gap: 0.6rem; align-items: baseline; }
+.limit-row .title-box { max-width: 8rem; }
 
 /* Search. */
 .search-page { padding: 1rem 1.25rem 3rem; max-width: 46rem; }

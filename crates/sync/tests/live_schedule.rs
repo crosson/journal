@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use journal_core::Id;
+use journal_sync::blocks::Blocks;
 use journal_sync::live::{Limits, MAX_TRIES, Schedule};
 
 const BOB: [u8; 32] = [2; 32];
@@ -16,7 +17,6 @@ const CAROL: [u8; 32] = [3; 32];
 fn limits() -> Limits {
     Limits {
         cooldown: Duration::from_secs(10),
-        block_for: Duration::from_secs(3600),
         retry_after: Duration::from_secs(120),
         max_wait: Duration::from_secs(3600),
     }
@@ -32,7 +32,7 @@ fn set(list: &[Id]) -> BTreeSet<Id> {
 
 #[test]
 fn an_announce_makes_one_sync_due() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     let t = Instant::now();
     schedule.announced(BOB, &ids(2), t);
     assert_eq!(schedule.due(t), vec![BOB]);
@@ -43,7 +43,7 @@ fn an_announce_makes_one_sync_due() {
 
 #[test]
 fn nothing_new_means_nothing_to_do() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     let t = Instant::now();
     schedule.announced(BOB, &[], t);
     assert!(schedule.due(t).is_empty());
@@ -51,7 +51,7 @@ fn nothing_new_means_nothing_to_do() {
 
 #[test]
 fn a_peer_waits_out_the_cooldown() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     let t = Instant::now();
     schedule.announced(BOB, &ids(1), t);
     schedule.due(t);
@@ -62,7 +62,7 @@ fn a_peer_waits_out_the_cooldown() {
 
 #[test]
 fn retries_stop_after_a_few_tries() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     let mut t = Instant::now();
     schedule.announced(BOB, &ids(1), t);
     let mut syncs = 0;
@@ -81,7 +81,7 @@ fn retries_stop_after_a_few_tries() {
 
 #[test]
 fn what_came_is_not_asked_again() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     let t = Instant::now();
     schedule.announced(BOB, &ids(2), t);
     schedule.due(t);
@@ -92,7 +92,7 @@ fn what_came_is_not_asked_again() {
 
 #[test]
 fn a_peer_that_misbehaves_is_ignored_for_a_while() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     let t = Instant::now();
     schedule.announced(BOB, &ids(1), t);
     schedule.due(t);
@@ -110,7 +110,7 @@ fn a_peer_that_misbehaves_is_ignored_for_a_while() {
 
 #[test]
 fn a_resync_reaches_every_known_peer() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     let t = Instant::now();
     schedule.add_peer(BOB);
     schedule.add_peer(CAROL);
@@ -124,7 +124,7 @@ fn a_resync_reaches_every_known_peer() {
 
 #[test]
 fn a_forgotten_peer_is_no_longer_due() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     let t = Instant::now();
     schedule.announced(BOB, &ids(1), t);
     schedule.set_peers(&[CAROL]);
@@ -134,7 +134,7 @@ fn a_forgotten_peer_is_no_longer_due() {
 
 #[test]
 fn an_unreachable_peer_waits_longer_each_miss_up_to_an_hour() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     schedule.add_peer(BOB);
     let start = Instant::now();
     let mins = |n: u64| Duration::from_secs(n * 60);
@@ -154,7 +154,7 @@ fn an_unreachable_peer_waits_longer_each_miss_up_to_an_hour() {
 
 #[test]
 fn a_peer_in_its_wait_is_not_due_until_the_wait_ends() {
-    let mut schedule = Schedule::new(limits());
+    let mut schedule = Schedule::new(limits(), Blocks::new());
     schedule.add_peer(BOB);
     schedule.add_peer(CAROL);
     let start = Instant::now();
@@ -169,4 +169,20 @@ fn a_peer_in_its_wait_is_not_due_until_the_wait_ends() {
     schedule.finished(BOB, &BTreeSet::new(), false, later);
     schedule.reached(&BOB);
     assert_eq!(schedule.next_try(&BOB), None, "reaching him ends the wait");
+}
+
+#[test]
+fn a_block_in_one_journal_counts_in_all() {
+    let blocks = Blocks::new();
+    let mut one = Schedule::new(limits(), blocks.clone());
+    let mut two = Schedule::new(limits(), blocks);
+    let t = Instant::now();
+    one.announced(BOB, &ids(1), t);
+    one.due(t);
+    one.finished(BOB, &set(&ids(1)), true, t);
+    two.announced(BOB, &ids(1), t);
+    two.add_peer(BOB);
+    two.resync_all();
+    assert!(two.due(t).is_empty());
+    assert!(two.is_blocked(&BOB, t));
 }

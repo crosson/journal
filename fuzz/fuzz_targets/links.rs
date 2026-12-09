@@ -1,7 +1,8 @@
 #![no_main]
+#![forbid(unsafe_code)]
 
-use journal_daemon::hex::{from_hex, id_to_hex, to_hex};
-use journal_daemon::links::{Link, read_link};
+use journal_daemon::hex::{from_hex, from_typed_hex, id_to_hex, to_hex};
+use journal_daemon::links::{Link, MAX_LINK_PEERS, read_link};
 use journal_daemon::pair_code::{PairCode, read_pair_code};
 use libfuzzer_sys::fuzz_target;
 
@@ -11,6 +12,7 @@ fuzz_target!(|data: &[u8]| {
     };
     check_hex(text);
     if let Ok(link) = read_link(text) {
+        assert!(link.peers.len() <= MAX_LINK_PEERS);
         assert_eq!(read_link(&link_text(&link)).ok(), Some(link));
     }
     if let Ok(code) = read_pair_code(text) {
@@ -18,9 +20,12 @@ fuzz_target!(|data: &[u8]| {
     }
 });
 
-/// Hex that reads back must be the same digits, case aside.
+/// Hex has one form: what reads back is written exactly the same way.
 fn check_hex(text: &str) {
     if let Some(bytes) = from_hex(text) {
+        assert_eq!(to_hex(&bytes), text);
+    }
+    if let Some(bytes) = from_typed_hex(text) {
         assert_eq!(to_hex(&bytes), text.trim().to_ascii_lowercase());
     }
 }

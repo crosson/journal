@@ -6,6 +6,7 @@ import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { act, hooks } from "./hooks.js";
 import { shownName } from "./picker.js";
+import { blockButton, nodeText } from "./nodes.js";
 import { copyText } from "./setuppage.js";
 import { person } from "./sigil.js";
 import { canWrite, isMod } from "./state.js";
@@ -115,8 +116,24 @@ function syncSection(info) {
     "Sync",
     line(status),
     line(`${count(info.peers_known, "peer", "peers")} known${missed}`),
+    ...info.peers.map(peerRow),
     line(how),
   );
+}
+
+// One peer, and a way to block it in every journal (SPEC §15.4).
+function peerRow(peer) {
+  const row = el("div", "device");
+  row.append(nodeText(peer.node));
+  const notes = [];
+  if (peer.blocked_by_hand) notes.push("blocked by you");
+  else if (peer.ignored_because) notes.push(`ignored for now: ${peer.ignored_because}`);
+  else if (peer.blocked_us) notes.push("it blocked us for now, maybe for too many sessions at once");
+  else if (peer.missed) notes.push("not answering");
+  if (notes.length) row.append(el("span", "meta", notes.join(" · ")));
+  const redraw = () => act(loadInfo(shown.journal).then(drawInfo));
+  row.append(blockButton(peer.node, peer.blocked_by_hand, redraw));
+  return row;
 }
 
 function sizeSection(info) {

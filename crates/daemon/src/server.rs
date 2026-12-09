@@ -9,6 +9,7 @@ use journal_store::Laps;
 use journal_sync::live::LiveConfig;
 use journal_sync::net::Shared;
 
+use crate::blocked_nodes;
 use crate::error::DaemonError;
 use crate::follow;
 use crate::hex::digest_hex;
@@ -16,6 +17,7 @@ use crate::home::Home;
 use crate::journals;
 use crate::known_peers;
 use crate::links::Link;
+use crate::network_limits;
 use crate::node::{Network, Node, PeerAddr};
 use crate::node_key::node_key;
 use crate::peer::Via;
@@ -44,14 +46,21 @@ pub struct Server {
     unreached: UnreachedList,
 }
 
+/// This home's node, with its saved limits and the nodes you blocked.
+pub async fn start_node(home: &Home, network: Network) -> Result<Node, DaemonError> {
+    let node = Node::start_with(node_key(home)?, network, network_limits::load(home))
+        .await
+        .map_err(|e| DaemonError::Network(e.to_string()))?;
+    node.blocks().set_by_hand(blocked_nodes::load(home));
+    Ok(node)
+}
+
 impl Server {
     /// Start the node and serve every journal in this home.
     pub async fn start(home: &Home, network: Network) -> Result<Server, DaemonError> {
         // On the app's first run the folders aren't there yet.
         home.make_folders()?;
-        let node = Node::start(node_key(home)?, network)
-            .await
-            .map_err(|e| DaemonError::Network(e.to_string()))?;
+        let node = start_node(home, network).await?;
         let mut server = Server {
             node,
             served: Vec::new(),

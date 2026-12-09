@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use journal_core::hex::from_hex;
 use journal_core::identity::build_identity;
 use journal_core::journal::Identities;
 use journal_core::{Id, SignedEnvelope};
@@ -114,16 +115,8 @@ fn log_of(entry: &SignedEnvelope) -> Option<Id> {
 }
 
 fn id_from_file_name(name: &str) -> Option<Id> {
-    let hex = name.strip_suffix(".jrnl")?;
     // Lowercase only, as `path_for` writes it, so one ID has one file name.
-    let lower = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
-    if !hex.len().is_multiple_of(2) || !hex.bytes().all(lower) {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    for i in (0..hex.len()).step_by(2) {
-        bytes.push(u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()?);
-    }
+    let bytes = from_hex(name.strip_suffix(".jrnl")?)?;
     Id::from_bytes(&bytes).ok()
 }
 

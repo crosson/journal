@@ -6,17 +6,22 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use iroh::endpoint::{Connection, RecvStream, SendStream};
+use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream};
 use iroh::protocol::{AcceptError, ProtocolHandler};
 use iroh::{Endpoint, EndpointAddr};
 use journal_core::Id;
 use tokio::time::timeout;
 
+use crate::blocks::Blocks;
+use crate::gate::{Full, Gate};
 use crate::session::{Local, Nodes, Session, SessionError};
 use crate::wire::{Message, VERSIONS, WireError, decode_message, encode_frame, frame_len};
 
 /// The protocol name both ends must agree on (SPEC §14.1).
 pub const ALPN: &[u8] = b"jrnl/1";
+
+/// Why we close a connection to a node we blocked.
+const BLOCKED: &[u8] = b"blocked";
 
 /// A peer that goes quiet this long is dropped.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
@@ -38,6 +43,8 @@ pub enum NetError {
     Refused,
     /// While joining, the peer sent something wrong.
     BadStart(&'static str),
+    /// The peer closed the connection because it blocked us.
+    BlockedUs,
 }
 
 impl fmt::Display for NetError {
@@ -51,6 +58,7 @@ impl fmt::Display for NetError {
             NetError::Poisoned => write!(f, "the journal is not usable after an earlier crash"),
             NetError::Refused => write!(f, "the peer won't share this journal with us"),
             NetError::BadStart(what) => write!(f, "the peer sent a bad start: {what}"),
+            NetError::BlockedUs => write!(f, "the peer blocked us for now"),
         }
     }
 }
@@ -76,7 +84,24 @@ pub async fn sync_with(
         .connect(peer, ALPN)
         .await
         .map_err(|e| NetError::Connect(e.to_string()))?;
-    let nodes = nodes_of(endpoint, &connection);
+    let ending = talk(endpoint, &connection, local).await;
+    let ending = match ending {
+        // A peer that broke the rules can't hide it by saying it blocked us.
+        Err(_) if !misbehaved(&ending) && closed_as_blocked(&connection) => {
+            Err(NetError::BlockedUs)
+        }
+        other => other,
+    };
+    connection.close(0u32.into(), b"bye");
+    ending
+}
+
+async fn talk(
+    endpoint: &Endpoint,
+    connection: &Connection,
+    local: &Shared,
+) -> Result<Ending, NetError> {
+    let nodes = nodes_of(endpoint, connection);
     let (mut send, mut recv) = connection
         .open_bi()
         .await
@@ -90,8 +115,15 @@ pub async fn sync_with(
         let _ = write(&mut send, &[Message::Bye]).await;
     }
     let _ = send.finish();
-    connection.close(0u32.into(), b"bye");
     ending
+}
+
+/// Did the peer close the connection because it blocked us?
+fn closed_as_blocked(connection: &Connection) -> bool {
+    match connection.close_reason() {
+        Some(ConnectionError::ApplicationClosed(close)) => close.reason.as_ref() == BLOCKED,
+        _ => false,
+    }
 }
 
 /// Answers peers that connect with ALPN `jrnl/1`. Give it to an iroh
@@ -100,11 +132,29 @@ pub async fn sync_with(
 pub struct SyncProtocol {
     endpoint: Endpoint,
     journals: Journals,
+    gate: Gate,
+    blocks: Blocks,
 }
 
 impl SyncProtocol {
-    pub fn new(endpoint: Endpoint, journals: Journals) -> SyncProtocol {
-        SyncProtocol { endpoint, journals }
+    /// `blocks` is the node's one block list, shared with its live syncs.
+    pub fn new(endpoint: Endpoint, journals: Journals, blocks: Blocks) -> SyncProtocol {
+        SyncProtocol::with_gate(endpoint, journals, blocks, Gate::default())
+    }
+
+    /// The same, with our own limits on sessions.
+    pub fn with_gate(
+        endpoint: Endpoint,
+        journals: Journals,
+        blocks: Blocks,
+        gate: Gate,
+    ) -> SyncProtocol {
+        SyncProtocol {
+            endpoint,
+            journals,
+            gate,
+            blocks,
+        }
     }
 }
 
@@ -150,18 +200,60 @@ impl fmt::Debug for SyncProtocol {
 impl ProtocolHandler for SyncProtocol {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
         let nodes = nodes_of(&self.endpoint, &connection);
-        while let Ok((send, recv)) = connection.accept_bi().await {
-            tokio::spawn(answer(nodes, self.journals.clone(), send, recv));
+        let blocked = || self.blocks.is_blocked(&nodes.theirs, Instant::now());
+        while !blocked() {
+            let Ok((send, recv)) = connection.accept_bi().await else {
+                return Ok(());
+            };
+            // They may have been blocked while we waited.
+            if blocked() {
+                break;
+            }
+            // Full: drop the stream unanswered. An honest peer tries later.
+            let pass = match self.gate.enter(nodes.theirs) {
+                Ok(pass) => pass,
+                Err(Full::ThisNode) => {
+                    self.blocks.flooded(nodes.theirs, Instant::now());
+                    continue;
+                }
+                Err(Full::Everyone) => continue,
+            };
+            let journals = self.journals.clone();
+            let blocks = self.blocks.clone();
+            tokio::spawn(async move {
+                if answer(nodes, journals, send, recv).await {
+                    blocks.misbehaved(nodes.theirs, Instant::now());
+                }
+                drop(pass);
+            });
         }
+        connection.close(0u32.into(), BLOCKED);
         Ok(())
     }
 }
 
 /// One answering session on one stream. Its first two messages say which
-/// journal it is for.
-async fn answer(nodes: Nodes, journals: Journals, mut send: SendStream, mut recv: RecvStream) {
-    let _ = answer_stream(nodes, &journals, &mut send, &mut recv).await;
+/// journal it is for. True if the peer misbehaved.
+async fn answer(
+    nodes: Nodes,
+    journals: Journals,
+    mut send: SendStream,
+    mut recv: RecvStream,
+) -> bool {
+    let result = answer_stream(nodes, &journals, &mut send, &mut recv).await;
     let _ = send.finish();
+    misbehaved(&result)
+}
+
+/// Did the session end because the peer broke the rules? Timeouts and lost
+/// connections don't count: those happen to honest peers too.
+pub(crate) fn misbehaved<T>(result: &Result<T, NetError>) -> bool {
+    match result {
+        // We could not build our own message: our fault, not theirs.
+        Err(NetError::Wire(WireError::CantSend)) => false,
+        Err(NetError::Wire(_) | NetError::Session(SessionError::Misbehaved(_))) => true,
+        _ => false,
+    }
 }
 
 async fn answer_stream(
@@ -292,4 +384,32 @@ pub(crate) async fn write(send: &mut SendStream, messages: &[Message]) -> Result
             .map_err(|e| NetError::Stream(e.to_string()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::Misbehavior;
+
+    fn failed(error: NetError) -> Result<(), NetError> {
+        Err(error)
+    }
+
+    #[test]
+    fn only_the_peer_breaking_rules_is_a_strike() {
+        let bad = Misbehavior::BadAdmit;
+        assert!(misbehaved(&failed(NetError::Session(
+            SessionError::Misbehaved(bad)
+        ))));
+        assert!(misbehaved(&failed(NetError::Wire(WireError::TooBig))));
+        assert!(!misbehaved(&failed(NetError::Session(
+            SessionError::AdmitRefused
+        ))));
+        assert!(!misbehaved(&failed(NetError::Session(
+            SessionError::PlainBadBody
+        ))));
+        assert!(!misbehaved(&failed(NetError::Wire(WireError::CantSend))));
+        assert!(!misbehaved(&failed(NetError::TimedOut)));
+        assert!(!misbehaved(&failed(NetError::BlockedUs)));
+    }
 }

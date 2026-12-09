@@ -143,6 +143,13 @@ export const findMembers = (query, post) => call("find_members", { query, post }
 // Resolves to { people: [{ id, name, sigil }], posts: [{ id, title }] }.
 export const mutes = () => call("mutes");
 export const setMute = (person, on) => call("set_mute", { person, on });
+export const blockedNodes = () => call("blocked_nodes");
+export const blockNode = (node) => call("block_node", { node });
+export const unblockNode = (node) => call("unblock_node", { node });
+export const automaticBlocks = () => call("automatic_blocks");
+export const networkLimits = () => call("network_limits");
+export const setNetworkLimits = (sessions, sessionsEach, remembered) =>
+  call("set_network_limits", { sessions, sessionsEach, remembered });
 export const setHidden = (post, on) => call("set_hidden", { post, on });
 // Journals on this computer (SPEC §12.2). Never the open one.
 export const putAwayJournal = (id) => call("put_away_journal", { id });

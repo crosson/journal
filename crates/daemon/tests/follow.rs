@@ -12,11 +12,12 @@ use iroh::endpoint::{Connection, presets};
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::{Endpoint, TransportAddr};
 use journal_core::{Id, Seed, SignedEnvelope};
+use journal_daemon::blocked_nodes;
 use journal_daemon::journals::{self, folder_for};
 use journal_daemon::links::{Link, read_link, share_link};
 use journal_daemon::node_key::node_key;
 use journal_daemon::peer::Via;
-use journal_daemon::server::Server;
+use journal_daemon::server::{Server, start_node};
 use journal_daemon::unreached::LONGEST_WAIT;
 use journal_daemon::write::writer_for;
 use journal_daemon::{DaemonError, Home, Network, PeerAddr, content, found, node_id, read};
@@ -363,4 +364,39 @@ async fn a_peer_that_wont_share_is_asked_again_later() {
     assert!(!folder_for(&gate_home, &id).exists());
     gate.close(&gate_home).await.unwrap();
     alice.close(&alice_home).await.unwrap();
+}
+
+/// A node you blocked by hand stays blocked after a restart, and a follow
+/// won't use it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_blocked_by_hand_is_not_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let alice_home = home(&dir.path().join("alice"));
+    let id = founded(&alice_home, false);
+    let alice = start(&alice_home).await;
+    let gate_home = home(&dir.path().join("gate"));
+    blocked_nodes::save(&gate_home, &[alice.node().id()].into()).unwrap();
+    let mut gate = start(&gate_home).await;
+    assert!(gate.node().is_blocked(&alice.node().id()));
+    let link = link_to(&alice, &id);
+    let error = gate
+        .follow(&gate_home, &link, via(&alice))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("blocked"), "{error}");
+    assert!(gate.journal(&id).is_none());
+}
+
+/// Tools that start a bare node, like the CLI, get your blocks too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bare_node_knows_your_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let gate_home = home(&dir.path().join("gate"));
+    let blocked = [7; 32];
+    blocked_nodes::save(&gate_home, &[blocked].into()).unwrap();
+    let node = start_node(&gate_home, Network::Lan { port: 0 })
+        .await
+        .unwrap();
+    assert!(node.is_blocked(&blocked));
+    node.close().await;
 }

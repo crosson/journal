@@ -10,6 +10,7 @@ mod peers;
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use common::forum::*;
 use common::journal::*;
@@ -18,7 +19,9 @@ use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr};
 use journal_core::journal::{Admission, PostRights, Visibility};
 use journal_core::{Id, SignedEnvelope};
-use journal_sync::net::{ALPN, Ending, Journals, Shared, SyncProtocol, sync_with};
+use journal_sync::blocks::{Blocks, Why};
+use journal_sync::gate::MOST_SESSIONS_EACH;
+use journal_sync::net::{ALPN, Ending, Journals, NetError, Shared, SyncProtocol, sync_with};
 use journal_sync::session::Local;
 use peers::*;
 
@@ -32,13 +35,16 @@ async fn endpoint() -> Endpoint {
 
 /// Start serving this peer. Keep the router alive as long as it serves.
 async fn server(local: Local) -> (Endpoint, Shared, Router) {
+    server_with(local, Blocks::new()).await
+}
+
+/// The same, with this block list.
+async fn server_with(local: Local, blocks: Blocks) -> (Endpoint, Shared, Router) {
     let endpoint = endpoint().await;
     let shared: Shared = Arc::new(Mutex::new(local));
+    let journals = Journals::one(shared.clone()).unwrap();
     let router = Router::builder(endpoint.clone())
-        .accept(
-            ALPN,
-            SyncProtocol::new(endpoint.clone(), Journals::one(shared.clone()).unwrap()),
-        )
+        .accept(ALPN, SyncProtocol::new(endpoint.clone(), journals, blocks))
         .spawn();
     (endpoint, shared, router)
 }
@@ -161,35 +167,115 @@ async fn members_sync_a_private_journal_and_others_get_nothing() {
     server_end.close().await;
 }
 
+/// A node that holds open all the sessions it may gets no more, but
+/// other nodes still sync.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_peer_sending_junk_is_dropped_and_others_still_sync() {
+async fn one_node_cannot_take_every_session() {
     let journal = busy_forum(2, 20);
     let dir = tempfile::tempdir().unwrap();
     let all = &journal.entries[1..];
-    let (server_end, _, _router) =
-        server(peer(&journal, all, &EVERYONE, &dir.path().join("b"))).await;
-    let client = endpoint().await;
+    let blocks = Blocks::new();
+    let (server_end, _, _router) = server_with(
+        peer(&journal, all, &EVERYONE, &dir.path().join("b")),
+        blocks.clone(),
+    )
+    .await;
+    let greedy = endpoint().await;
+    let connection = greedy.connect(addr(&server_end), ALPN).await.unwrap();
+    let mut held = Vec::new();
+    for _ in 0..MOST_SESSIONS_EACH {
+        let (mut send, recv) = connection.open_bi().await.unwrap();
+        // Part of a length, so the server waits for the rest.
+        send.write_all(&[0, 0]).await.unwrap();
+        held.push((send, recv));
+    }
+    let (send, recv) = held.last_mut().unwrap();
+    send.write_all(&[0]).await.unwrap();
+    let still_open = tokio::time::timeout(Duration::from_secs(1), recv.read_to_end(1024)).await;
+    assert!(still_open.is_err(), "a held session ended");
 
-    let connection = client.connect(addr(&server_end), ALPN).await.unwrap();
     let (mut send, mut recv) = connection.open_bi().await.unwrap();
-    send.write_all(&[0, 0, 0, 3, 0xff, 0xff, 0xff])
-        .await
-        .unwrap();
-    // The server drops the stream without a word.
-    let answer = recv.read_to_end(1024).await.unwrap_or_default();
-    assert!(answer.is_empty(), "{answer:?}");
-    connection.close(0u32.into(), b"done");
+    send.write_all(&[0, 0]).await.unwrap();
+    let turned_away = tokio::time::timeout(Duration::from_secs(10), recv.read_to_end(1024)).await;
+    assert!(turned_away.is_ok_and(|read| read.unwrap_or_default().is_empty()));
+    assert!(blocks.is_blocked(greedy.id().as_bytes(), Instant::now()));
+    let whys: Vec<Why> = blocks
+        .automatic(Instant::now())
+        .iter()
+        .map(|(_, b)| b.why)
+        .collect();
+    assert_eq!(whys, [Why::TooManySessions]);
 
+    let other = endpoint().await;
     let a: Shared = Arc::new(Mutex::new(peer(
         &journal,
         &[],
         &EVERYONE,
         &dir.path().join("a"),
     )));
-    let ending = sync_with(&client, addr(&server_end), &a).await.unwrap();
+    let ending = sync_with(&other, addr(&server_end), &a).await.unwrap();
     assert_eq!(ending, Ending::Finished);
-    assert_eq!(placed(&a).len(), placed_count(&journal, &dir));
-    client.close().await;
+    drop(held);
+    greedy.close().await;
+    other.close().await;
+    server_end.close().await;
+}
+
+/// A node that sends junk when it connects to us is blocked: its next
+/// sync gets nothing, but other nodes still sync.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_sends_us_junk_is_blocked() {
+    let journal = busy_forum(2, 20);
+    let dir = tempfile::tempdir().unwrap();
+    let all = &journal.entries[1..];
+    let blocks = Blocks::new();
+    let (server_end, _, _router) = server_with(
+        peer(&journal, all, &EVERYONE, &dir.path().join("b")),
+        blocks.clone(),
+    )
+    .await;
+    let evil = endpoint().await;
+    let connection = evil.connect(addr(&server_end), ALPN).await.unwrap();
+    let (mut send, mut recv) = connection.open_bi().await.unwrap();
+    send.write_all(&[0, 0, 0, 3, 0xff, 0xff, 0xff])
+        .await
+        .unwrap();
+    let _ = recv.read_to_end(1024).await;
+    connection.close(0u32.into(), b"done");
+    let evil_id = *evil.id().as_bytes();
+    for _ in 0..50 {
+        if blocks.is_blocked(&evil_id, Instant::now()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(blocks.is_blocked(&evil_id, Instant::now()));
+    let whys: Vec<Why> = blocks
+        .automatic(Instant::now())
+        .iter()
+        .map(|(_, b)| b.why)
+        .collect();
+    assert_eq!(whys, [Why::BadData]);
+
+    let local = |name: &str| -> Shared {
+        Arc::new(Mutex::new(peer(
+            &journal,
+            &[],
+            &EVERYONE,
+            &dir.path().join(name),
+        )))
+    };
+    let (evil_local, other_local) = (local("evil"), local("other"));
+    let refused = sync_with(&evil, addr(&server_end), &evil_local).await;
+    assert!(matches!(refused, Err(NetError::BlockedUs)), "{refused:?}");
+    assert!(placed(&evil_local).len() < placed_count(&journal, &dir));
+    let other = endpoint().await;
+    let ending = sync_with(&other, addr(&server_end), &other_local)
+        .await
+        .unwrap();
+    assert_eq!(ending, Ending::Finished);
+    evil.close().await;
+    other.close().await;
     server_end.close().await;
 }
 
@@ -252,7 +338,10 @@ async fn one_endpoint_serves_many_journals() {
     journals.add(full_second.clone()).unwrap();
     let server_end = endpoint().await;
     let _router = Router::builder(server_end.clone())
-        .accept(ALPN, SyncProtocol::new(server_end.clone(), journals))
+        .accept(
+            ALPN,
+            SyncProtocol::new(server_end.clone(), journals, Blocks::new()),
+        )
         .spawn();
     let client = endpoint().await;
 

@@ -11,6 +11,7 @@ import { nameFor, ownName, sigil } from "./sigil.js";
 import { isMod, isMuted, loadProfiles, state } from "./state.js";
 import { ago } from "./time.js";
 import { letOffButton, probationText } from "./waitingpage.js";
+import { advancedDrawer, loadAdvanced } from "./advanced.js";
 import { devicesBox, mutedBox, passphraseForm } from "./yourpage.js";
 import { personTools } from "./peopletools.js";
 
@@ -28,15 +29,19 @@ export async function loadPerson(id) {
   const yours = Boolean(state.you) && state.you.id === id;
   const devices = yours ? await api.devices() : [];
   const mutes = yours ? await api.mutes() : null;
+  const same = shown && shown.info.id === id;
+  const advancedOpen = yours && same && shown.advancedOpen;
+  const advanced = advancedOpen ? await loadAdvanced() : null;
   // Stepping down warns the last admin, so count them.
   const admins = yours && info.role === "admin"
     ? (await api.members()).filter((m) => m.role === "admin").length
     : 0;
-  const same = shown && shown.info.id === id;
   shown = {
     info,
     devices,
     mutes,
+    advancedOpen,
+    advanced,
     admins,
     posts: list.posts,
     more: list.more,
@@ -78,12 +83,18 @@ export function drawPerson() {
       passphraseForm(drawPerson),
       devicesBox(shown.devices, () => act(reloadPerson(info.id))),
       mutedBox(shown.mutes),
+      advancedDrawer(shown.advancedOpen, shown.advanced, toggleAdvanced, () => act(reloadPerson(info.id))),
     );
   } else {
     view.append(petnameForm(info), muteLine(info));
   }
   view.append(postList(info));
   page.replaceChildren(view);
+}
+
+function toggleAdvanced() {
+  shown.advancedOpen = !shown.advancedOpen;
+  act(reloadPerson(shown.info.id));
 }
 
 // Mute is only on this computer; nobody is told (SPEC §9.5).

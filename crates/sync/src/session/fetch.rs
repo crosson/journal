@@ -16,6 +16,9 @@ pub const MAX_LOG_ENTRIES: usize = 1000;
 /// More refused entries than this in one session ends it (SPEC §14.9).
 pub const MAX_REFUSED: usize = 1000;
 
+/// More proofs than this in one session ends it.
+pub const MAX_PROOFS: usize = 64;
+
 #[derive(Default)]
 pub(super) struct Fetch {
     /// Envelopes to ask for once nothing else is outstanding.
@@ -31,6 +34,10 @@ pub(super) struct Fetch {
     logs_tried: BTreeSet<Id>,
     bodies_tried: BTreeSet<Id>,
     refused: usize,
+    /// Bodies that came plainly, by hash, with the entries we asked them
+    /// for. Honest peers send a bad body only as a proof (SPEC §9.7).
+    plain_bodies: BTreeMap<Id, Vec<Id>>,
+    proofs: usize,
     /// Looked for newer logs on our disk: once a session is enough.
     reloaded: bool,
 }
@@ -136,24 +143,85 @@ impl Fetch {
                 .asked_hashes
                 .remove(&hash)
                 .ok_or(Misbehavior::Unsolicited)?;
-            for entry in entries {
-                self.asked_bodies.remove(&entry);
+            for entry in &entries {
+                self.asked_bodies.remove(entry);
             }
+            self.plain_bodies.entry(hash).or_default().extend(entries);
         }
         local.store.add_batch(&[], bodies, &local.identities)?;
+        Ok(())
+    }
+
+    /// A body sent plainly that turned out bad, now or after later entries.
+    /// A body shared by a good entry may honestly come plainly for that one.
+    /// We end the session but don't blame the peer: it may not have been
+    /// able to judge the body yet (say it lacks the entry's parent).
+    pub(super) fn check_plain_bodies(&self, local: &Local) -> Result<(), SessionError> {
+        let proofs = &local.store.state().bad_bodies;
+        let bad = |id: &Id| proofs.binary_search_by_key(id, |p| p.entry).is_ok();
+        let all_bad = |entries: &Vec<Id>| !entries.is_empty() && entries.iter().all(bad);
+        match self.plain_bodies.values().any(all_bad) {
+            true => Err(SessionError::PlainBadBody),
+            false => Ok(()),
+        }
+    }
+
+    /// A bad-body proof (SPEC §9.7). We check it ourselves: a body that
+    /// turns out fine was a false proof. One we can't judge yet waits.
+    pub(super) fn take_proof(
+        &mut self,
+        envelope: &[u8],
+        body: &[u8],
+        local: &mut Local,
+    ) -> Result<(), SessionError> {
+        let entry = open_envelope(envelope).map_err(|_| Misbehavior::Forged)?;
+        if entry.envelope.body_hash != Some(Id::hash_of(body)) {
+            return Err(Misbehavior::Forged.into());
+        }
+        // Proofs for bodies we asked for are already bounded by our asks.
+        if !self.forget_body(&entry.id) {
+            self.proofs += 1;
+            if self.proofs > MAX_PROOFS {
+                return Err(Misbehavior::TooManyProofs.into());
+            }
+        }
+        let id = entry.id;
+        local
+            .store
+            .add_batch(&[entry], &[body.to_vec()], &local.identities)?;
+        // A hidden entry stays valid with a bad body, so check the body too.
+        let state = local.store.state();
+        let is_proof = state.bad_bodies.iter().any(|p| p.entry == id);
+        if state.accepted.contains_key(&id) && !is_proof {
+            return Err(Misbehavior::FalseProof.into());
+        }
         Ok(())
     }
 
     /// The peer won't send these: deleted, pruned, or not there.
     pub(super) fn take_gone(&mut self, ids: &[Id]) -> Result<(), SessionError> {
         for id in ids {
-            let was_asked =
-                self.asked_envelopes.remove(id) | self.forget_body(id) | self.asked_logs.remove(id);
+            let was_asked = self.asked_envelopes.remove(id)
+                | self.forget_body(id)
+                | self.asked_logs.remove(id)
+                | self.forget_plain(id);
             if !was_asked {
                 return Err(Misbehavior::Unsolicited.into());
             }
         }
         Ok(())
+    }
+
+    /// A shared body came for another entry; the peer says this one is
+    /// gone. False if no plain body came for it.
+    fn forget_plain(&mut self, entry: &Id) -> bool {
+        let mut found = false;
+        for entries in self.plain_bodies.values_mut() {
+            let before = entries.len();
+            entries.retain(|e| e != entry);
+            found |= entries.len() != before;
+        }
+        found
     }
 
     /// Stop waiting for this entry's body. False if we weren't.

@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 
 use crate::error::DaemonError;
-use crate::hex::{from_hex, to_hex};
+use crate::hex::{from_typed_hex, to_hex};
 use crate::node::PeerAddr;
 
 pub fn parse_peer(text: &str) -> Result<PeerAddr, DaemonError> {
@@ -12,7 +12,7 @@ pub fn parse_peer(text: &str) -> Result<PeerAddr, DaemonError> {
         Some((id, addr)) => (id, Some(addr)),
         None => (text, None),
     };
-    let id: [u8; 32] = from_hex(id_text)
+    let id: [u8; 32] = from_typed_hex(id_text)
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or_else(bad)?;
     let addr = match addr_text {

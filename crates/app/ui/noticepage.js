@@ -17,6 +17,8 @@ const LEVELS = [
   ["none", "Nothing"],
 ];
 
+const PROOFS = ["bad-post", "stolen-key"];
+
 const MOD_VERBS = {
   hide: "hid",
   unhide: "showed again",
@@ -59,6 +61,12 @@ function what(notice) {
       return "archived this journal";
     case "watched":
       return `commented on ${title}`;
+    // Proof against a device, for mods (SPEC §9.7). Not forum rules: a
+    // post built in a way our app never makes.
+    case "bad-post":
+      return `· a device of theirs sent a broken post that our app would never make. Their app may have been changed, or someone else may have this device key. Problem: ${notice.problem}. This app kept the proof.`;
+    case "stolen-key":
+      return "· a device of theirs signed two different entries as the same step. Someone else may have this device key. This app kept the proof.";
     default:
       return notice.post === notice.id ? `posted ${title}` : `commented on ${title}`;
   }
@@ -80,6 +88,7 @@ export function drawNotices() {
 function row(notice) {
   const line = button(notice.seen ? "notice" : "notice new", "", () => {
     if (notice.post) act(hooks.showPost({ id: notice.post, topic: notice.topic }));
+    else if (PROOFS.includes(notice.kind)) hooks.openPerson(notice.who);
   });
   line.append(el("span", notice.seen ? "dot" : "dot unread"));
   const words = el("span", "notice-words");
@@ -115,6 +124,8 @@ export function awaySummary(notices) {
     joined: ["person joined", "people joined"],
     watched: ["comment on watched posts", "comments on watched posts"],
     activity: ["new post or comment", "new posts and comments"],
+    "bad-post": ["broken post", "broken posts"],
+    "stolen-key": ["possibly stolen key", "possibly stolen keys"],
   };
   const counts = new Map();
   for (const notice of notices) {

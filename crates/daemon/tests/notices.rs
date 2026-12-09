@@ -254,3 +254,56 @@ fn nothing_from_people_you_muted_or_posts_you_hid() {
     let found = notices(&store, &ALICE.id(), &none, level, &no_post, NOW);
     assert!(found.iter().all(|n| n.post != Some(story.alice_post)));
 }
+
+#[test]
+fn mods_hear_of_proofs_against_a_device() {
+    let mut journal = Journal::without_probation();
+    let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    let invite = journal.add(ALICE, &new_invite(1, 1), &[topic]);
+    let carol = journal.add(
+        CAROL,
+        &admit_with(journal.id(), invite, 1, CAROL),
+        &[invite],
+    );
+    let key = CAROL.key();
+    let first = journal.add_with_key(CAROL, &key, &new_post(topic), &[carol]);
+    let words = Value::Map(vec![
+        (Value::Uint(0), Value::Text("two\nlines".into())),
+        (Value::Uint(1), Value::Text("body".into())),
+    ]);
+    let bad = journal.add_with_content(BOB, &new_post(topic), &[first], words);
+    let one = journal.add_custom(CAROL, &key, &new_post(topic), &[first], 1, Some(first));
+    let two = journal.add_custom(CAROL, &key, &comment(first), &[first], 1, Some(first));
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_from(&journal, &journal.entries[1..], dir.path());
+    let none = BTreeSet::new();
+    let hear = |who: Id| {
+        notices(
+            &store,
+            &who,
+            &none,
+            NotifyLevel::RepliesAndMentions,
+            &Muted::default(),
+            NOW,
+        )
+    };
+    let found = hear(ALICE.id());
+    let first_of_fork = one.min(two);
+    assert_eq!(
+        kinds(&found),
+        sorted(vec![
+            (bad, "bad-post"),
+            (first_of_fork, "stolen-key"),
+            (carol, "joined")
+        ])
+    );
+    let proof = found.iter().find(|n| n.id == bad).unwrap();
+    assert_eq!(proof.who, BOB.id());
+    assert!(proof.problem.is_some(), "says what is wrong");
+    let carols = hear(CAROL.id());
+    assert!(
+        carols
+            .iter()
+            .all(|n| n.kind != "bad-post" && n.kind != "stolen-key")
+    );
+}

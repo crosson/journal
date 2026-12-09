@@ -70,7 +70,7 @@ fn read_site(value: &str) -> Result<String, DaemonError> {
 /// Hex with lowercase letters only, as the SPEC says.
 fn lower_hex(text: &str) -> Result<Vec<u8>, DaemonError> {
     let bad = DaemonError::BadPairCode("a part isn't lowercase hex");
-    if text.is_empty() || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if text.is_empty() {
         return Err(bad);
     }
     from_hex(text).ok_or(bad)

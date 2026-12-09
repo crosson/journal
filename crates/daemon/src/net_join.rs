@@ -150,8 +150,8 @@ pub(crate) async fn fetch_from_any(
     if peers.is_empty() {
         return Err(DaemonError::NoPeersInLink);
     }
-    let mut last = String::new();
-    for peer in peers {
+    let mut last = "every peer in the link is blocked".to_string();
+    for peer in peers.iter().filter(|p| !node.is_blocked(&p.id)) {
         let fetched = tokio::time::timeout(FETCH_TIME, node.fetch_start(peer, journal, login));
         match fetched.await {
             Ok(Ok(start)) => return Ok((start, *peer)),

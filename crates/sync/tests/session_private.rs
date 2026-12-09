@@ -334,7 +334,7 @@ fn erin_logs_in_with(
 }
 
 #[test]
-fn a_bad_admit_at_login_is_misbehavior() {
+fn a_refused_admit_ends_the_login_and_a_wrong_one_is_misbehavior() {
     let mut journal = private_forum();
     let topic = journal.entries[1].id;
     let invite = journal.add(ALICE, &new_invite(2, 1), &[topic]);
@@ -342,8 +342,9 @@ fn a_bad_admit_at_login_is_misbehavior() {
     journal.add(ERIN, &admit_with(journal.id(), invite, 3, ERIN), &[invite]);
     let forged = journal.entries.pop().unwrap();
     let result = erin_logs_in_with(&journal, &forged);
+    // Refused like a revoked invite: the session ends, but it's no strike.
     assert!(
-        matches!(result, Err(SessionError::Misbehaved(Misbehavior::BadAdmit))),
+        matches!(result, Err(SessionError::AdmitRefused)),
         "{result:?}"
     );
     // Someone else's admit is no good either.

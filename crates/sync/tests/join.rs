@@ -16,6 +16,7 @@ use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::{Endpoint, EndpointAddr};
 use journal_core::SignedEnvelope;
 use journal_core::journal::{Admission, PostRights, Visibility};
+use journal_sync::blocks::Blocks;
 use journal_sync::join::{JoinLogin, fetch_start};
 use journal_sync::net::{ALPN, Journals, NetError, Shared, SyncProtocol};
 use journal_sync::session::{Local, Me};
@@ -36,7 +37,11 @@ async fn server(local: Local) -> (Endpoint, Shared, Router) {
     let router = Router::builder(endpoint.clone())
         .accept(
             ALPN,
-            SyncProtocol::new(endpoint.clone(), Journals::one(shared.clone()).unwrap()),
+            SyncProtocol::new(
+                endpoint.clone(),
+                Journals::one(shared.clone()).unwrap(),
+                Blocks::new(),
+            ),
         )
         .spawn();
     (endpoint, shared, router)

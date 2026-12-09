@@ -7,6 +7,7 @@
 
 mod admins;
 mod approvals;
+mod blocking;
 mod commands;
 mod create;
 mod devices;
@@ -16,6 +17,7 @@ mod importing;
 mod info;
 mod join;
 mod keeping;
+mod limits;
 mod links;
 mod manage;
 mod mentions;
@@ -130,6 +132,12 @@ fn main() {
             links::open_link,
             muting::mutes,
             muting::set_mute,
+            blocking::blocked_nodes,
+            blocking::block_node,
+            blocking::unblock_node,
+            blocking::automatic_blocks,
+            limits::network_limits,
+            limits::set_network_limits,
             muting::set_hidden,
             keeping::put_away_journal,
             keeping::put_away_journals,

@@ -4,6 +4,7 @@
 
 pub mod alerts;
 pub mod archive;
+pub mod blocked_nodes;
 pub mod content;
 pub mod delete_local;
 pub mod devices;
@@ -27,6 +28,7 @@ pub mod me;
 pub mod moderate;
 pub mod mutes;
 pub mod net_join;
+pub mod network_limits;
 mod node;
 pub mod node_key;
 pub mod notices;
