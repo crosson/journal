@@ -6,33 +6,42 @@ sync with each other over the network, or by passing files around, like on a
 USB stick. A computer that is always on can help people find each other, but
 it does not own the journal or decide who belongs.
 
-
-
 ## Why Journal?
 
-- **No owner.** No company hosts your forum, and no one can shut it down or
-  sell it. Every member keeps a full copy.
+- **No owner.** Journal's are not hosted and not owned by any one company. No one can shut your Journal down. Every member keeps a full copy.
 - **No owned names.** A journal is known by an ID made from its first entry,
-  not a name someone reserves. Anyone can start their own "RC Club".
+  not a name someone reserves. Anyone can start their own "RC Club". No one owns a name, theme, or topic. Multiple competing Journal's might have the same name.
 - **No algorithm.** You pick which journals to join. Posts are sorted in
   plain ways you choose, like newest or most stars. Nothing is trying to keep
-  you scrolling.
+  you scrolling. No Algorithms, no doom scrolling.
 - **No downvotes.** Members can star posts. That's it. We think downvotes
-  push people toward agreeing and away from honest talk.
+  push people toward agreeing and away from honest talk. They re-enforce echo chambers. It's not the Journal's job to cull undesired posts. The mods can do that, Journal's that abuse this risk losing members.
 - **Communities make their own rules.** Mods handle abuse. Every mod action
-  is signed, public, and needs a reason. Hidden posts are one click away.
-- **You can always leave and take the forum with you.** If a community
-  dislikes how a journal is run, anyone in it can fork it: keep the members
-  and history, and carry on under new admins.
+  is signed, public, and needs a reason. Hidden posts are one click away. Transparency is important. We might hide bad posts but users can often reveal hidden posts and see why they were hidden.
+- **Forking a Journal** You can always leave and take the forum with you. If a community dislikes how a journal is managed, anyone in it can fork it: keep the members and history, and carry on under new admins. People migrate to the fork and continue on as if nothing happened under new moderation. 
 - **Works offline.** Write posts with no connection. They sync later.
 - **Simple Markdown** No funky WYSWYG editors. Simple markdown syntax.
 
 ![Example](./app_showcase.png)
 
-## Try it
+## Installation
 
-There are two ways in: the `journal` command-line tool (the CLI), and the
-desktop app. Both are for testing, not real use yet.
+#### Build from Source
+
+### The desktop app
+
+On Linux, the app needs a few system libraries first. On Debian or Ubuntu:
+
+```sh
+sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev
+cargo build -p journal-app --release
+```
+
+For Windows, GitHub Actions builds `journal-app.exe`; see TRY.md part 5.
+
+The app seals your 24 words with a passphrase. It keeps its data in
+`~/.journal`, like the CLI. Set `JOURNAL_HOME` to use another folder. Close
+the app before using the CLI on the same folder.
 
 ### Set up the CLI
 
@@ -48,21 +57,6 @@ This puts `journal` in `~/.cargo/bin`. Make sure that folder is on your
 
 The CLI keeps your 24 words **unencrypted** in `~/.journal`. When trying it
 out, use `--home` to keep everything in a throwaway folder.
-
-### The desktop app
-
-On Linux, the app needs a few system libraries first. On Debian or Ubuntu:
-
-```sh
-sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev
-cargo run -p journal-app
-```
-
-For Windows, GitHub Actions builds `journal-app.exe`; see TRY.md part 5.
-
-The app seals your 24 words with a passphrase. It keeps its data in
-`~/.journal`, like the CLI. Set `JOURNAL_HOME` to use another folder. Close
-the app before using the CLI on the same folder.
 
 ### A demo journal
 
@@ -87,7 +81,11 @@ Clean up with `rm -rf /tmp/demo`.
 two machines, and syncing over the network. A test runs its CLI
 steps, so they stay correct. `journal help` lists every command.
 
-## How it works
+### Web Gateway
+
+The web gateway is a work in progress. The idea is that you might want a way to host your journal in a traditional web front ended way. We'll even let you run some ads. But I don't think we'll restrict people from using the client for now. 
+
+## Some Journal Notes
 
 - Each post, comment, and mod action is an **entry**, signed by the person
   who made it.
@@ -105,7 +103,7 @@ steps, so they stay correct. `journal help` lists every command.
 
 **Never copy your `~/.journal` folder to another machine.** It holds your
 device keys. If two machines post with the same key, their posts clash and
-are thrown out. Use `export` and `import` instead.
+are thrown out. Use `export` and `import` instead. Make sure you password protect your generated words.
 
 ## For reviewers
 
