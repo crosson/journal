@@ -15,6 +15,8 @@ type Node = [u8; NODE_ID_LEN];
 pub const FIRST_BLOCK: Duration = Duration::from_secs(60 * 60);
 /// No block lasts longer than this.
 pub const LONGEST_BLOCK: Duration = Duration::from_secs(24 * 60 * 60);
+/// Strikes and blocks kept for at most this many nodes.
+const MOST_REMEMBERED: usize = 4096;
 
 /// Cheap to clone; all clones share one list.
 #[derive(Debug, Clone, Default)]
@@ -39,6 +41,15 @@ impl Blocks {
         let Ok(mut inner) = self.0.lock() else {
             return;
         };
+        // Node IDs cost nothing, so forget old ones before memory fills.
+        let Inner { until, strikes, .. } = &mut *inner;
+        until.retain(|_, until| *until > now);
+        if strikes.len() >= MOST_REMEMBERED {
+            strikes.retain(|node, _| until.contains_key(node));
+        }
+        if strikes.len() >= MOST_REMEMBERED {
+            forget_soonest(until, strikes);
+        }
         let strikes = inner.strikes.entry(node).or_insert(0);
         *strikes = strikes.saturating_add(1);
         let wait = wait_after(*strikes, FIRST_BLOCK, LONGEST_BLOCK);
@@ -65,6 +76,18 @@ impl Blocks {
     /// When this node's block ends, if it has one.
     pub fn blocked_until(&self, node: &Node) -> Option<Instant> {
         self.0.lock().ok()?.until.get(node).copied()
+    }
+}
+
+/// Drop the node whose block ends first.
+fn forget_soonest(until: &mut BTreeMap<Node, Instant>, strikes: &mut BTreeMap<Node, u32>) {
+    let soonest = until
+        .iter()
+        .min_by_key(|(_, end)| **end)
+        .map(|(node, _)| *node);
+    if let Some(node) = soonest {
+        until.remove(&node);
+        strikes.remove(&node);
     }
 }
 
@@ -99,6 +122,39 @@ mod tests {
         assert!(!blocks.is_blocked(&CAROL, now));
         blocks.set_by_hand(BTreeSet::new());
         assert!(!blocks.is_blocked(&BOB, now));
+    }
+
+    #[test]
+    fn many_new_nodes_do_not_fill_memory() {
+        let blocks = Blocks::new();
+        let mut now = Instant::now();
+        for n in 0..(MOST_REMEMBERED as u32 * 2) {
+            let mut node = [0; 32];
+            node[..4].copy_from_slice(&n.to_be_bytes());
+            blocks.misbehaved(node, now);
+            now += LONGEST_BLOCK;
+        }
+        let Ok(inner) = blocks.0.lock() else {
+            panic!("poisoned");
+        };
+        assert!(inner.strikes.len() <= MOST_REMEMBERED);
+        assert!(inner.until.len() <= 1);
+    }
+
+    #[test]
+    fn many_new_nodes_at_once_do_not_fill_memory() {
+        let blocks = Blocks::new();
+        let now = Instant::now();
+        for n in 0..(MOST_REMEMBERED as u32 * 2) {
+            let mut node = [0; 32];
+            node[..4].copy_from_slice(&n.to_be_bytes());
+            blocks.misbehaved(node, now);
+        }
+        let Ok(inner) = blocks.0.lock() else {
+            panic!("poisoned");
+        };
+        assert!(inner.strikes.len() <= MOST_REMEMBERED);
+        assert!(inner.until.len() <= MOST_REMEMBERED);
     }
 
     #[test]
