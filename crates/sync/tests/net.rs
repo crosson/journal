@@ -10,6 +10,7 @@ mod peers;
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use common::forum::*;
 use common::journal::*;
@@ -18,6 +19,7 @@ use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr};
 use journal_core::journal::{Admission, PostRights, Visibility};
 use journal_core::{Id, SignedEnvelope};
+use journal_sync::gate::MOST_SESSIONS_EACH;
 use journal_sync::net::{ALPN, Ending, Journals, Shared, SyncProtocol, sync_with};
 use journal_sync::session::Local;
 use peers::*;
@@ -190,6 +192,49 @@ async fn a_peer_sending_junk_is_dropped_and_others_still_sync() {
     assert_eq!(ending, Ending::Finished);
     assert_eq!(placed(&a).len(), placed_count(&journal, &dir));
     client.close().await;
+    server_end.close().await;
+}
+
+/// A node that holds open all the sessions it may gets no more, but
+/// other nodes still sync.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_node_cannot_take_every_session() {
+    let journal = busy_forum(2, 20);
+    let dir = tempfile::tempdir().unwrap();
+    let all = &journal.entries[1..];
+    let (server_end, _, _router) =
+        server(peer(&journal, all, &EVERYONE, &dir.path().join("b"))).await;
+    let greedy = endpoint().await;
+    let connection = greedy.connect(addr(&server_end), ALPN).await.unwrap();
+    let mut held = Vec::new();
+    for _ in 0..MOST_SESSIONS_EACH {
+        let (mut send, recv) = connection.open_bi().await.unwrap();
+        // Part of a length, so the server waits for the rest.
+        send.write_all(&[0, 0]).await.unwrap();
+        held.push((send, recv));
+    }
+    let (send, recv) = held.last_mut().unwrap();
+    send.write_all(&[0]).await.unwrap();
+    let still_open = tokio::time::timeout(Duration::from_secs(1), recv.read_to_end(1024)).await;
+    assert!(still_open.is_err(), "a held session ended");
+
+    let (mut send, mut recv) = connection.open_bi().await.unwrap();
+    send.write_all(&[0, 0]).await.unwrap();
+    let turned_away = tokio::time::timeout(Duration::from_secs(10), recv.read_to_end(1024)).await;
+    assert!(turned_away.is_ok_and(|read| read.unwrap_or_default().is_empty()));
+
+    let other = endpoint().await;
+    let a: Shared = Arc::new(Mutex::new(peer(
+        &journal,
+        &[],
+        &EVERYONE,
+        &dir.path().join("a"),
+    )));
+    let ending = sync_with(&other, addr(&server_end), &a).await.unwrap();
+    assert_eq!(ending, Ending::Finished);
+    drop(held);
+    greedy.close().await;
+    other.close().await;
     server_end.close().await;
 }
 

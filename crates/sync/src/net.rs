@@ -12,6 +12,7 @@ use iroh::{Endpoint, EndpointAddr};
 use journal_core::Id;
 use tokio::time::timeout;
 
+use crate::gate::Gate;
 use crate::session::{Local, Nodes, Session, SessionError};
 use crate::wire::{Message, VERSIONS, WireError, decode_message, encode_frame, frame_len};
 
@@ -100,11 +101,16 @@ pub async fn sync_with(
 pub struct SyncProtocol {
     endpoint: Endpoint,
     journals: Journals,
+    gate: Gate,
 }
 
 impl SyncProtocol {
     pub fn new(endpoint: Endpoint, journals: Journals) -> SyncProtocol {
-        SyncProtocol { endpoint, journals }
+        SyncProtocol {
+            endpoint,
+            journals,
+            gate: Gate::default(),
+        }
     }
 }
 
@@ -151,7 +157,15 @@ impl ProtocolHandler for SyncProtocol {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
         let nodes = nodes_of(&self.endpoint, &connection);
         while let Ok((send, recv)) = connection.accept_bi().await {
-            tokio::spawn(answer(nodes, self.journals.clone(), send, recv));
+            // Full: drop the stream unanswered. An honest peer tries later.
+            let Some(pass) = self.gate.enter(nodes.theirs) else {
+                continue;
+            };
+            let journals = self.journals.clone();
+            tokio::spawn(async move {
+                answer(nodes, journals, send, recv).await;
+                drop(pass);
+            });
         }
         Ok(())
     }
