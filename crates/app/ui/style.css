@@ -225,6 +225,13 @@ button {
   position: sticky;
   top: calc(var(--bar-h) + var(--topic-h));
   z-index: 1;
+  padding-top: 0.7rem;
+  padding-bottom: 0.7rem;
+}
+
+.post.open > .post-head .title {
+  font-size: 1.15rem;
+  font-weight: 700;
 }
 
 .post-head .title { flex: 1; }
@@ -252,6 +259,10 @@ button {
 .post-body {
   padding: 0.5rem 1.25rem 1rem 3.1rem;
   border-bottom: 1px solid var(--line);
+}
+
+.post.open > .post-body {
+  padding-top: 0.85rem;
 }
 
 .words > :first-child { margin-top: 0; }
