@@ -17,6 +17,7 @@ mod importing;
 mod info;
 mod join;
 mod keeping;
+mod limits;
 mod links;
 mod manage;
 mod mentions;
@@ -134,6 +135,9 @@ fn main() {
             blocking::blocked_nodes,
             blocking::block_node,
             blocking::unblock_node,
+            blocking::automatic_blocks,
+            limits::network_limits,
+            limits::set_network_limits,
             muting::set_hidden,
             keeping::put_away_journal,
             keeping::put_away_journals,

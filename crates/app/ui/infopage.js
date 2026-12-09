@@ -127,7 +127,8 @@ function peerRow(peer) {
   row.append(nodeText(peer.node));
   const notes = [];
   if (peer.blocked_by_hand) notes.push("blocked by you");
-  else if (peer.blocked_for_now) notes.push("ignored for now: it broke the rules");
+  else if (peer.ignored_because) notes.push(`ignored for now: ${peer.ignored_because}`);
+  else if (peer.blocked_us) notes.push("it blocked us for now, maybe for too many sessions at once");
   else if (peer.missed) notes.push("not answering");
   if (notes.length) row.append(el("span", "meta", notes.join(" · ")));
   const redraw = () => act(loadInfo(shown.journal).then(drawInfo));

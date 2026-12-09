@@ -3,10 +3,13 @@
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use journal_daemon::blocked_nodes::{self, Node};
 use journal_daemon::hex::{from_typed_hex, to_hex};
 use journal_daemon::node_key::our_node_id;
+use journal_sync::blocks::Why;
+use serde::Serialize;
 use tauri::State;
 
 use crate::state::AppState;
@@ -23,6 +26,41 @@ pub async fn blocked_nodes(state: State<'_, AppState>) -> Reply<Vec<String>> {
         .iter()
         .map(|n| to_hex(n))
         .collect())
+}
+
+/// A node this app blocked by itself for a while.
+#[derive(Serialize)]
+pub struct AutoBlockOut {
+    pub node: String,
+    pub minutes_left: u64,
+    pub why: &'static str,
+}
+
+/// Nodes blocked for now without you asking, soonest to end first.
+#[tauri::command]
+pub async fn automatic_blocks(state: State<'_, AppState>) -> Reply<Vec<AutoBlockOut>> {
+    let server = state.server();
+    let Some(server) = server.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let now = Instant::now();
+    let mut found = server.node().blocks().automatic(now);
+    found.sort_by_key(|(_, block)| block.until);
+    Ok(found
+        .iter()
+        .map(|(node, block)| AutoBlockOut {
+            node: to_hex(node),
+            minutes_left: block.until.duration_since(now).as_secs().div_ceil(60),
+            why: why_text(block.why),
+        })
+        .collect())
+}
+
+pub fn why_text(why: Why) -> &'static str {
+    match why {
+        Why::BadData => "it sent data that breaks the rules",
+        Why::TooManySessions => "it opened too many sessions at once",
+    }
 }
 
 /// Block a node, as typed or pasted.

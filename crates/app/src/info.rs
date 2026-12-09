@@ -1,6 +1,7 @@
 //! The open journal's info page, and making invites from it.
 
 use journal_daemon::info::{JournalInfo, info};
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use journal_daemon::hex::to_hex;
@@ -9,6 +10,7 @@ use journal_daemon::sign::now_ms;
 use serde::Serialize;
 use tauri::State;
 
+use crate::blocking::why_text;
 use crate::state::AppState;
 use crate::writes::write_open;
 
@@ -37,9 +39,11 @@ pub struct PeerOut {
     pub node: String,
     /// The last try could not reach it.
     pub missed: bool,
-    /// Ignored for now, for misbehaving.
-    pub blocked_for_now: bool,
+    /// Why we ignore it for now, if we do.
+    pub ignored_because: Option<&'static str>,
     pub blocked_by_hand: bool,
+    /// It turned us away: it blocked us.
+    pub blocked_us: bool,
 }
 
 #[tauri::command]
@@ -51,17 +55,19 @@ pub async fn journal_info(state: State<'_, AppState>) -> Reply<InfoOut> {
     let known = local.peers.all();
     let server = state.server();
     let blocks = server.as_ref().map(|s| s.node().blocks());
+    let automatic: BTreeMap<_, _> = blocks
+        .map(|b| b.automatic(Instant::now()))
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
     let peers = known
         .iter()
-        .map(|peer| {
-            let by_hand = blocks.is_some_and(|b| b.is_blocked_by_hand(&peer.id));
-            let blocked = blocks.is_some_and(|b| b.is_blocked(&peer.id, Instant::now()));
-            PeerOut {
-                node: to_hex(&peer.id),
-                missed: peer.misses > 0,
-                blocked_for_now: blocked && !by_hand,
-                blocked_by_hand: by_hand,
-            }
+        .map(|peer| PeerOut {
+            node: to_hex(&peer.id),
+            missed: peer.misses > 0,
+            ignored_because: automatic.get(&peer.id).map(|block| why_text(block.why)),
+            blocked_by_hand: blocks.is_some_and(|b| b.is_blocked_by_hand(&peer.id)),
+            blocked_us: blocks.is_some_and(|b| b.blocked_us_at(&peer.id).is_some()),
         })
         .collect();
     Ok(InfoOut {
