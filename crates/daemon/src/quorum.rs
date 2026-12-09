@@ -9,7 +9,7 @@ use journal_core::{Id, PublicKey, SecretKey, Signature};
 use journal_store::JournalStore;
 
 use crate::error::DaemonError;
-use crate::hex::{from_hex, to_hex};
+use crate::hex::{from_typed_hex, to_hex};
 use crate::sign::random_32;
 use crate::write::{Writer, write_as};
 
@@ -242,7 +242,7 @@ fn read_block(prefix: &str, text: &str) -> Result<Value, DaemonError> {
     }
     let joined: String = text.split_whitespace().collect();
     let hex = joined.strip_prefix(prefix).ok_or(DaemonError::BadBlock)?;
-    let bytes = from_hex(hex).ok_or(DaemonError::BadBlock)?;
+    let bytes = from_typed_hex(hex).ok_or(DaemonError::BadBlock)?;
     let value = cbor::decode(&bytes).map_err(|_| DaemonError::BadBlock)?;
     match value {
         Value::Map(_) => Ok(value),
