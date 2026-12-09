@@ -3,7 +3,7 @@
 
 use journal_core::Id;
 use journal_core::journal::{CommentView, JournalView, PostRights, PostView, Status, TopicView};
-use journal_store::{Index, Page, PostOrder};
+use journal_store::{CommentOrder, Index, Page, PostOrder};
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
 const NOW: u64 = 100 * DAY;
@@ -241,6 +241,25 @@ fn comments_come_oldest_first_in_pages() {
         .unwrap();
     let ids: Vec<Id> = first.iter().chain(&rest).map(|c| c.id).collect();
     assert_eq!(ids, [id(31), id(32), id(30)]);
+
+    let first = index
+        .comment_rows_order(
+            &id(10),
+            NOW,
+            Page { skip: 0, count: 2 },
+            CommentOrder::NewestFirst,
+        )
+        .unwrap();
+    let rest = index
+        .comment_rows_order(
+            &id(10),
+            NOW,
+            Page { skip: 2, count: 2 },
+            CommentOrder::NewestFirst,
+        )
+        .unwrap();
+    let ids: Vec<Id> = first.iter().chain(&rest).map(|c| c.id).collect();
+    assert_eq!(ids, [id(30), id(32), id(31)]);
 }
 
 #[test]

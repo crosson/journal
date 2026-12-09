@@ -16,8 +16,8 @@ pub use error::StoreError;
 pub use identity_profiles::ProfileTaken;
 pub use identity_store::IdentityStore;
 pub use index::{
-    Activity, CommentRow, Index, MATCH_END, MATCH_START, Page, PostOrder, PostRow, SearchOrder,
-    SearchRow, TopicRow,
+    Activity, CommentOrder, CommentRow, Index, MATCH_END, MATCH_START, Page, PostOrder, PostRow,
+    SearchOrder, SearchRow, TopicRow,
 };
 pub use journal_file::{JournalFile, Opened};
 pub use journal_store::JournalStore;

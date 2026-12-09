@@ -4,7 +4,9 @@
 use journal_core::Id;
 use journal_core::display::{Sigil, full_fingerprint, proquint_name, short_fingerprint, sigil};
 use journal_core::journal::{ArchiveView, Status, Viewer};
-use journal_store::{CommentRow, JournalStore, Page, PostOrder, PostRow, SearchOrder, TopicRow};
+use journal_store::{
+    CommentOrder, CommentRow, JournalStore, Page, PostOrder, PostRow, SearchOrder, TopicRow,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DaemonError;
@@ -276,11 +278,21 @@ pub fn comments(
     start: usize,
     now: u64,
 ) -> Result<CommentPage, DaemonError> {
+    comments_order(store, post, start, now, CommentOrder::OldestFirst)
+}
+
+pub fn comments_order(
+    store: &JournalStore,
+    post: &Id,
+    start: usize,
+    now: u64,
+    order: CommentOrder,
+) -> Result<CommentPage, DaemonError> {
     let page = Page {
         skip: start,
         count: PAGE_SIZE + 1,
     };
-    let mut rows = store.index().comment_rows(post, now, page)?;
+    let mut rows = store.index().comment_rows_order(post, now, page, order)?;
     let more = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
     let viewer = store.viewer();

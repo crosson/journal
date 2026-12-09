@@ -12,7 +12,7 @@ export const openJournal = (id) => call("open_journal", { id });
 export const topics = () => call("topics");
 export const posts = (topic, start) => call("posts", { topic, start });
 export const post = (id) => call("post", { id });
-export const comments = (post, start) => call("comments", { post, start });
+export const comments = (post, start, newest = false) => call("comments", { post, start, newest });
 export const comment = (id) => call("comment", { id });
 export const reveal = (id) => call("reveal", { id });
 export const sort = () => call("sort");

@@ -13,7 +13,7 @@ use crate::error::StoreError;
 mod fill;
 mod query;
 
-pub use query::{CommentRow, Page, PostOrder, PostRow, TopicRow};
+pub use query::{CommentOrder, CommentRow, Page, PostOrder, PostRow, TopicRow};
 pub use search::{MATCH_END, MATCH_START, SearchOrder, SearchRow};
 pub use stats::Activity;
 mod rows;

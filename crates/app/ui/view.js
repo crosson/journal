@@ -206,6 +206,7 @@ async function togglePost(post) {
     await markRead(post.id);
   } else {
     state.postOpen.delete(post.id);
+    state.details.delete(post.id);
   }
   drawTopic(post.topic);
   await api.setDrawer(post.id, open);

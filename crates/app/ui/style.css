@@ -380,6 +380,11 @@ button:focus-visible, select:focus-visible {
 }
 
 .post-body > .actions { margin-top: 0.6rem; }
+.post-sort {
+  margin-left: auto;
+  padding: 0.2rem 0;
+  font-size: 0.8rem;
+}
 .comment .meta { display: flex; gap: 1rem; align-items: baseline; }
 .comment .meta .actions { margin-left: auto; }
 
