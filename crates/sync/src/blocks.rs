@@ -137,6 +137,12 @@ impl Blocks {
         let Ok(mut inner) = self.0.lock() else {
             return;
         };
+        if inner.blocked_us.len() >= inner.room {
+            // Old news would fill the list for good and hide new blocks.
+            inner
+                .blocked_us
+                .retain(|_, at| now.saturating_duration_since(*at) < LONGEST_BLOCK);
+        }
         if inner.blocked_us.len() < inner.room || inner.blocked_us.contains_key(&node) {
             inner.blocked_us.insert(node, now);
         }
@@ -292,6 +298,16 @@ mod tests {
         assert!(!blocks.blocks_us(&BOB, now + LONGEST_BLOCK), "old news");
         blocks.answered(&BOB);
         assert!(!blocks.blocks_us(&BOB, now));
+    }
+
+    #[test]
+    fn old_news_makes_room_for_new() {
+        let blocks = Blocks::with_room(1);
+        let now = Instant::now();
+        blocks.turned_us_away(BOB, now);
+        let later = now + LONGEST_BLOCK;
+        blocks.turned_us_away(CAROL, later);
+        assert!(blocks.blocks_us(&CAROL, later));
     }
 
     #[test]
