@@ -41,6 +41,29 @@ things we might do, or that someone could send as a pull request.
 - App: join more journals as an identity brought over from the web. Today an import brings one journal.
 - The app as a book: it syncs while open, and when closed nothing runs. SPEC §15.3 asks for sync in a separate low-privilege process; today it runs inside the app. Decide how the app runs sync, then update SPEC to match. No background process.
 
+## Images in posts
+
+Show images (PNG, JPEG, GIF, WebP) linked in a post's Markdown. Images
+are web links only; journals never hold image files. This changes the
+"no auto-loading of images" rule, so write it into SPEC first.
+
+- Journal knob `images = off | click` (off by default). It only tells
+  apps how to show posts; it never makes an entry invalid, since rule
+  checks never read Markdown.
+- Each reader can be stricter: never show, or ask each time.
+- Click to load, naming the site first. Loading an image tells its
+  server your IP address and when you read the post.
+- The author's app puts the image's hash in the post. Readers don't
+  show an image whose bytes changed, so what mods saw is what all see.
+- The app's Rust side fetches, checks, decodes and re-encodes the image,
+  then hands it to the page. The page's CSP stays `img-src 'self'`.
+  Needs a new dependency (the `image` crate): ask first.
+- Limits: HTTPS only; no SVG; type from the file's first bytes; size,
+  width x height, and GIF frame caps; a timeout; few redirects; no
+  local or private addresses (check after the name lookup).
+- Keep images in memory only, never on disk.
+- Web gateway: show the link only, at least at first.
+
 ## Build
 
 - One test program per crate. Each file in a crate's `tests/` folder
