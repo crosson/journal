@@ -10,15 +10,18 @@ on:
 permissions:
   contents: write
 
+# Only the steps that call gh get the token, so build scripts and
+# tests of the libraries we use can't change the release.
 env:
   TAG: ${{ github.ref_name }}
-  GH_TOKEN: ${{ github.token }}
 
 jobs:
   start:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Check the tag matches the version in Cargo.toml
         run: |
           version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
@@ -29,12 +32,18 @@ jobs:
       - name: Take this release's notes from CHANGELOG.md
         run: |
           awk -v want="## ${TAG#v}" '$0 == want {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then
+          if ! grep -q '[^[:space:]]' notes.md; then
             echo "CHANGELOG.md has no section for ${TAG#v}."
             exit 1
           fi
       - name: Make a draft release
-        run: gh release create "$TAG" --draft --title "Journal ${TAG#v}" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # On a re-run the draft is already there.
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --draft --title "Journal ${TAG#v}" --notes-file notes.md
+          fi
 
   linux:
     needs: start
@@ -44,6 +53,8 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Install toolchain from rust-toolchain.toml
         run: rustup show
       - name: Install Linux libraries for the desktop app
@@ -53,6 +64,8 @@ jobs:
       - run: cargo test --all
       - run: cargo build --release -p journal-app -p journal-cli -p journal-web
       - name: Pack and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           name="journal-${TAG#v}-linux-x86_64"
           mkdir "$name"
@@ -60,7 +73,7 @@ jobs:
           cp README.md CHANGELOG.md LICENSE "$name"/
           tar -czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
-          gh release upload "$TAG" "$name.tar.gz" "$name.tar.gz.sha256"
+          gh release upload --clobber "$TAG" "$name.tar.gz" "$name.tar.gz.sha256"
 
   windows:
     needs: start
@@ -75,11 +88,15 @@ jobs:
       # Keep test files byte for byte as they are in the repo.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Install toolchain from rust-toolchain.toml
         run: rustup show
       - run: cargo test --all
       - run: cargo build --release -p journal-app -p journal-cli -p journal-web
       - name: Pack and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           name="journal-${TAG#v}-windows-x86_64"
           mkdir "$name"
@@ -87,11 +104,13 @@ jobs:
           cp README.md CHANGELOG.md LICENSE "$name"/
           7z a "$name.zip" "$name"
           sha256sum "$name.zip" > "$name.zip.sha256"
-          gh release upload "$TAG" "$name.zip" "$name.zip.sha256"
+          gh release upload --clobber "$TAG" "$name.zip" "$name.zip.sha256"
 
   finish:
     needs: [linux, windows]
     runs-on: ubuntu-latest
     steps:
       - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
