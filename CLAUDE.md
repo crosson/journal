@@ -22,7 +22,7 @@ This covers comments, docs, README, commit messages, error messages, and UI text
 
 - Short. Polite. Plain words.
 - Write for a 5th grader. Short sentences. No jargon when a simple word works.
-- No long comments. Most code needs none. If you add one, make it one line that says *why*, not *what*.
+- Most code needs no comment. When one helps, say *why*, not *what*. A few lines is fine when the why needs it; keep each line short and plain.
 - No big README files. A few lines on what it is and how to run it.
 - Commit messages: one short line. Example: `Add post validation`.
 
