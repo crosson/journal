@@ -2,9 +2,10 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use journal_cli::home::Home;
-use journal_cli::journals;
+use journal_daemon::home::Home;
+use journal_daemon::journals;
 use journal_store::IdentityStore;
+use journal_sync::activity::Activity;
 use journal_sync::peers::KnownPeers;
 use journal_sync::session::{Local, Me, Nodes, Session};
 use journal_sync::wire::{Message, decode_message, frame_len};
@@ -21,7 +22,7 @@ fn local() -> &'static Mutex<Local> {
             all.extend(words.iter().map(|w| w.to_string()));
             journal_cli::run(&all, &mut std::io::empty(), &mut std::io::sink()).unwrap();
         }
-        let home = Home::find(Some(dir)).unwrap();
+        let home = Home::at(dir);
         let open = journals::open(&home, "fuzz").unwrap();
         let identity_store = IdentityStore::open(&home.identities_dir()).unwrap();
         Mutex::new(Local {
@@ -33,6 +34,7 @@ fn local() -> &'static Mutex<Local> {
                 device: open.me.device,
             }),
             peers: KnownPeers::new(),
+            activity: Activity::default(),
         })
     })
 }
