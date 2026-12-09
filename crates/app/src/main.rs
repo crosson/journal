@@ -27,6 +27,7 @@ mod people;
 mod seed;
 mod state;
 mod status;
+mod version;
 mod volumes;
 mod writes;
 
@@ -138,6 +139,7 @@ fn main() {
             blocking::automatic_blocks,
             limits::network_limits,
             limits::set_network_limits,
+            version::app_version,
             muting::set_hidden,
             keeping::put_away_journal,
             keeping::put_away_journals,

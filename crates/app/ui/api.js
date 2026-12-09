@@ -148,6 +148,7 @@ export const blockNode = (node) => call("block_node", { node });
 export const unblockNode = (node) => call("unblock_node", { node });
 export const automaticBlocks = () => call("automatic_blocks");
 export const networkLimits = () => call("network_limits");
+export const appVersion = () => call("app_version");
 export const setNetworkLimits = (sessions, sessionsEach, remembered) =>
   call("set_network_limits", { sessions, sessionsEach, remembered });
 export const setHidden = (post, on) => call("set_hidden", { post, on });

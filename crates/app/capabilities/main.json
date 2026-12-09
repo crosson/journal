@@ -52,6 +52,7 @@
     "allow-automatic-blocks",
     "allow-network-limits",
     "allow-set-network-limits",
+    "allow-app-version",
     "allow-set-hidden",
     "allow-find-members",
     "allow-check-link",

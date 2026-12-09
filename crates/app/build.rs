@@ -96,6 +96,7 @@ const COMMANDS: &[&str] = &[
     "automatic_blocks",
     "network_limits",
     "set_network_limits",
+    "app_version",
     "set_hidden",
     "find_members",
     "check_link",
