@@ -17,7 +17,7 @@ use journal_daemon::journals::{self, folder_for};
 use journal_daemon::links::{Link, read_link, share_link};
 use journal_daemon::node_key::node_key;
 use journal_daemon::peer::Via;
-use journal_daemon::server::Server;
+use journal_daemon::server::{Server, start_node};
 use journal_daemon::unreached::LONGEST_WAIT;
 use journal_daemon::write::writer_for;
 use journal_daemon::{DaemonError, Home, Network, PeerAddr, content, found, node_id, read};
@@ -385,4 +385,18 @@ async fn a_node_blocked_by_hand_is_not_used() {
         .unwrap_err();
     assert!(error.to_string().contains("blocked"), "{error}");
     assert!(gate.journal(&id).is_none());
+}
+
+/// Tools that start a bare node, like the CLI, get your blocks too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bare_node_knows_your_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let gate_home = home(&dir.path().join("gate"));
+    let blocked = [7; 32];
+    blocked_nodes::save(&gate_home, &[blocked].into()).unwrap();
+    let node = start_node(&gate_home, Network::Lan { port: 0 })
+        .await
+        .unwrap();
+    assert!(node.is_blocked(&blocked));
+    node.close().await;
 }

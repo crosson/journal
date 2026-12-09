@@ -8,7 +8,7 @@ use journal_core::Id;
 
 use journal_daemon::delete_local::delete_local;
 use journal_daemon::leave::{last_admin, leave_facts};
-use journal_daemon::server::{Server, known_list};
+use journal_daemon::server::{Server, known_list, start_node};
 use journal_daemon::write::write_as;
 use journal_daemon::{Network, Node, PeerAddr};
 use journal_sync::net::{Ending, Shared};
@@ -76,7 +76,7 @@ async fn join(
     out: &mut impl Write,
 ) -> Result<(), CliError> {
     let seed = crate::seed_file::read_seed(home)?;
-    let node = Node::start(node_key(home)?, network).await?;
+    let node = start(home, network).await?;
     let joined = join_online(home, &seed, link, via, &node, None).await;
     node.close().await;
     let joined = joined?;
@@ -87,6 +87,12 @@ async fn join(
         writeln!(out, "Your admit hasn't counted yet; sync again later.")?;
     }
     Ok(())
+}
+
+/// The node, once the home is set up, with its blocks and limits.
+async fn start(home: &Home, network: Network) -> Result<Node, CliError> {
+    node_key(home)?;
+    Ok(start_node(home, network).await?)
 }
 
 fn network(lan: bool, port: u16) -> Network {
@@ -185,7 +191,7 @@ async fn sync(
         ));
     }
     let before = placed(&local);
-    let node = Node::start(node_key(home)?, network).await?;
+    let node = start(home, network).await?;
     for peer in &peers {
         let result = node.sync_once(&local, peer).await;
         note(&local, peer, result.is_ok());
@@ -236,7 +242,7 @@ async fn leave(
     writeln!(out, "Signed your leave.")?;
     let local = shared(home, open)?;
     let peers = known_list(&local);
-    let node = Node::start(node_key(home)?, network).await?;
+    let node = start(home, network).await?;
     let mut told = 0;
     for peer in &peers {
         let result = node.sync_once(&local, peer).await;
