@@ -81,6 +81,14 @@ impl Blocks {
         let Ok(mut inner) = self.0.lock() else {
             return;
         };
+        // Sessions already running when the block began don't add strikes.
+        if inner
+            .until
+            .get(&node)
+            .is_some_and(|block| block.until > now)
+        {
+            return;
+        }
         // Node IDs cost nothing, so forget old ones before memory fills.
         let Inner {
             room,
@@ -199,6 +207,16 @@ mod tests {
             now += wait;
         }
         assert!(!blocks.is_blocked(&CAROL, now));
+    }
+
+    #[test]
+    fn one_bad_moment_is_one_strike() {
+        let blocks = Blocks::new();
+        let now = Instant::now();
+        for _ in 0..5 {
+            blocks.misbehaved(BOB, now);
+        }
+        assert!(!blocks.is_blocked(&BOB, now + HOUR));
     }
 
     #[test]
