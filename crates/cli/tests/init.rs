@@ -98,8 +98,13 @@ fn help_and_unknown_commands() {
     let home = dir.path().join("alice");
     assert!(journal(&home, &[]).unwrap().contains("usage"));
     assert!(journal(&home, &["help"]).unwrap().contains("usage"));
+    let version = format!("journal {}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(journal(&home, &["--version"]).unwrap(), version);
     assert!(matches!(journal(&home, &["fly"]), Err(CliError::Usage(_))));
-    assert!(!home.exists(), "help and mistakes make nothing on disk");
+    assert!(
+        !home.exists(),
+        "help, version and mistakes make nothing on disk"
+    );
 }
 
 #[test]

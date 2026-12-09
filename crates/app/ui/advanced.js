@@ -6,12 +6,13 @@ import { act, hooks } from "./hooks.js";
 import { blockButton, blockedBox, nodeText } from "./nodes.js";
 
 export async function loadAdvanced() {
-  const [blocked, automatic, limits] = await Promise.all([
+  const [blocked, automatic, limits, version] = await Promise.all([
     api.blockedNodes(),
     api.automaticBlocks(),
     api.networkLimits(),
+    api.appVersion(),
   ]);
-  return { blocked, automatic, limits };
+  return { blocked, automatic, limits, version };
 }
 
 export function advancedDrawer(open, data, toggle, redraw) {
@@ -24,6 +25,7 @@ export function advancedDrawer(open, data, toggle, redraw) {
     blockedBox(data.blocked, redraw),
     automaticBox(data.automatic, redraw),
     limitsForm(data.limits),
+    el("p", "quiet hint", `Journal ${data.version}`),
   );
   return drawer;
 }

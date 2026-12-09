@@ -186,3 +186,11 @@ fn the_windows_icon_is_there() {
     let icon = fs::read(app_dir().join("icons/icon.ico")).unwrap();
     assert_eq!(&icon[..4], &[0, 0, 1, 0], "not an .ico file");
 }
+
+#[test]
+fn the_app_takes_its_version_from_cargo() {
+    // With no version here, Tauri uses the one in Cargo.toml,
+    // so there is only one number to change for a release.
+    let config = read_json(&app_dir().join("tauri.conf.json"));
+    assert!(config.get("version").is_none());
+}

@@ -127,4 +127,5 @@ cargo deny check
 
 ## License
 
-Not chosen yet.
+The code is under the Apache License 2.0 (see [LICENSE](LICENSE)).
+SPEC.md is under CC-BY-4.0.

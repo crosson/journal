@@ -49,6 +49,24 @@ things we might do, or that someone could send as a pull request.
   files as modules: 146 programs become 7. Until then, run `cargo clean`
   (in the repo and in `fuzz/`) after each merged PR.
 
+## More platforms
+
+Today a release builds the desktop app for Linux and Windows.
+
+- Mac: Tauri builds for Mac too. Apple asks for a paid developer
+  account to sign the app, or Mac users see a warning and must allow
+  it by hand.
+- iPhone and Android: Tauri can build phone apps, but phones can't
+  keep syncing in the background the way a desktop can. Work out how
+  a phone takes part (maybe sync only while open, like the desktop).
+- Installers (.msi, .deb, AppImage) instead of plain program files.
+- Code signing on Windows, so SmartScreen doesn't warn on first run.
+- Ship the license notices of the libraries we use (for example with
+  `cargo-about`).
+- Build the app with Tauri's `custom-protocol` feature. Today releases
+  are Tauri "dev" builds. They work only because `tauri.conf.json` has
+  no `devUrl`; adding one would give released apps a blank window.
+
 ## Post-quantum cryptography review
 
 Do this before version 1.0, since 1.0 is when the formats stop changing. Start with the network connection: iroh's key exchange may not be post-quantum yet, so private journals' traffic could be recorded now and read later. Entry signatures can switch later through the `alg` field.

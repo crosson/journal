@@ -967,6 +967,7 @@ knobs {
    - Clients below a journal's level go **read-only** with "this journal needs a newer version."
    - Old clients may still **relay** entries they can't validate (relay policy), so they don't partition the network.
 5. **Envelope `v`** changes only for fundamental format changes; same never-rewrite rule.
+6. **Release numbers are separate.** A release (like `0.2.0`, from `Cargo.toml`, shown by `--version` and in the app) names a build of the software, not a format. The format numbers are the envelope `v`, each `tv`, the journal file's `file_version` (§13.7), the wire versions in `HELLO` (§14.11), and the `protocol` level. A release may raise any of them, but it must still read everything older. Before 1.0, a release that changes what peers agree on raises the middle number (`0.1` → `0.2`); fixes raise the last one.
 
 ### 13.6 `x.*` extension namespace
 - Reserved for community/client extensions (e.g., a community-defined `x.solved`).
