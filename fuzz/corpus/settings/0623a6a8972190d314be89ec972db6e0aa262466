@@ -1,7 +1,0 @@
-data = /tmp/x
-writing = paired
-public = http://[::1]
-ad_top = /x
-ad_side = /y
-ad_bottom = /z
-footer = /f
