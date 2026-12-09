@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use journal_core::Id;
 
+use crate::blocks::Blocks;
 use crate::wire::NODE_ID_LEN;
 
 /// A peer, by iroh node ID.
@@ -25,8 +26,6 @@ pub fn wait_after(misses: u32, first: Duration, longest: Duration) -> Duration {
 pub struct Limits {
     /// Gap between two syncs with one peer.
     pub cooldown: Duration,
-    /// How long a misbehaving peer is ignored.
-    pub block_for: Duration,
     /// The wait after one miss. Each miss in a row doubles it.
     pub retry_after: Duration,
     /// The longest wait between tries of a peer we can't reach.
@@ -37,7 +36,6 @@ impl Default for Limits {
     fn default() -> Self {
         Limits {
             cooldown: Duration::from_secs(10),
-            block_for: Duration::from_secs(60 * 60),
             retry_after: Duration::from_secs(2 * 60),
             max_wait: Duration::from_secs(60 * 60),
         }
@@ -59,15 +57,17 @@ pub struct Schedule {
     wants: BTreeMap<Peer, Want>,
     busy: BTreeSet<Peer>,
     last: BTreeMap<Peer, Instant>,
-    blocked: BTreeMap<Peer, Instant>,
+    /// Shared with every journal's schedule.
+    blocks: Blocks,
     /// Peers we couldn't reach, and when to try them next.
     backoff: BTreeMap<Peer, Instant>,
 }
 
 impl Schedule {
-    pub fn new(limits: Limits) -> Schedule {
+    pub fn new(limits: Limits, blocks: Blocks) -> Schedule {
         Schedule {
             limits,
+            blocks,
             ..Schedule::default()
         }
     }
@@ -122,7 +122,7 @@ impl Schedule {
     }
 
     /// A sync ended. `still_missing` is what of the peer's announces we
-    /// still lack; `misbehaved` blocks the peer for a while.
+    /// still lack; `misbehaved` blocks the peer everywhere for a while.
     pub fn finished(
         &mut self,
         peer: Peer,
@@ -132,7 +132,7 @@ impl Schedule {
     ) {
         self.busy.remove(&peer);
         if misbehaved {
-            self.blocked.insert(peer, now + self.limits.block_for);
+            self.blocks.misbehaved(peer, now);
             self.wants.remove(&peer);
             return;
         }
@@ -180,7 +180,7 @@ impl Schedule {
     }
 
     pub fn is_blocked(&self, peer: &Peer, now: Instant) -> bool {
-        self.blocked.get(peer).is_some_and(|until| now < *until)
+        self.blocks.is_blocked(peer, now)
     }
 
     fn cooled_down(&self, peer: &Peer, now: Instant) -> bool {

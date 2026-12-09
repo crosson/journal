@@ -15,6 +15,7 @@ use journal_core::Id;
 use n0_future::StreamExt;
 use tokio::task::JoinHandle;
 
+use crate::blocks::Blocks;
 use crate::net::{NetError, Shared, sync_with};
 use crate::session::SessionError;
 use crate::wire::{Message, decode_message, encode_frame};
@@ -99,8 +100,9 @@ impl Live {
         local: Shared,
         peers: &[Peer],
         config: LiveConfig,
+        blocks: Blocks,
     ) -> Result<Live, NetError> {
-        let mut schedule = Schedule::new(config.limits);
+        let mut schedule = Schedule::new(config.limits, blocks);
         for peer in peers {
             schedule.add_peer(*peer);
         }

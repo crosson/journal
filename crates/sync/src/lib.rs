@@ -2,6 +2,7 @@
 //! Syncing journals between peers (SPEC §14).
 
 pub mod activity;
+pub mod blocks;
 pub mod gate;
 pub mod history;
 pub mod join;

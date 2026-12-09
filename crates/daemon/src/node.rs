@@ -10,6 +10,7 @@ use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use iroh_gossip::Gossip;
 use journal_core::Id;
+use journal_sync::blocks::Blocks;
 use journal_sync::join::{JoinLogin, Start, fetch_start};
 use journal_sync::live::{Announcer, Live, LiveConfig, Peer, SyncSoon};
 use journal_sync::net::{ALPN, Ending, Journals, NetError, Shared, SyncProtocol, sync_with};
@@ -70,6 +71,8 @@ pub struct Node {
     journals: Journals,
     /// Each journal's live sync, by journal ID.
     lives: Vec<(Id, Live)>,
+    /// Nodes we ignore, shared by every journal.
+    blocks: Blocks,
 }
 
 impl Node {
@@ -104,6 +107,7 @@ impl Node {
             addresses,
             journals,
             lives: Vec::new(),
+            blocks: Blocks::new(),
         })
     }
 
@@ -155,7 +159,16 @@ impl Node {
             .id();
         self.journals.add(local.clone())?;
         let ids: Vec<Peer> = peers.iter().map(|p| p.id).collect();
-        let live = Live::start(self.endpoint.clone(), &self.gossip, local, &ids, config).await?;
+        let blocks = self.blocks.clone();
+        let live = Live::start(
+            self.endpoint.clone(),
+            &self.gossip,
+            local,
+            &ids,
+            config,
+            blocks,
+        );
+        let live = live.await?;
         self.lives.push((journal, live));
         Ok(())
     }

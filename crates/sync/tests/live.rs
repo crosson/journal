@@ -22,6 +22,7 @@ use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh_gossip::Gossip;
 use journal_core::journal::{Admission, PostRights, Visibility};
 use journal_core::{Id, SignedEnvelope};
+use journal_sync::blocks::Blocks;
 use journal_sync::live::{Limits, Live, LiveConfig, Peer};
 use journal_sync::net::{ALPN, Journals, Shared, SyncProtocol};
 use journal_sync::session::Local;
@@ -68,7 +69,6 @@ impl Node {
         let config = LiveConfig {
             limits: Limits {
                 cooldown: Duration::from_millis(200),
-                block_for: Duration::from_secs(3600),
                 retry_after: Duration::from_millis(200),
                 max_wait: Duration::from_secs(1),
             },
@@ -81,6 +81,7 @@ impl Node {
             self.local.clone(),
             peers,
             config,
+            Blocks::new(),
         )
         .await
         .unwrap()
