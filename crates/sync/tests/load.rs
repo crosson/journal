@@ -34,6 +34,9 @@ struct Cost {
     seed_ms: f64,
     /// Time the peer that dialed spent.
     opener_ms: f64,
+    /// The longest one message held a journal's lock: how long the app,
+    /// or other syncs, could be kept waiting.
+    longest_ms: f64,
     messages: usize,
     bytes: usize,
     /// Time each side spent, by who handled it and the message kind.
@@ -70,6 +73,7 @@ fn timed_sync(opener: &mut Local, seed: &mut Local) -> Cost {
             To::Opener => (open_side.handle(message, opener).unwrap(), To::Answerer),
         };
         let took = ms(start);
+        cost.longest_ms = cost.longest_ms.max(took);
         *cost.by_kind.entry(label).or_default() += took;
         match to {
             To::Answerer => cost.seed_ms += took,
@@ -83,9 +87,10 @@ fn timed_sync(opener: &mut Local, seed: &mut Local) -> Cost {
 
 fn report(what: &str, cost: &Cost) {
     println!(
-        "{what}: seed {:.1} ms, opener {:.1} ms, {} messages, {} KB",
+        "{what}: seed {:.1} ms, opener {:.1} ms, longest lock {:.1} ms, {} messages, {} KB",
         cost.seed_ms,
         cost.opener_ms,
+        cost.longest_ms,
         cost.messages,
         cost.bytes / 1024
     );
@@ -137,6 +142,7 @@ fn one_sync_against_a_big_seed() {
         let cost = timed_sync(&mut same, &mut seed);
         total.seed_ms += cost.seed_ms;
         total.opener_ms += cost.opener_ms;
+        total.longest_ms = total.longest_ms.max(cost.longest_ms);
         total.messages = cost.messages;
         total.bytes = cost.bytes;
         for (label, took) in cost.by_kind {
@@ -151,13 +157,26 @@ fn one_sync_against_a_big_seed() {
         1000.0 / total.seed_ms
     );
 
-    for behind in [1, 100, 1000] {
+    for behind in [1, 2, 100, 1000, 10_000] {
         let folder = dir.path().join(format!("behind{behind}"));
         let mut opener = behind_by(&journal, behind, &folder);
         let cost = timed_sync(&mut opener, &mut seed);
         report(&format!("peer behind by {behind}"), &cost);
         assert_eq!(opener.store.placed().len(), seed.store.placed().len());
         drop(opener);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    drop(seed);
+
+    // A seed's normal day: a peer brings it a few new entries in a row.
+    for new in [1, 2, 10] {
+        let folder = dir.path().join(format!("seed{new}"));
+        let mut lagging_seed = behind_by(&journal, new, &folder);
+        let cost = timed_sync(&mut same, &mut lagging_seed);
+        report(&format!("seed gets {new} new in a row"), &cost);
+        assert_eq!(lagging_seed.store.placed().len(), journal.entries.len());
+        drop(lagging_seed);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }
