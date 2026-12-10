@@ -5,6 +5,7 @@ A few plain lines for each release. Newest first.
 ## Unreleased
 
 - Check external images before adding their links to a post or comment.
+- Readers may opt in to automatically show checked images when opening posts.
 - Catching up on a big journal is much faster.
 - Each journal re-syncs with 3 peers every 2 minutes, not all of them, so
   seeds get far fewer syncs. New posts still come in seconds.

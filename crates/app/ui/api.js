@@ -138,7 +138,9 @@ export const imagePolicy = () => call("image_policy");
 export const checkLink = (url) => call("check_link", { url });
 export const openLink = (url) => call("open_link", { url });
 export const checkImage = (url) => call("check_image", { url });
-export const renderImage = (url, hash) => call("render_image", { url, hash });
+export const renderImage = (url, hash, requestId) =>
+  call("render_image", { url, hash, requestId });
+export const cancelImage = (requestId) => call("cancel_image", { requestId });
 // Members whose names start with `query`, for the "@" picker. People in
 // `post` (an ID, or null) come first. At most 8, as { id, name, sigil }.
 export const findMembers = (query, post) => call("find_members", { query, post });

@@ -104,6 +104,7 @@ const COMMANDS: &[&str] = &[
     "open_link",
     "check_image",
     "render_image",
+    "cancel_image",
 ];
 
 fn main() {

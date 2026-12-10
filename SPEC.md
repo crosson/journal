@@ -1,6 +1,6 @@
 # Distributed Journal Forum — Design Spec
 
-> Status: **protocol level 2 image display is implemented**. Remaining details are listed under [Open questions](#16-open-questions).
+> Status: **protocol level 2 image display is implemented**. Readers may opt in to automatic display when opening posts. Remaining details are listed under [Open questions](#16-open-questions).
 > Purpose of this file: a single source of truth that can be handed to Claude Code (or a human) to start implementation.
 
 ---
@@ -638,7 +638,7 @@ Rules:
 - **Body rules are frozen per `protocol` level.** A body is judged by the rules of the `protocol` level in its entry's causal past. Making a rule stricter needs a new level, so a client update can never turn an old honest post into a "bad" one.
 - **Render (both clients):** markdown parser with raw HTML disabled (e.g., comrak); escape all output; gateway sends strict CSP. **Links:** only `http`/`https` links become clickable; any other scheme (`javascript:`, `data:`, …) is shown as plain text. This is a rendering rule, not a validity rule.
 - **Checked image syntax (protocol level 2):** an image is eligible for inline display only when its Markdown title is `jrnl-image:blake3:<64 lowercase hex digits>`, for example `![board](https://img.example/board.jpg "jrnl-image:blake3:…")`. The digest is BLAKE3 of the exact image bytes in the response body; clients request no HTTP content encoding. A missing or malformed title makes the image an ordinary link. The title is metadata and is not shown. The app's small **Check images** link appears only when the draft contains image syntax; activating it fetches and checks up to 10 images at a time, then adds or updates their digests. It does not fetch while the person types. The gateway always shows links only.
-- **Link privacy:** clients never load external images just because a post is shown. At protocol level 1, images are links only. At level 2, if the journal's `images` knob allows it, a reader may click to load a checked image (§13.4). Loading tells the image host the reader's IP address and when they read the post. The app fetches the image only after a click, checks its saved digest again, decodes it in Rust, and displays a resized static PNG through a temporary in-memory `blob:` URL. Its CSP allows `blob:` only for images. The reader may always choose a stricter local setting.
+- **Link privacy:** images never load while a post is collapsed. At protocol level 1, images are links only. At level 2, if the journal's `images` knob allows it, a reader may click to load a checked image (§13.4), or opt in locally to load checked images when posts are opened. The automatic setting is off by default and is separate for each journal. Loading tells the image host the reader's IP address and when they read the post. The app re-fetches the image, checks its saved digest, decodes it in Rust, and displays a resized static PNG through a temporary in-memory `blob:` URL. Automatic loads run at most two at a time. Queued loads are dropped and active fetches are canceled when their post closes. Its CSP allows `blob:` only for images. A local setting can always be stricter than the journal setting.
 - **Image fetches (desktop app only):** HTTPS only; redirects are refused. The URL path must end in `.png`, `.jpg`, `.jpeg`, `.gif`, or `.webp` (case-insensitive), and the file signature must agree; the response type is not trusted. The client rejects a host if any resolved address is not public, and connects only to a checked public address, to block local-network requests and DNS rebinding. It caps the response at 10 MiB and the decoded image at 16 megapixels. No SVG. A timeout applies. A failed, changed, unsupported, or over-limit image stays a link with a short reason; authors can edit the post or comment. Images are decoded and resized in Rust away from the page thread, kept in memory only, and shown as static PNG previews; animated GIFs show their first frame. The app allows temporary `blob:` URLs for images only. Exact timeout, resize, and cache caps are implementation limits and may be tightened by clients.
 
 ---
@@ -958,7 +958,7 @@ knobs {
 | `probation_approval` | **true** | bool | Applies to posts and comments. When off, every post counts toward graduation |
 | `post_max_bytes` | **32 KB** | ≤ 64 KB | Checked against the envelope's `body_len` (posts, comments, edits), so it can be checked before the body is fetched |
 | `archive_warn_bytes` | **256 MB** | any | Warns admins to consider archive-and-continue; never blocks posting. Small phone-friendly communities may set 64 MB |
-| `images` | **off** | off / click | Protocol level 2 and later. `off` shows image links only. `click` lets readers choose to load checked images. A reader's local setting may be stricter, never looser |
+| `images` | **off** | off / click | Protocol level 2 and later. `off` shows image links only. `click` lets readers load checked images by clicking or by opting in to automatic display in their local settings. A reader's local setting may be stricter, never looser |
 
 `journal.knobs` may also update `name` and `description`.
 
@@ -1176,8 +1176,8 @@ someone joining with an invite.
 ### 15.2 Data-only protocol — nothing executes
 Primary defense against an attacker "leaving something behind":
 - The protocol **never carries code**: no scripts, plugins, macros, binaries, or software updates. Client updates come only via the app's own signed update channel, never through a journal.
-- **No media in the journal** → no image/video decoder is used to validate or sync journal data. The desktop app may decode a bounded external image only after a person clicks **Check images** while writing or clicks an eligible image while reading, and only under the rules in §8. The gateway never fetches or decodes images.
-- **No automatic fetching:** clients never load images just because content was opened, generate link previews, or fetch other URLs from content. Links open only on click, with confirmation showing the real domain (punycode for lookalike IDNs).
+- **No media in the journal** → no image/video decoder is used to validate or sync journal data. The desktop app may decode a bounded external image only after a person clicks **Check images** while writing or when the reader chooses to load an eligible image under the rules in §8. The gateway never fetches or decodes images.
+- **No unsolicited fetching:** images load automatically only after a reader opts in, a post is opened, and the journal allows images. Clients never generate link previews or fetch other URLs from content. Links open only on click, with confirmation showing the real domain (punycode for lookalike IDNs).
 - `x.*` extensions are data only; no client executes code from a journal.
 - The only thing that persists is **validated, size-capped, canonically encoded text**. Rendering happens fresh on each display (no persistent rendered-HTML cache across versions), so a renderer bug fixed in an update neutralizes old malicious entries automatically.
 

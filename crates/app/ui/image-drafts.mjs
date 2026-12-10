@@ -34,6 +34,21 @@ export function rewriteImageHashes(text, checked) {
   return text;
 }
 
+// Put checked hashes into the text as it is now. The writer may have
+// typed while the checks ran, so each link is found again by its
+// Markdown; a link they changed or removed is left alone.
+export function applyImageChecks(text, checked) {
+  const left = [...checked];
+  const placed = [];
+  for (const link of imageLinks(text)) {
+    const at = left.findIndex((done) => done.markdown === link.markdown);
+    if (at === -1) continue;
+    placed.push({ ...link, hash: left[at].hash });
+    left.splice(at, 1);
+  }
+  return rewriteImageHashes(text, placed);
+}
+
 function withoutCode(text) {
   const chars = text.split("");
   let offset = 0;

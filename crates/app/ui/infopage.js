@@ -12,6 +12,7 @@ import { person } from "./sigil.js";
 import { canWrite, isMod, state } from "./state.js";
 import { words as syncWords } from "./statusbar.js";
 import { ago } from "./time.js";
+import { cancelAllImageLoads, cancelAutomaticImageLoads } from "./post.js";
 
 let page = null;
 // { journal, info, sync, names, others, kept, invite, deleting } as last
@@ -64,16 +65,38 @@ export function drawInfo() {
 }
 
 function imagePreference(journal) {
+  const settings = el("div", "image-preferences");
+  settings.append(imageCheck(
+    journal,
+    !state.imagesOff,
+    "jrnl-images-off",
+    " Allow checked images in this journal on this device",
+    (checked) => { state.imagesOff = !checked; },
+  ));
+  settings.append(imageCheck(
+    journal,
+    state.imagesAuto,
+    "jrnl-images-auto",
+    " Automatically display checked images when posts are opened",
+    (checked) => { state.imagesAuto = checked; },
+  ));
+  return settings;
+}
+
+function imageCheck(journal, checked, key, text, update) {
   const label = el("label", "image-preference");
-  const check = el("input");
-  check.type = "checkbox";
-  check.checked = !state.imagesOff;
-  check.addEventListener("change", () => {
-    state.imagesOff = !check.checked;
-    localStorage.setItem(`jrnl-images-off:${journal.id}`, String(state.imagesOff));
+  const input = el("input");
+  input.type = "checkbox";
+  input.checked = checked;
+  input.addEventListener("change", () => {
+    update(input.checked);
+    const value = key === "jrnl-images-off" ? !input.checked : input.checked;
+    localStorage.setItem(`${key}:${journal.id}`, String(value));
+    if (key === "jrnl-images-off" && !input.checked) cancelAllImageLoads();
+    if (key === "jrnl-images-auto" && !input.checked) cancelAutomaticImageLoads();
     hooks.refresh();
   });
-  label.append(check, " Allow checked images to load in this journal");
+  label.append(input, text);
   return label;
 }
 

@@ -7,6 +7,7 @@ export const state = {
   you: null,
   imagesAllowed: false,
   imagesOff: false,
+  imagesAuto: false,
   topics: [],
   // topic id -> { pinned, posts, more }
   lists: new Map(),
@@ -68,6 +69,7 @@ export function resetJournal() {
   state.you = null;
   state.imagesAllowed = false;
   state.imagesOff = false;
+  state.imagesAuto = false;
   state.topics = [];
   for (const key of [
     "lists",

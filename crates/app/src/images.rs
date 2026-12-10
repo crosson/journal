@@ -7,7 +7,10 @@ use image::{DynamicImage, GenericImageView, ImageReader, Limits};
 use journal_core::{Id, hex::to_hex};
 use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING};
 use serde::Serialize;
+use tauri::State;
 use tauri::Url;
+
+use crate::state::AppState;
 
 type Reply<T> = Result<T, String>;
 
@@ -38,10 +41,40 @@ pub async fn check_image(url: String) -> Reply<CheckedImage> {
     })
 }
 
-/// Re-fetch an image after the reader clicks, compare its saved digest, then
+/// Re-fetch an image when the reader chooses to load it, compare its digest, then
 /// return a static, resized PNG so the webview never decodes remote formats.
 #[tauri::command]
-pub async fn render_image(url: String, hash: String) -> Reply<tauri::ipc::Response> {
+pub async fn render_image(
+    state: State<'_, AppState>,
+    request_id: String,
+    url: String,
+    hash: String,
+) -> Reply<tauri::ipc::Response> {
+    if request_id.len() > 64 || request_id.is_empty() {
+        return Err("Image request id is not valid.".into());
+    }
+    let mut canceled = state.start_image_request(request_id.clone())?;
+    let result = if *canceled.borrow() {
+        Err("Image load was canceled.".into())
+    } else {
+        tokio::select! {
+            result = render_image_checked(url, hash) => result,
+            _ = canceled.changed() => Err("Image load was canceled.".into()),
+        }
+    };
+    state.finish_image_request(&request_id);
+    result
+}
+
+#[tauri::command]
+pub fn cancel_image(state: State<'_, AppState>, request_id: String) -> Reply<()> {
+    if request_id.len() > 64 || request_id.is_empty() {
+        return Err("Image request id is not valid.".into());
+    }
+    state.cancel_image_request(&request_id)
+}
+
+async fn render_image_checked(url: String, hash: String) -> Reply<tauri::ipc::Response> {
     if hash.len() != 64
         || !hash
             .bytes()

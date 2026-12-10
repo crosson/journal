@@ -12,6 +12,43 @@ import { canReveal, noteLine, noteText } from "./notes.js";
 import { person } from "./sigil.js";
 import { canWrite, isMod, isMuted, loadMoreComments, state } from "./state.js";
 import { ago } from "./time.js";
+import { createImageQueue, imageLoadWanted } from "./image-loader.mjs";
+
+const queueImageLoad = createImageQueue(2);
+const imageRequests = new Map();
+const activeImageRequests = new Map();
+// Images already fetched for open posts, so a redraw shows them again
+// without asking the image host twice. Dropped when the post closes.
+const shownImages = new Map();
+let nextImageRequest = 1;
+
+export function cancelPostImageLoads(postId) {
+  cancelImageRequests((request) => request.postId === postId);
+}
+
+export function cancelTopicImageLoads(topicId) {
+  cancelImageRequests((request) => request.topicId === topicId);
+}
+
+export function cancelAutomaticImageLoads() {
+  cancelImageRequests((request) => request.automatic);
+}
+
+export function cancelAllImageLoads() {
+  cancelImageRequests(() => true);
+}
+
+function cancelImageRequests(shouldCancel) {
+  for (const [id, request] of activeImageRequests) {
+    if (!shouldCancel(request)) continue;
+    activeImageRequests.delete(id);
+    imageRequests.delete(request.key);
+    api.cancelImage(id).catch(() => {});
+  }
+  for (const [key, shown] of shownImages) {
+    if (shouldCancel(shown)) shownImages.delete(key);
+  }
+}
 
 export function postBody(post) {
   const body = el("div", "post-body");
@@ -22,7 +59,7 @@ export function postBody(post) {
   if (state.editing.has(item.id)) {
     body.append(forms.edit(item.id, true, item.topic, item.id));
   } else {
-    body.append(words(item.id, detail.html, item.note, item.topic, detail.mentions));
+    body.append(words(item.id, detail.html, item.note, item.topic, detail.mentions, item.id));
   }
   body.append(postActions(item));
   if (comments.length > 0) {
@@ -61,11 +98,11 @@ function commentItem(post, comment) {
   meta.append(who);
   meta.append(commentActions(post, comment));
   item.append(meta);
-  for (const quoteId of comment.quotes) item.append(quote(quoteId));
+  for (const quoteId of comment.quotes) item.append(quote(quoteId, post));
   if (state.editing.has(comment.id)) {
     item.append(forms.edit(comment.id, false, post.topic, post.id));
   } else {
-    item.append(words(comment.id, comment.html, comment.note, post.topic, comment.mentions));
+    item.append(words(comment.id, comment.html, comment.note, post.topic, comment.mentions, post.id));
   }
   return item;
 }
@@ -93,12 +130,12 @@ function keepBrowserMenu(event) {
 }
 
 // Shown words, or the note in their place with a way to see them anyway.
-function words(id, html, note, topicId, mentions) {
+function words(id, html, note, topicId, mentions, postId) {
   const box = el("div", "words");
   if (html !== null) {
     setSafeHtml(box, html);
     fillMentions(box, mentions);
-    checkedImages(box);
+    checkedImages(box, postId, topicId);
     return box;
   }
   const revealed = state.revealed.get(id);
@@ -112,6 +149,7 @@ function words(id, html, note, topicId, mentions) {
     const shown = el("div", "revealed");
     setSafeHtml(shown, revealed.html);
     fillMentions(shown, revealed.mentions);
+    checkedImages(shown, postId, topicId);
     box.append(shown);
   } else if (canReveal(note)) {
     const show = async () => {
@@ -123,44 +161,102 @@ function words(id, html, note, topicId, mentions) {
   return box;
 }
 
-function checkedImages(box) {
+function checkedImages(box, postId, topicId) {
   if (!state.imagesAllowed || state.imagesOff) return;
   for (const link of box.querySelectorAll("a[data-image-hash]")) {
+    const key = imageKey(postId, link);
+    const shown = shownImages.get(key);
+    if (shown) {
+      link.replaceWith(imageElement(link.textContent, shown.blob));
+      continue;
+    }
     link.textContent = `Load ${link.textContent}`;
+    const loadLabel = link.textContent;
     let loading = false;
     let loaded = false;
-    link.addEventListener("click", async (event) => {
-      if (loaded) return;
-      event.preventDefault();
-      if (loading) return;
+    const load = async (automatic = false) => {
+      if (loaded || loading) return;
       loading = true;
-      const url = link.getAttribute("href");
-      const hash = link.dataset.imageHash;
       link.setAttribute("aria-busy", "true");
       try {
-        const bytes = await api.renderImage(url, hash);
-        const image = el("img", "checked-image");
-        image.alt = link.textContent.replace(/^Load Image: /, "");
-        const source = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
-        image.addEventListener("load", () => URL.revokeObjectURL(source), { once: true });
-        image.addEventListener("error", () => URL.revokeObjectURL(source), { once: true });
-        image.src = source;
-        link.replaceWith(image);
+        const bytes = await renderCheckedImage(link, postId, topicId, automatic);
+        if (!bytes || !imageLoadWanted(state, postId, topicId, automatic)) return;
+        const blob = new Blob([bytes], { type: "image/png" });
+        shownImages.set(key, { postId, topicId, automatic, blob });
+        if (!link.isConnected) return;
+        link.replaceWith(imageElement(link.textContent, blob));
         loaded = true;
       } catch (error) {
-        link.removeAttribute("aria-busy");
-        link.title = typeof error === "string" ? error : error?.message || "The image could not be loaded.";
+        const message = typeof error === "string" ? error : error?.message;
+        if (
+          !link.isConnected
+          || !imageLoadWanted(state, postId, topicId, automatic)
+          || message?.includes("canceled")
+        ) return;
+        link.title = message || "The image could not be loaded.";
         link.textContent = "Image could not be loaded; open the link to view it";
         loaded = true;
       } finally {
         loading = false;
+        if (link.isConnected) {
+          link.removeAttribute("aria-busy");
+          if (!loaded) link.textContent = loadLabel;
+        }
       }
+    };
+    link.addEventListener("click", (event) => {
+      if (loaded) return;
+      event.preventDefault();
+      if (loading) return;
+      load();
     });
+    if (state.imagesAuto) load(true);
   }
 }
 
+function imageKey(postId, link) {
+  return `${postId}\n${link.getAttribute("href")}\n${link.dataset.imageHash}`;
+}
+
+function imageElement(label, blob) {
+  const image = el("img", "checked-image");
+  image.alt = label.replace(/^(Load |Loading )?Image: /, "");
+  const source = URL.createObjectURL(blob);
+  image.addEventListener("load", () => URL.revokeObjectURL(source), { once: true });
+  image.addEventListener("error", () => URL.revokeObjectURL(source), { once: true });
+  image.src = source;
+  return image;
+}
+
+function renderCheckedImage(link, postId, topicId, automatic) {
+  const url = link.getAttribute("href");
+  const hash = link.dataset.imageHash;
+  const key = `${imageKey(postId, link)}\n${automatic}`;
+  let request = imageRequests.get(key);
+  if (!request) {
+    const label = link.textContent;
+    link.textContent = `Loading ${label.replace(/^Load /, "")}`;
+    request = queueImageLoad(
+      async () => {
+        const requestId = `image-${nextImageRequest++}`;
+        activeImageRequests.set(requestId, { postId, topicId, automatic, key });
+        try {
+          return await api.renderImage(url, hash, requestId);
+        } finally {
+          activeImageRequests.delete(requestId);
+        }
+      },
+      () => imageLoadWanted(state, postId, topicId, automatic),
+    ).finally(() => {
+      if (imageRequests.get(key) === request) imageRequests.delete(key);
+    });
+    imageRequests.set(key, request);
+  }
+  return request;
+}
+
 // A quoted comment or post, fetched once and kept (SPEC §5).
-function quote(quoteId) {
+function quote(quoteId, post) {
   const box = el("blockquote", "quote");
   const fill = (found) => {
     if (!found) {
@@ -177,6 +273,7 @@ function quote(quoteId) {
       const text = el("div", "words");
       setSafeHtml(text, found.html);
       fillMentions(text, found.mentions);
+      checkedImages(text, post.id, post.topic);
       box.append(text);
     }
   };

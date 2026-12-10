@@ -8,7 +8,7 @@ import * as forms from "./forms.js";
 import { act, hooks } from "./hooks.js";
 import { openMenu } from "./menu.js";
 import { noteLine } from "./notes.js";
-import { postBody } from "./post.js";
+import { cancelPostImageLoads, cancelTopicImageLoads, postBody } from "./post.js";
 import {
   canWrite,
   isMod,
@@ -194,6 +194,7 @@ async function closeKeepingPlace(post) {
 async function toggleTopic(topicId) {
   const open = !state.topicOpen.get(topicId);
   state.topicOpen.set(topicId, open);
+  if (!open) cancelTopicImageLoads(topicId);
   drawTopic(topicId);
   await api.setDrawer(topicId, open);
 }
@@ -207,6 +208,7 @@ async function togglePost(post) {
   } else {
     state.postOpen.delete(post.id);
     state.details.delete(post.id);
+    cancelPostImageLoads(post.id);
   }
   drawTopic(post.topic);
   await api.setDrawer(post.id, open);

@@ -59,6 +59,7 @@
     "allow-check-link",
     "allow-check-image",
     "allow-render-image",
+    "allow-cancel-image",
     "allow-open-link",
     "allow-open-journal",
     "allow-topics",

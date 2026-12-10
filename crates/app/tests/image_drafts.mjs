@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { imageBatch, imageLinks, rewriteImageHashes } from "../ui/image-drafts.mjs";
+import { applyImageChecks, imageBatch, imageLinks, rewriteImageHashes } from "../ui/image-drafts.mjs";
 
 test("image links include old titles and skip Markdown code", () => {
   const text = [
@@ -42,4 +42,21 @@ test("hash rewrites use source positions when identical Markdown repeats", () =>
   assert.match(changed, new RegExp(`jrnl-image:blake3:${"b".repeat(64)}`));
   assert.equal(changed.split("jrnl-image:blake3:").length - 1, 2);
   assert.equal(changed.split("\n")[1], one);
+});
+
+test("checked hashes go into text typed during the check", () => {
+  const start = "![a](https://example.com/a.png)";
+  const [link] = imageLinks(start);
+  const checked = [{ ...link, hash: "ab" }];
+  const now = `New words first.\n${start}\nAnd after.`;
+  assert.equal(
+    applyImageChecks(now, checked),
+    'New words first.\n![a](https://example.com/a.png "jrnl-image:blake3:ab")\nAnd after.',
+  );
+});
+
+test("a link changed during the check keeps no hash", () => {
+  const [link] = imageLinks("![a](https://example.com/a.png)");
+  const now = "![a](https://example.com/other.png) more";
+  assert.equal(applyImageChecks(now, [{ ...link, hash: "ab" }]), now);
 });

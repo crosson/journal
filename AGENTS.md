@@ -49,7 +49,8 @@ See SPEC.md §15 for detail.
 - Validate every entry before saving or showing it.
 - SQL: parameters only. Never build SQL from text.
 - Never open a database file that came from someone else.
-- Markdown: raw HTML off, then sanitize. No auto-loading of links or images.
+- Markdown: raw HTML off, then sanitize. Links open only after a click and confirmation.
+- Images load on open only when both the journal and reader allow it. Limit concurrent checks and cancel them when the post closes.
 
 ## Tests
 

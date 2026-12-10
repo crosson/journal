@@ -2,7 +2,7 @@
 // kept in `state.drafts`, so a redraw never loses it.
 
 import * as api from "./api.js";
-import { imageBatch, imageLinks, rewriteImageHashes } from "./image-drafts.mjs";
+import { applyImageChecks, imageBatch, imageLinks } from "./image-drafts.mjs";
 import { button, el } from "./dom.js";
 import { hooks, write } from "./hooks.js";
 import { attachPicker, toEditable, toSaved } from "./mentions.js";
@@ -47,8 +47,7 @@ function textBox(key, placeholder, postId) {
     box.disabled = true;
     result.textContent = "Checking…";
     try {
-      let text = draft(key).text;
-      const allLinks = imageLinks(text);
+      const allLinks = imageLinks(draft(key).text);
       const batch = imageBatch(allLinks, nextImage, MAX_IMAGES_PER_CHECK);
       const errors = [];
       const checked = [];
@@ -60,10 +59,12 @@ function textBox(key, placeholder, postId) {
           errors.push(typeof error === "string" ? error : error?.message || "An image could not be checked.");
         }
       }
-      text = rewriteImageHashes(text, checked);
+      // The draft is gone if it was sent or canceled during the checks.
+      if (!state.drafts.has(key)) return;
+      const text = applyImageChecks(draft(key).text, checked);
       nextImage = batch.next;
       draft(key).text = text;
-      box.value = text;
+      showText(box, key, text);
       result.textContent = errors.length
         ? errors.join(" ")
         : batch.more ? "Checked 10 images. Check again for more." : "Images checked.";
@@ -76,6 +77,14 @@ function textBox(key, placeholder, postId) {
   const result = el("span", "image-check-result");
   holder.append(box, attachPicker(box, key, postId), checkImages, result);
   return holder;
+}
+
+// A redraw during a check makes a new text box, so update that one too.
+function showText(box, key, text) {
+  box.value = text;
+  const field = CSS.escape(`${key}:text`);
+  const live = document.querySelector(`[data-field="${field}"]`);
+  if (live && live !== box && live.value !== text) live.value = text;
 }
 
 // The words and mentions to send (SPEC §12.1).

@@ -1,7 +1,7 @@
 //! What the app holds while it runs: your home folder, the journal you
 //! have open, and the change watcher.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
@@ -67,6 +67,8 @@ pub struct AppState {
     mutes: Mutex<Mutes>,
     /// Everyone's display names and bios, read once and kept.
     profile_cache: Mutex<ProfileCache>,
+    /// External image fetches that the reader may cancel by closing a post.
+    image_requests: Mutex<HashMap<String, watch::Sender<bool>>>,
 }
 
 /// Display names and bios, kept so a redraw doesn't read every file.
@@ -120,6 +122,40 @@ impl AppState {
             petnames: Mutex::new(names),
             mutes: Mutex::new(muted),
             profile_cache: Mutex::new(ProfileCache::default()),
+            image_requests: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn start_image_request(&self, id: String) -> Result<watch::Receiver<bool>, String> {
+        let mut requests = self
+            .image_requests
+            .lock()
+            .map_err(|_| "image loading stopped; please restart".to_string())?;
+        if let Some(cancel) = requests.get(&id) {
+            return Ok(cancel.subscribe());
+        }
+        let (cancel, receiver) = watch::channel(false);
+        requests.insert(id, cancel);
+        Ok(receiver)
+    }
+
+    pub fn cancel_image_request(&self, id: &str) -> Result<(), String> {
+        let mut requests = self
+            .image_requests
+            .lock()
+            .map_err(|_| "image loading stopped; please restart".to_string())?;
+        if let Some(cancel) = requests.get(id) {
+            cancel.send_replace(true);
+        } else {
+            let (cancel, _) = watch::channel(true);
+            requests.insert(id.to_owned(), cancel);
+        }
+        Ok(())
+    }
+
+    pub fn finish_image_request(&self, id: &str) {
+        if let Ok(mut requests) = self.image_requests.lock() {
+            requests.remove(id);
         }
     }
 

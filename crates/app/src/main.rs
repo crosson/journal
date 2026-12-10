@@ -135,6 +135,7 @@ fn main() {
             links::open_link,
             images::check_image,
             images::render_image,
+            images::cancel_image,
             muting::mutes,
             muting::set_mute,
             blocking::blocked_nodes,
