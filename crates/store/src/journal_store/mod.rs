@@ -336,6 +336,8 @@ impl JournalStore {
         for bytes in bodies {
             let (verdict, hash) = self.take_body(bytes, entries)?;
             if verdict == BodyVerdict::Kept {
+                // Before the next body, which may fail and return early.
+                self.forget_sync_lists();
                 new_bodies.push(hash);
             }
             body_verdicts.push(verdict);

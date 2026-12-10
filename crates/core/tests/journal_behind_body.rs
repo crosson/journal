@@ -165,6 +165,7 @@ fn behind_a_missing_body_takes_a_full_check(make: impl FnOnce(&mut Journal, &Set
     setup.journal = journal;
     assert_eq!(fed.add(&setup.journal, &[post]), 0);
     assert_eq!(fed.add(&setup.journal, &[behind]), 1);
+    assert_same_in_any_order(&setup.journal);
 }
 
 #[test]
@@ -213,6 +214,7 @@ fn hiding_another_post_behind_a_missing_body_needs_no_full_check() {
     journal.drop_body(post);
     assert_eq!(fed.add(&journal, &[post]), 0);
     assert_eq!(fed.add(&journal, &[hidden]), 0);
+    assert_same_in_any_order(&journal);
 }
 
 #[test]
@@ -232,6 +234,7 @@ fn hiding_a_post_whose_edit_waits_for_its_body_takes_a_full_check() {
     journal.drop_body(post);
     assert_eq!(fed.add(&journal, &[fixed, post]), 0);
     assert_eq!(fed.add(&journal, &[hidden]), 1);
+    assert_same_in_any_order(&journal);
 }
 
 #[test]
@@ -263,6 +266,7 @@ fn a_body_for_an_entry_behind_a_missing_body_needs_no_full_check() {
         "only the first check was full"
     );
     assert!(fed.checker.state().not_placed.contains(&reply), "waits");
+    assert_same_in_any_order(&journal);
 }
 
 #[test]
@@ -282,4 +286,5 @@ fn an_entry_waiting_for_its_authors_log_needs_no_full_check() {
     assert_eq!(fed.add(&journal, &[waits]), 0);
     assert!(fed.checker.state().not_placed.contains(&waits), "waits");
     assert_eq!(fed.add(&journal, &[next]), 0);
+    assert_same_in_any_order(&journal);
 }
