@@ -1,9 +1,8 @@
 # Changelog
 
 Newest first. Each release has a few highlights, then the smaller
-changes. Keep each line short. Add new lines under Unreleased.
-
-## Unreleased
+changes. Keep each line short. New lines go under an
+"## Unreleased" heading at the top; add it if it is missing.
 
 ## 0.1.0
 
