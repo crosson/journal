@@ -4,6 +4,9 @@ A few plain lines for each release. Newest first.
 
 ## Unreleased
 
+- Catching up on a big journal is much faster.
+- Each journal re-syncs with 3 peers every 2 minutes, not all of them, so
+  seeds get far fewer syncs. New posts still come in seconds.
 - Pick a color theme (Dark, Light, Nord) on your page.
 
 ## 0.1.0

@@ -134,6 +134,8 @@ pub struct Session {
     /// We said DONE, and they did (see `Message::Done`).
     told_done: bool,
     heard_done: bool,
+    /// Opener: once reconciled, did the peer lack an entry we placed?
+    they_lacked: Option<bool>,
 }
 
 impl Session {
@@ -162,6 +164,7 @@ impl Session {
             fetch: Fetch::default(),
             told_done: false,
             heard_done: false,
+            they_lacked: None,
         }
     }
 
@@ -180,6 +183,13 @@ impl Session {
     /// one-shot sync can say BYE.
     pub fn is_finished(&self) -> bool {
         matches!(self.side, Side::Opener { .. }) && self.caught_up()
+    }
+
+    /// Opener: was the peer up to date, lacking none of the entries we
+    /// placed? Our waiting ones don't count: peers may rightly drop or
+    /// refuse those. None until reconciling ends. It scores the peer (SPEC §14.2, re-sync).
+    pub fn peer_was_current(&self) -> Option<bool> {
+        self.they_lacked.map(|lacked| !lacked)
     }
 
     /// The node on the other end.
@@ -360,7 +370,7 @@ impl Session {
         let Side::Answerer { responder } = &mut self.side else {
             return Err(Misbehavior::OutOfOrder.into());
         };
-        *responder = Some(Responder::new(&local.store.sync_items())?);
+        *responder = Some(Responder::ready(local.store.sync_items())?);
         self.subscribed = true;
         let mut out = vec![Message::Subscribed, self.share_peers(local)];
         out.extend(serve::log_heads(local)?);
@@ -401,7 +411,7 @@ impl Session {
             return Err(Misbehavior::OutOfOrder.into());
         }
         self.subscribed = true;
-        let (started, first) = Initiator::start(&local.store.sync_items())?;
+        let (started, first) = Initiator::start_ready(local.store.sync_items())?;
         *initiator = Some(started);
         let mut out = vec![Message::Reconcile { data: first }, self.share_peers(local)];
         out.extend(serve::log_heads(local)?);
@@ -423,6 +433,7 @@ impl Session {
                 }
                 let (need, have) = (running.need()?, running.have()?);
                 *initiator = None;
+                self.they_lacked = Some(have.iter().any(|id| is_placed(local, id)));
                 // What only we have, the peer may ask for.
                 let mut out: Vec<Message> = have
                     .chunks(MAX_IDS)
@@ -437,4 +448,10 @@ impl Session {
             }
         }
     }
+}
+
+/// Accepted, or kept as a void link.
+fn is_placed(local: &Local, id: &Id) -> bool {
+    let state = local.store.state();
+    state.accepted.contains_key(id) || state.links.contains_key(id)
 }

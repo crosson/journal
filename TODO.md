@@ -41,6 +41,15 @@ things we might do, or that someone could send as a pull request.
 - App: join more journals as an identity brought over from the web. Today an import brings one journal.
 - The app as a book: it syncs while open, and when closed nothing runs. SPEC §15.3 asks for sync in a separate low-privilege process; today it runs inside the app. Decide how the app runs sync, then update SPEC to match. No background process.
 
+## Sync
+
+- Keep a connection to a peer open between syncs, instead of dialing
+  again each time (PLAN.md 10G, idea 4). Skipped for now: on a big
+  journal, many long-lived connections could fill the connection tables
+  of NATs and stateful firewalls. Dialing costs little next to the sync
+  itself today. Measure before trying again.
+- Show each peer's score on the info page, if people want to see it.
+
 ## Images in posts
 
 Show images (PNG, JPEG, GIF, WebP) linked in a post's Markdown. Images
