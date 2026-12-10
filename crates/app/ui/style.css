@@ -449,6 +449,12 @@ button:focus-visible, select:focus-visible {
 .link.quiet { color: var(--quiet); }
 .link.starred { color: var(--star); }
 .danger { color: var(--error); }
+.image-check { display: inline; padding: 0; color: var(--accent); font-size: 0.82rem; }
+.image-check[hidden] { display: none; }
+.image-check-result { margin-left: 0.5rem; color: var(--quiet); font-size: 0.8rem; }
+.image-preferences { margin: 0.75rem 0; }
+.image-preference { display: flex; gap: 0.5rem; align-items: baseline; margin: 0.35rem 0; }
+.checked-image { display: block; max-width: min(100%, 48rem); max-height: 36rem; object-fit: contain; }
 
 .question {
   display: flex;

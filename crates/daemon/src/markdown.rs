@@ -1,6 +1,7 @@
 //! Markdown to safe HTML for the app (SPEC §8, §15.3). Raw HTML shows as
 //! plain text, only http and https links work, and images become links so
-//! nothing loads by itself. Then ammonia cleans the result again.
+//! nothing loads by itself. Checked images carry a safe hash marker for the
+//! desktop app's explicit click-to-load path. Then ammonia cleans the result.
 
 use std::collections::HashSet;
 
@@ -76,7 +77,7 @@ fn clean(raw: &str) -> String {
     tags.extend(TABLE_CELLS);
     Builder::empty()
         .tags(tags)
-        .add_tag_attributes("a", ["href"])
+        .add_tag_attributes("a", ["href", "data-image-hash"])
         .add_tag_attributes("ol", ["start"])
         .add_tags(["span"])
         .add_tag_attributes("span", ["data-mention"])
@@ -146,6 +147,7 @@ fn push_marked(text: &str, mentions: usize, out: &mut Vec<Event<'_>>) {
 enum Opened {
     AsText,
     AsLink { domain: Option<String> },
+    CheckedImageLink { domain: Option<String> },
 }
 
 /// Remembers each open link or image, the innermost last.
@@ -159,7 +161,12 @@ impl LinkStack {
     fn make_safe<'a>(&mut self, event: Event<'a>) -> Vec<Event<'a>> {
         match event {
             Event::Start(Tag::Link { dest_url, .. }) => self.open(dest_url, None),
-            Event::Start(Tag::Image { dest_url, .. }) => self.open(dest_url, Some("Image: ")),
+            Event::Start(Tag::Image {
+                dest_url, title, ..
+            }) => match image_hash(&title) {
+                Some(hash) => self.open_checked_image(dest_url, hash),
+                None => self.open(dest_url, Some("Image: ")),
+            },
             Event::End(TagEnd::Link | TagEnd::Image) => self.close(),
             // Raw HTML is shown as the text it is (SPEC §8).
             Event::Html(text) | Event::InlineHtml(text) => as_text(text),
@@ -175,7 +182,12 @@ impl LinkStack {
     /// An image becomes a link with a label, so it never loads by itself.
     fn open<'a>(&mut self, dest: CowStr<'a>, label: Option<&'static str>) -> Vec<Event<'a>> {
         // A link inside a link is not allowed, so an inner one is text.
-        let inside_link = self.open.iter().any(|o| matches!(o, Opened::AsLink { .. }));
+        let inside_link = self.open.iter().any(|opened| {
+            matches!(
+                opened,
+                Opened::AsLink { .. } | Opened::CheckedImageLink { .. }
+            )
+        });
         let domain = if self.show_domains {
             web_domain(&dest)
         } else {
@@ -202,16 +214,75 @@ impl LinkStack {
         events
     }
 
+    fn open_checked_image<'a>(&mut self, dest: CowStr<'a>, hash: &str) -> Vec<Event<'a>> {
+        let inside_link = self
+            .open
+            .iter()
+            .any(|o| matches!(o, Opened::AsLink { .. } | Opened::CheckedImageLink { .. }));
+        let domain = if self.show_domains {
+            web_domain(&dest)
+        } else {
+            None
+        };
+        let is_https = dest
+            .get(..8)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"));
+        if !is_https && !inside_link {
+            return self.open(dest, Some("Image: "));
+        }
+        let safe = is_https && !inside_link && (!self.show_domains || domain.is_some());
+        if !safe {
+            self.open.push(Opened::AsText);
+            return vec![Event::Text(CowStr::Borrowed("Image: "))];
+        }
+        self.open.push(Opened::CheckedImageLink { domain });
+        let href = escape_attribute(&dest);
+        let marker = format!("<a href=\"{href}\" data-image-hash=\"{hash}\">");
+        vec![
+            Event::InlineHtml(CowStr::from(marker)),
+            Event::Text(CowStr::Borrowed("Image: ")),
+        ]
+    }
+
     fn close<'a>(&mut self) -> Vec<Event<'a>> {
-        let Some(Opened::AsLink { domain }) = self.open.pop() else {
+        let Some(opened) = self.open.pop() else {
             return Vec::new();
         };
-        let mut events = vec![Event::End(TagEnd::Link)];
-        if let Some(domain) = domain {
-            events.push(Event::Text(CowStr::from(format!(" ({domain})"))));
+        match opened {
+            Opened::AsLink { domain } => {
+                let mut events = vec![Event::End(TagEnd::Link)];
+                if let Some(domain) = domain {
+                    events.push(Event::Text(CowStr::from(format!(" ({domain})"))));
+                }
+                events
+            }
+            Opened::CheckedImageLink { domain } => {
+                let mut events = vec![Event::InlineHtml(CowStr::Borrowed("</a>"))];
+                if let Some(domain) = domain {
+                    events.push(Event::Text(CowStr::from(format!(" ({domain})"))));
+                }
+                events
+            }
+            Opened::AsText => Vec::new(),
         }
-        events
     }
+}
+
+fn image_hash(title: &str) -> Option<&str> {
+    let hash = title.strip_prefix("jrnl-image:blake3:")?;
+    (hash.len() == 64
+        && hash
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    .then_some(hash)
+}
+
+fn escape_attribute(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Raw HTML as plain text, keeping its line breaks.

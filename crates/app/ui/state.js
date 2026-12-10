@@ -5,6 +5,9 @@ import * as api from "./api.js";
 export const state = {
   // Who you are here: { id, name, member, role, can_write }
   you: null,
+  imagesAllowed: false,
+  imagesOff: false,
+  imagesAuto: false,
   topics: [],
   // topic id -> { pinned, posts, more }
   lists: new Map(),
@@ -64,6 +67,9 @@ export const state = {
 // another. Petnames and profiles are yours across journals, so they stay.
 export function resetJournal() {
   state.you = null;
+  state.imagesAllowed = false;
+  state.imagesOff = false;
+  state.imagesAuto = false;
   state.topics = [];
   for (const key of [
     "lists",
@@ -201,6 +207,7 @@ export async function setCommentOrder(postId, newest) {
 // since you can see what changed.
 export async function loadAll() {
   state.quotes.clear();
+  state.imagesAllowed = await api.imagePolicy();
   state.you = await api.you();
   state.petnames = await api.petnames();
   await loadProfiles();

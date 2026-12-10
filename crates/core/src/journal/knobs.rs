@@ -19,6 +19,12 @@ pub enum Admission {
     Approval,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Images {
+    Off,
+    Click,
+}
+
 /// Every knob. Genesis must list them all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Knobs {
@@ -30,6 +36,7 @@ pub struct Knobs {
     pub probation_approval: bool,
     pub post_max_bytes: u32,
     pub archive_warn_bytes: u64,
+    pub images: Images,
 }
 
 /// The knobs a `journal.knobs` entry changes. Visibility is not here: it is
@@ -43,6 +50,7 @@ pub struct KnobChanges {
     pub probation_approval: Option<bool>,
     pub post_max_bytes: Option<u32>,
     pub archive_warn_bytes: Option<u64>,
+    pub images: Option<Images>,
 }
 
 impl Knobs {
@@ -57,6 +65,7 @@ impl Knobs {
             probation_approval: true,
             post_max_bytes: 32 * 1024,
             archive_warn_bytes: 256 * 1024 * 1024,
+            images: Images::Off,
         }
     }
 }
@@ -105,8 +114,15 @@ impl Knobs {
             None => return Err(missing(key::VISIBILITY)),
         };
         let changes = KnobChanges::read_any(map)?;
+        let protocol = changes.protocol.ok_or(missing(key::PROTOCOL))?;
+        let images = match (protocol, changes.images) {
+            (1, None) => Images::Off,
+            (1, Some(_)) => return Err(JournalError::ImagesNeedProtocol),
+            (_, Some(images)) => images,
+            (_, None) => return Err(missing(key::IMAGES)),
+        };
         let knobs = Knobs {
-            protocol: changes.protocol.ok_or(missing(key::PROTOCOL))?,
+            protocol,
             visibility,
             admission: changes.admission.ok_or(missing(key::ADMISSION))?,
             invite_quota: changes.invite_quota.ok_or(missing(key::INVITE_QUOTA))?,
@@ -120,6 +136,7 @@ impl Knobs {
             archive_warn_bytes: changes
                 .archive_warn_bytes
                 .ok_or(missing(key::ARCHIVE_WARN_BYTES))?,
+            images,
         };
         knobs.check()?;
         Ok(knobs)
@@ -146,6 +163,7 @@ impl Knobs {
             probation_approval: Some(self.probation_approval),
             post_max_bytes: Some(self.post_max_bytes),
             archive_warn_bytes: Some(self.archive_warn_bytes),
+            images: (self.protocol >= 2).then_some(self.images),
         };
         pairs.extend(all.pairs());
         Value::Map(pairs)
@@ -193,6 +211,7 @@ impl KnobChanges {
             post_max_bytes: read_limited(map, key::POST_MAX_BYTES, u64::from(MAX_POST_BYTES))?
                 .map(to_u32),
             archive_warn_bytes: optional_uint(map, key::ARCHIVE_WARN_BYTES)?,
+            images: read_images(map)?,
         })
     }
 
@@ -229,13 +248,42 @@ impl KnobChanges {
             key::ARCHIVE_WARN_BYTES,
             self.archive_warn_bytes.map(Value::Uint),
         );
+        push(
+            key::IMAGES,
+            self.images
+                .map(|images| Value::Text(images.name().to_string())),
+        );
         pairs
+    }
+}
+
+impl Images {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Images::Off => "off",
+            Images::Click => "click",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Result<Images, JournalError> {
+        match name {
+            "off" => Ok(Images::Off),
+            "click" => Ok(Images::Click),
+            _ => Err(JournalError::UnknownImages),
+        }
     }
 }
 
 fn read_visibility(map: &Value) -> Result<Option<Visibility>, JournalError> {
     match optional_text(map, key::VISIBILITY)? {
         Some(name) => Ok(Some(Visibility::from_name(name)?)),
+        None => Ok(None),
+    }
+}
+
+fn read_images(map: &Value) -> Result<Option<Images>, JournalError> {
+    match optional_text(map, key::IMAGES)? {
+        Some(name) => Ok(Some(Images::from_name(name)?)),
         None => Ok(None),
     }
 }

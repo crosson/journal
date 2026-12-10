@@ -27,6 +27,7 @@ import { sigil } from "./sigil.js";
 import { needsRenewing } from "./yourpage.js";
 import { watchLinks } from "./links.js";
 import { applySavedTheme } from "./theme.js";
+import { cancelAllImageLoads } from "./post.js";
 
 applySavedTheme();
 
@@ -173,10 +174,13 @@ async function forkJournal(parent) {
 async function openJournal(id) {
   setOpening(true);
   try {
+    cancelAllImageLoads();
     await wireUp();
     const open = await api.openJournal(id);
     currentJournal = open;
     resetJournal();
+    state.imagesOff = localStorage.getItem(`jrnl-images-off:${id}`) === "true";
+    state.imagesAuto = localStorage.getItem(`jrnl-images-auto:${id}`) === "true";
     finder.clearSearch();
     away.hidden = true;
     showCurrent(picker, open);
@@ -512,6 +516,8 @@ async function redraw() {
   busy = true;
   try {
     await loadAll();
+    // The journal may have turned images off since the last load.
+    if (!state.imagesAllowed) cancelAllImageLoads();
     await drawCurrent();
   } finally {
     busy = false;

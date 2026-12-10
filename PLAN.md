@@ -109,6 +109,7 @@ Done when:
 - The app never touches the network itself.
 - Markdown is made into HTML in Rust and sanitized before display.
 - Strict CSP; no remote content.
+- Checked external images follow the journal's image setting and each reader's local preference; automatic display is opt-in and bounded.
 - Sigils, petnames, lookalike warnings, and notifications work.
 - Creation wizard and fork wizard work.
 - A status bar along the bottom shows what the app is doing with the

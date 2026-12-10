@@ -9,6 +9,7 @@ import * as api from "./api.js";
 import { button, el } from "./dom.js";
 import { addQuote, startEdit } from "./forms.js";
 import { hooks, write } from "./hooks.js";
+import { cancelPostImageLoads } from "./post.js";
 import { canWrite, findPost, isMine, isMod, setCommentOrder, state } from "./state.js";
 
 export const REASONS = [
@@ -74,6 +75,7 @@ export function postChoices(post) {
 // Only this computer changes; nobody is told (SPEC §9.5).
 function hideForMe(post) {
   state.postOpen.delete(post.id);
+  cancelPostImageLoads(post.id);
   state.details.delete(post.id);
   write(api.setHidden(post.id, true).then(() => hooks.report("Hidden just for you. You can show it again from your page.")));
 }

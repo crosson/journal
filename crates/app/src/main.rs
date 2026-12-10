@@ -13,6 +13,7 @@ mod create;
 mod devices;
 mod forking;
 mod guard;
+mod images;
 mod importing;
 mod info;
 mod join;
@@ -109,6 +110,7 @@ fn main() {
             devices::turn_off_device,
             devices::change_passphrase,
             info::journal_info,
+            info::image_policy,
             info::make_invite,
             manage::create_topic,
             manage::update_topic,
@@ -131,6 +133,9 @@ fn main() {
             mentions::find_members,
             links::check_link,
             links::open_link,
+            images::check_image,
+            images::render_image,
+            images::cancel_image,
             muting::mutes,
             muting::set_mute,
             blocking::blocked_nodes,

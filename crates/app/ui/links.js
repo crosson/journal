@@ -11,6 +11,7 @@ let asking = null;
 // Catch every click on a link in `page`.
 export function watchLinks(page) {
   page.addEventListener("click", (event) => {
+    if (event.defaultPrevented) return;
     const link = event.target.closest("a");
     if (!link) return;
     event.preventDefault();

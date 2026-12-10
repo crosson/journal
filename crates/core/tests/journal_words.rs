@@ -34,6 +34,7 @@ fn genesis() -> JournalFacts {
             probation_approval: true,
             post_max_bytes: 32 * 1024,
             archive_warn_bytes: 1,
+            images: journal_core::journal::Images::Off,
         },
         parent: None,
     }

@@ -104,6 +104,59 @@ fn only_api_js_talks_to_the_daemon() {
     }
 }
 
+#[test]
+fn post_refresh_reads_only_the_small_image_policy() {
+    let state = fs::read_to_string(app_dir().join("ui/state.js")).unwrap();
+    let load_all = state
+        .split("export async function loadAll()")
+        .nth(1)
+        .expect("loadAll exists")
+        .split("\n}")
+        .next()
+        .unwrap();
+    assert!(load_all.contains("api.imagePolicy()"));
+    assert!(!load_all.contains("api.journalInfo()"));
+}
+
+#[test]
+fn automatic_images_are_opt_in_journal_scoped_and_bounded() {
+    let state = fs::read_to_string(app_dir().join("ui/state.js")).unwrap();
+    let main = fs::read_to_string(app_dir().join("ui/main.js")).unwrap();
+    let post = fs::read_to_string(app_dir().join("ui/post.js")).unwrap();
+    let settings = fs::read_to_string(app_dir().join("ui/infopage.js")).unwrap();
+
+    assert!(state.contains("imagesAuto: false"));
+    assert!(main.contains("jrnl-images-auto:${id}"));
+    assert!(settings.contains("Automatically display checked images when posts are opened"));
+    assert!(post.contains("createImageQueue(2)"));
+    assert!(post.contains("export function cancelPostImageLoads(postId)"));
+    assert!(post.contains("api.cancelImage(id)"));
+    assert!(post.contains("if (!state.imagesAllowed || state.imagesOff) return"));
+    assert!(post.contains("if (state.imagesAuto) load(true)"));
+    assert!(post.contains("imageLoadWanted(state, postId, topicId, automatic)"));
+}
+
+#[test]
+fn image_loads_stop_when_posts_close_or_images_turn_off() {
+    let read = |name: &str| fs::read_to_string(app_dir().join("ui").join(name)).unwrap();
+    let actions = read("actions.js");
+    let view = read("view.js");
+    let main = read("main.js");
+    let post = read("post.js");
+
+    let hide = actions.split("function hideForMe(post)").nth(1).unwrap();
+    assert!(
+        hide.split("\n}")
+            .next()
+            .unwrap()
+            .contains("cancelPostImageLoads(post.id)")
+    );
+    assert!(view.contains("if (!open) cancelTopicImageLoads(topicId)"));
+    assert!(main.contains("if (!state.imagesAllowed) cancelAllImageLoads()"));
+    // Closing a post also drops the images kept for redraws.
+    assert!(post.contains("if (shouldCancel(shown)) shownImages.delete(key)"));
+}
+
 /// The quoted names in build.rs's COMMANDS list.
 fn listed_commands() -> Vec<String> {
     let build = fs::read_to_string(app_dir().join("build.rs")).unwrap();
@@ -172,6 +225,7 @@ fn the_content_security_policy_stays_strict() {
     assert_eq!(csp["script-src"], "'self'");
     assert_eq!(csp["object-src"], "'none'");
     assert_eq!(csp["connect-src"], "ipc: http://ipc.localhost");
+    assert_eq!(csp["img-src"], "'self' blob:");
     assert!(
         security
             .get("dangerousDisableAssetCspModification")

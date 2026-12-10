@@ -20,6 +20,8 @@ use crate::read::{MemberItem, members, name_of};
 #[derive(Debug, Serialize)]
 pub struct JournalInfo {
     pub description: String,
+    pub protocol: u16,
+    pub images: &'static str,
     /// What the genesis claims; 1 if it says nothing (SPEC §7.2).
     pub volume: u64,
     /// When the founder's clock said it started.
@@ -81,6 +83,8 @@ pub fn info(store: &JournalStore, folder: &Path, now: u64) -> Result<JournalInfo
     let activity = store.index().activity(now)?;
     Ok(JournalInfo {
         description: description_in(words.as_ref()),
+        protocol: knobs.protocol,
+        images: knobs.images.name(),
         volume: volume_in(words.as_ref()),
         started,
         founder: state.founder,

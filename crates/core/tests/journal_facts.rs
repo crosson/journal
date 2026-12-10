@@ -26,6 +26,7 @@ fn knobs() -> Knobs {
         probation_approval: true,
         post_max_bytes: 32 * 1024,
         archive_warn_bytes: 256 * 1024 * 1024,
+        images: journal_core::journal::Images::Off,
     }
 }
 
@@ -145,6 +146,24 @@ fn genesis_must_list_every_knob() {
 }
 
 #[test]
+fn level_two_genesis_must_list_images() {
+    let envelope = genesis_with_knob(knob_key::IMAGES, None);
+    let Value::Map(entries) = envelope.facts else {
+        panic!("genesis facts are a map");
+    };
+    let entries = Value::Map(entries);
+    let old_knobs = entries.map_get(genesis_key::KNOBS).expect("knobs exist");
+    let new_knobs = with_key(old_knobs, knob_key::PROTOCOL, Some(Value::Uint(2)));
+    let envelope = genesis_envelope(with_key(&entries, genesis_key::KNOBS, Some(new_knobs)));
+    assert_eq!(
+        read(&envelope),
+        Err(JournalError::Entry(EntryError::MissingField(
+            knob_key::IMAGES
+        )))
+    );
+}
+
+#[test]
 fn genesis_must_be_first() {
     let mut envelope = genesis_envelope(genesis(vec![founder()], knobs()).to_value());
     envelope.parents = vec![Id::hash_of(b"something earlier")];
@@ -232,7 +251,7 @@ fn protocol_level_rules() {
         read(&zero),
         Err(JournalError::KnobOutOfRange(knob_key::PROTOCOL))
     );
-    let too_new = genesis_with_knob(knob_key::PROTOCOL, Some(Value::Uint(2)));
+    let too_new = genesis_with_knob(knob_key::PROTOCOL, Some(Value::Uint(3)));
     assert_eq!(read(&too_new), Err(JournalError::NeedsNewerProtocol));
 }
 

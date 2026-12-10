@@ -1,6 +1,6 @@
 # Distributed Journal Forum — Design Spec
 
-> Status: **design complete for v1 — ready for implementation planning**. Decisions marked as decided are settled; see [Open questions](#16-open-questions) for what remains.
+> Status: **protocol level 2 image display is implemented**. Readers may opt in to automatic display when opening posts. Remaining details are listed under [Open questions](#16-open-questions).
 > Purpose of this file: a single source of truth that can be handed to Claude Code (or a human) to start implementation.
 
 ---
@@ -439,6 +439,7 @@ Everything else is community norms, written in the pinned Rules post.
 - **Each setting stands alone.** If two admins change different knobs at the same time, both changes apply. If they change the same knob at the same time, lower hash wins (§9.4).
 - **Visibility is set once, in genesis.** It never changes in place. Going public → private takes a fork or an archive successor, so the switch is deliberate and visible to everyone. Private → public is never allowed: members joined expecting privacy.
 - **`protocol` only goes up, one level at a time** (§13.4).
+- **New knobs are added at a protocol level.** A journal at an older level keeps the rules and knobs it started with; it does not gain a new knob from a client update. To use a later knob, admins raise `protocol` with a visible `journal.knobs` entry (§13.5).
 - Journal name/description are editable by admins (names were never identity).
 
 ### 6.6 Invites & joining
@@ -625,7 +626,7 @@ Rules:
 
 ## 8. Content rules
 
-- **Markdown only.** No raw HTML, no media. Images are external links (e.g., imgur). Broken old image links are acceptable.
+- **Markdown only.** No raw HTML or media files in journals. Images may refer to external links (e.g., imgur). Broken old image links are acceptable.
 - **Body rules (validity, every peer):** valid UTF-8; length matches the envelope's `body_len`; text follows the text rules below. Stray `<tags>` are treated as literal text, not rejected. Validity never parses markdown: parsers differ between versions, and peers must always agree. A body that breaks a rule makes its whole entry invalid (§9.7).
 - **Text rules (protocol level 1).** Every list here is fixed; it never follows a newer Unicode version, so peers on different software always agree.
   - **Lengths count code points**, not visible characters (whose rules change between Unicode versions). A family emoji like 👨‍👩‍👧 counts as 5. Clients show a live count and say why: *"Too long: 66 of 64. Some emoji count as more than one."*
@@ -636,7 +637,9 @@ Rules:
   - **Spaces** (for "not blank") are U+0009–000D, U+0020, U+0085, U+00A0, U+1680, U+2000–200A, U+2028, U+2029, U+202F, U+205F, U+3000.
 - **Body rules are frozen per `protocol` level.** A body is judged by the rules of the `protocol` level in its entry's causal past. Making a rule stricter needs a new level, so a client update can never turn an old honest post into a "bad" one.
 - **Render (both clients):** markdown parser with raw HTML disabled (e.g., comrak); escape all output; gateway sends strict CSP. **Links:** only `http`/`https` links become clickable; any other scheme (`javascript:`, `data:`, …) is shown as plain text. This is a rendering rule, not a validity rule.
-- **Link privacy:** clients do **not** auto-load external images (they act as tracking pixels); show links or click-to-load previews.
+- **Checked image syntax (protocol level 2):** an image is eligible for inline display only when its Markdown title is `jrnl-image:blake3:<64 lowercase hex digits>`, for example `![board](https://img.example/board.jpg "jrnl-image:blake3:…")`. The digest is BLAKE3 of the exact image bytes in the response body; clients request no HTTP content encoding. A missing or malformed title makes the image an ordinary link. The title is metadata and is not shown. The app's small **Check images** link appears only when the draft contains image syntax; activating it fetches and checks up to 10 images at a time, then adds or updates their digests. It does not fetch while the person types. The gateway always shows links only.
+- **Link privacy:** images never load while a post is collapsed. At protocol level 1, images are links only. At level 2, if the journal's `images` knob allows it, a reader may click to load a checked image (§13.4), or opt in locally to load checked images when posts are opened. The automatic setting is off by default and is separate for each journal. Loading tells the image host the reader's IP address and when they read the post. The app re-fetches the image, checks its saved digest, decodes it in Rust, and displays a resized static PNG through a temporary in-memory `blob:` URL. Automatic loads run at most two at a time. Queued loads are dropped and active fetches are canceled when their post closes. Its CSP allows `blob:` only for images. A local setting can always be stricter than the journal setting.
+- **Image fetches (desktop app only):** HTTPS only; redirects are refused. The URL path must end in `.png`, `.jpg`, `.jpeg`, `.gif`, or `.webp` (case-insensitive), and the file signature must agree; the response type is not trusted. The client rejects a host if any resolved address is not public, and connects only to a checked public address, to block local-network requests and DNS rebinding. It caps the response at 10 MiB and the decoded image at 16 megapixels. No SVG. A timeout applies. A failed, changed, unsupported, or over-limit image stays a link with a short reason; authors can edit the post or comment. Images are decoded and resized in Rust away from the page thread, kept in memory only, and shown as static PNG previews; animated GIFs show their first frame. The app allows temporary `blob:` URLs for images only. Exact timeout, resize, and cache caps are implementation limits and may be tightened by clients.
 
 ---
 
@@ -941,6 +944,7 @@ knobs {
   probation_approval:  bool     // probation posts/comments need approval before showing?
   post_max_bytes:      u32      // posts and comments
   archive_warn_bytes:  u64      // warning only; never blocks posting
+  images?:             "off" | "click" // protocol level 2 and later
 }
 ```
 
@@ -954,6 +958,7 @@ knobs {
 | `probation_approval` | **true** | bool | Applies to posts and comments. When off, every post counts toward graduation |
 | `post_max_bytes` | **32 KB** | ≤ 64 KB | Checked against the envelope's `body_len` (posts, comments, edits), so it can be checked before the body is fetched |
 | `archive_warn_bytes` | **256 MB** | any | Warns admins to consider archive-and-continue; never blocks posting. Small phone-friendly communities may set 64 MB |
+| `images` | **off** | off / click | Protocol level 2 and later. `off` shows image links only. `click` lets readers load checked images by clicking or by opting in to automatic display in their local settings. A reader's local setting may be stricter, never looser |
 
 `journal.knobs` may also update `name` and `description`.
 
@@ -966,8 +971,9 @@ knobs {
    - Admins raise the level via `journal.knobs` — a visible, deliberate act.
    - Clients below a journal's level go **read-only** with "this journal needs a newer version."
    - Old clients may still **relay** entries they can't validate (relay policy), so they don't partition the network.
-5. **Envelope `v`** changes only for fundamental format changes; same never-rewrite rule.
-6. **Release numbers are separate.** A release (like `0.2.0`, from `Cargo.toml`, shown by `--version` and in the app) names a build of the software, not a format. The format numbers are the envelope `v`, each `tv`, the journal file's `file_version` (§13.7), the wire versions in `HELLO` (§14.11), and the `protocol` level. A release may raise any of them, but it must still read everything older. Before 1.0, a release that changes what peers agree on raises the middle number (`0.1` → `0.2`); fixes raise the last one.
+5. **New knobs are gated by the journal's `protocol` knob.** Level 1 journals do not have an `images` knob, and clients treat their image links as ordinary links. A level 1 journal may raise `protocol` to 2 in a `journal.knobs` entry; that entry may also set `images` to `off` or `click`. If it does not, `images` starts as `off`. A new level 2 journal lists `images` in genesis. The `images` setting only changes display policy; it never changes entry validity. Clients that do not understand protocol level 2 follow rule 4 and become read-only, but may relay entries.
+6. **Envelope `v`** changes only for fundamental format changes; same never-rewrite rule.
+7. **Release numbers are separate.** A release (like `0.2.0`, from `Cargo.toml`, shown by `--version` and in the app) names a build of the software, not a format. The format numbers are the envelope `v`, each `tv`, the journal file's `file_version` (§13.7), the wire versions in `HELLO` (§14.11), and the `protocol` level. A release may raise any of them, but it must still read everything older. Before 1.0, a release that changes what peers agree on raises the middle number (`0.1` → `0.2`); fixes raise the last one.
 
 ### 13.6 `x.*` extension namespace
 - Reserved for community/client extensions (e.g., a community-defined `x.solved`).
@@ -1170,8 +1176,8 @@ someone joining with an invite.
 ### 15.2 Data-only protocol — nothing executes
 Primary defense against an attacker "leaving something behind":
 - The protocol **never carries code**: no scripts, plugins, macros, binaries, or software updates. Client updates come only via the app's own signed update channel, never through a journal.
-- **No media** → no image/video decoders (a top source of RCE bugs).
-- **No automatic fetching:** clients never auto-load images, generate link previews, or fetch URLs from content. Links open only on click, with confirmation showing the real domain (punycode for lookalike IDNs).
+- **No media in the journal** → no image/video decoder is used to validate or sync journal data. The desktop app may decode a bounded external image only after a person clicks **Check images** while writing or when the reader chooses to load an eligible image under the rules in §8. The gateway never fetches or decodes images.
+- **No unsolicited fetching:** images load automatically only after a reader opts in, a post is opened, and the journal allows images. Clients never generate link previews or fetch other URLs from content. Links open only on click, with confirmation showing the real domain (punycode for lookalike IDNs).
 - `x.*` extensions are data only; no client executes code from a journal.
 - The only thing that persists is **validated, size-capped, canonically encoded text**. Rendering happens fresh on each display (no persistent rendered-HTML cache across versions), so a renderer bug fixed in an update neutralizes old malicious entries automatically.
 
@@ -1203,7 +1209,7 @@ Valid-but-abusive content (spam, harassment, phishing links) is moderation's job
 
 ## 16. Open questions
 
-**None — design complete for v1.** Remaining details (exact integer key registry, message encodings, UI) are implementation work.
+None — protocol level 2 image display uses temporary `blob:` URLs for sanitized PNG previews.
 
 Out of scope for v1:
 - End-to-end encrypted journals (MLS) — planned via `protocol` level; v1 private journals use membership-gated sync.

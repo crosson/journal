@@ -195,7 +195,7 @@ pub const MALLORY: Person = Person(5);
 
 pub fn knobs() -> Knobs {
     Knobs {
-        protocol: 1,
+        protocol: 2,
         visibility: Visibility::Public,
         admission: Admission::Invite,
         invite_quota: 5,
@@ -203,6 +203,7 @@ pub fn knobs() -> Knobs {
         probation_approval: true,
         post_max_bytes: 32 * 1024,
         archive_warn_bytes: 256 * 1024 * 1024,
+        images: journal_core::journal::Images::Off,
     }
 }
 
