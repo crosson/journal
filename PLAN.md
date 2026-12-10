@@ -240,6 +240,13 @@ Built in this order:
   4. Keep a connection to a peer open for a while instead of dialing again for each sync.
   5. Spread load off seeds: once a node knows enough other peers, sync with the link's peers less often.
 
+  **Done.** Measured with `crates/sync/tests/load.rs` (see TESTING.md), a journal of 100,000 entries:
+  - 1 was built in E.
+  - 2 and 5: each re-sync goes to the best-scoring peer and 2 at random (SPEC §14.2), so a seed gets about 3 of every 64 timed syncs.
+  - 3: the store keeps the ID list and the missing-bodies list ready. A sync with nothing new went from 24 ms to 1.6 ms of the seed's time.
+  - Found on the way: entries waiting behind a missing body forced a full check of the journal on every batch. Now they don't: 2 new entries in a row went from 6.5 s to about 60 ms.
+  - 4 was skipped; see TODO.md, "Sync".
+
 Done when:
 - New posts reach online peers within seconds, not minutes.
 - Every parser has a fuzz target, and all of them run in CI.
