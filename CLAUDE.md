@@ -56,6 +56,8 @@ See SPEC.md §15 for detail.
 - Every feature gets tests in the same change.
 - Validation must give the same answer no matter what order entries arrive in. Test with shuffled order.
 - Use small fixed test files ("test vectors") for encoding and hashing.
+- Slow or special tests that are run by hand go in TESTING.md, with the
+  command to run them.
 
 ## Versions and changelog
 
