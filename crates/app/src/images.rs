@@ -117,7 +117,7 @@ async fn download_image(text: &str) -> Reply<(Url, Vec<u8>, image::ImageFormat)>
         return Err("Image host must use public internet addresses.".into());
     }
 
-    let builder = reqwest::Client::builder()
+    let builder = image_client_builder()
         .https_only(true)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -178,6 +178,14 @@ async fn decode_image(bytes: Vec<u8>, format: image::ImageFormat) -> Reply<Dynam
     tokio::task::spawn_blocking(move || decode_image_sync(&bytes, format))
         .await
         .map_err(|_| "Image decoder stopped.")?
+}
+
+/// reqwest panics if no TLS crypto provider is set, so set ours first.
+/// We use ring, like iroh, so the app has one crypto library.
+fn image_client_builder() -> reqwest::ClientBuilder {
+    // An error only means a provider is already set, which is fine.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
 }
 
 fn decode_image_sync(bytes: &[u8], format: image::ImageFormat) -> Reply<DynamicImage> {
@@ -301,8 +309,13 @@ fn unbracket_host(host: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{extension_format, image_url, is_public, unbracket_host};
+    use super::{extension_format, image_client_builder, image_url, is_public, unbracket_host};
     use std::net::IpAddr;
+
+    #[test]
+    fn image_client_builds_with_ring() {
+        assert!(image_client_builder().https_only(true).build().is_ok());
+    }
 
     #[test]
     fn accepts_only_https_image_links_with_known_extensions() {
