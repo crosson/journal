@@ -17,6 +17,11 @@ use crate::journal::state::{BadBody, JournalState};
 use crate::keys::PublicKey;
 use crate::signed::SignedEnvelope;
 
+mod behind_body;
+mod waiting;
+
+use waiting::Waiting;
+
 #[derive(Debug, Clone)]
 pub struct JournalChecker {
     journal: Id,
@@ -282,7 +287,7 @@ impl JournalChecker {
         bodies: &Bodies,
         identities: &Identities,
     ) -> Result<Vec<Id>, NeedsFullCheck> {
-        self.take_bodies(named, bodies)?;
+        self.take_bodies(named, bodies, identities)?;
         // Everything without a verdict gets another look.
         let failed = &self.failed;
         let mut again: Vec<Id> = self
@@ -328,10 +333,15 @@ impl JournalChecker {
         self.state.rejected.sort_by_key(|(id, _)| *id);
         self.state.not_placed.sort();
         self.state.missing_bodies.sort();
+        let waiting = Waiting::find(self, &again);
+        let mut behind = Vec::new();
         for id in &again {
             self.check_new_entry(id, identities)?;
-            self.no_hidden_judging(id)?;
+            if self.may_have_been_judged(id, &waiting) {
+                behind.push(*id);
+            }
         }
+        self.check_behind_bodies(&behind, &waiting, identities)?;
         // Whether a body breaks a rule can hang on its target, so look again
         // at everything judged now, not only what just came.
         for id in again.iter().chain(named) {
@@ -344,14 +354,26 @@ impl JournalChecker {
     /// again (a bad body there is rare, so then everything is). Any other
     /// may have been judged in a full check, maybe covered or void without
     /// its body, and its body could sway how conflicts settle (SPEC §9.4):
-    /// so everything is checked again, unless it was never judged at all.
-    fn take_bodies(&mut self, named: &[Id], bodies: &Bodies) -> Result<(), NeedsFullCheck> {
+    /// so everything is checked again, unless it was never judged at all,
+    /// or only waits behind a missing body (see `behind_body`).
+    fn take_bodies(
+        &mut self,
+        named: &[Id],
+        bodies: &Bodies,
+        identities: &Identities,
+    ) -> Result<(), NeedsFullCheck> {
+        let waiting = Waiting::find(self, named);
+        let mut behind = Vec::new();
         for id in named {
             let Some(entry) = self.entries.get(id) else {
                 continue;
             };
+            if self.may_have_been_judged(id, &waiting) {
+                behind.push(*id);
+                continue;
+            }
             if !self.failed.contains_key(id) {
-                if !self.never_judged(id) {
+                if !waiting.never_judged(id) {
                     return Err(NeedsFullCheck);
                 }
                 continue;
@@ -361,41 +383,25 @@ impl JournalChecker {
                 return Err(NeedsFullCheck);
             }
             self.failed.remove(id);
-            self.state.missing_bodies.retain(|m| m != id);
+            if let Ok(at) = self.state.missing_bodies.binary_search(id) {
+                self.state.missing_bodies.remove(at);
+            }
         }
-        Ok(())
+        self.check_behind_bodies(&behind, &waiting, identities)
     }
 
     /// An entry left waiting on one we have but didn't place (rejected, or
     /// set aside for its body) may still have been judged in a full check's
     /// early rounds, and swayed how conflicts settled. A hide, delete, or
-    /// sweep that would cover a failed entry waits behind it too. So check
-    /// everything again.
-    fn no_hidden_judging(&self, id: &Id) -> Result<(), NeedsFullCheck> {
-        let waiting = self.state.not_placed.binary_search(id).is_ok();
-        if waiting && !self.failed.contains_key(id) && !self.never_judged(id) {
-            return Err(NeedsFullCheck);
-        }
-        Ok(())
+    /// sweep that would cover a failed entry waits behind it too.
+    fn may_have_been_judged(&self, id: &Id, waiting: &Waiting) -> bool {
+        let unplaced = self.state.not_placed.binary_search(id).is_ok();
+        unplaced && !self.failed.contains_key(id) && !waiting.never_judged(id)
     }
 
-    /// Does this entry build, through entries that aren't placed, on one we
-    /// don't have? Then no check could have judged it yet.
-    fn never_judged(&self, id: &Id) -> bool {
-        let placed =
-            |id: &Id| self.state.accepted.contains_key(id) || self.state.links.contains_key(id);
-        let mut todo = vec![*id];
-        let mut seen = BTreeSet::new();
-        while let Some(next) = todo.pop() {
-            if placed(&next) || !seen.insert(next) {
-                continue;
-            }
-            let Some(entry) = self.entries.get(&next) else {
-                return true;
-            };
-            todo.extend(entry.envelope.parents.iter().copied());
-        }
-        false
+    /// Accepted, or kept as a void link: later entries can build on it.
+    fn is_placed(&self, id: &Id) -> bool {
+        self.state.accepted.contains_key(id) || self.state.links.contains_key(id)
     }
 
     fn record_failure(&mut self, id: Id, fault: BodyFault) {

@@ -4,6 +4,7 @@ A few plain lines for each release. Newest first.
 
 ## Unreleased
 
+- Catching up on a big journal is much faster.
 - Pick a color theme (Dark, Light, Nord) on your page.
 
 ## 0.1.0
