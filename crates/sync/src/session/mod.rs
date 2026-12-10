@@ -360,7 +360,7 @@ impl Session {
         let Side::Answerer { responder } = &mut self.side else {
             return Err(Misbehavior::OutOfOrder.into());
         };
-        *responder = Some(Responder::new(&local.store.sync_items())?);
+        *responder = Some(Responder::ready(local.store.sync_items())?);
         self.subscribed = true;
         let mut out = vec![Message::Subscribed, self.share_peers(local)];
         out.extend(serve::log_heads(local)?);
@@ -401,7 +401,7 @@ impl Session {
             return Err(Misbehavior::OutOfOrder.into());
         }
         self.subscribed = true;
-        let (started, first) = Initiator::start(&local.store.sync_items())?;
+        let (started, first) = Initiator::start_ready(local.store.sync_items())?;
         *initiator = Some(started);
         let mut out = vec![Message::Reconcile { data: first }, self.share_peers(local)];
         out.extend(serve::log_heads(local)?);

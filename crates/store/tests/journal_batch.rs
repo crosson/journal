@@ -149,10 +149,12 @@ fn a_full_pending_file_drops_the_newest_orphans() {
         refused: 10,
     };
     let mut store = start(&journal, &dir).with_caps(caps);
+    let _ready = store.sync_items();
     let orphans = entries_of(&journal, &replies);
     let batch = store.add_batch(&orphans, &[], &journal.identities).unwrap();
     assert_eq!(batch.entries, vec![Verdict::Waiting, Verdict::PendingFull]);
     assert_eq!(store.waiting().len(), 1);
+    assert_sync_items_fresh(&store, "orphan dropped");
 }
 
 #[test]
@@ -203,6 +205,19 @@ fn a_new_entry_twice_in_one_batch_is_judged_once() {
     assert_eq!(store.placed().len(), 2, "genesis and the topic, once");
 }
 
+/// `sync_items` is kept between calls; it must always match the entries,
+/// sorted by time and then hash.
+fn assert_sync_items_fresh(store: &JournalStore, step: &str) {
+    let mut want: Vec<(u64, Id)> = store
+        .placed()
+        .iter()
+        .chain(store.waiting())
+        .map(|e| (e.envelope.ts, e.id))
+        .collect();
+    want.sort_by_key(|(time, id)| (*time, *id.digest()));
+    assert_eq!(store.sync_items().to_vec(), want, "{step}: sync items");
+}
+
 /// What the store keeps on disk: its entries and the bodies it holds.
 fn on_disk(journal: &Journal, store: &JournalStore) -> (Vec<SignedEnvelope>, Bodies) {
     let kept: Vec<SignedEnvelope> = store
@@ -246,9 +261,11 @@ fn store_matches_a_full_check_after_every_batch() {
                     bodies.push(held.swap_remove(dice.roll(held.len())));
                 }
             }
+            let _ready = store.sync_items();
             let result = store
                 .add_batch(&batch, &bodies, &journal.identities)
                 .unwrap();
+            assert_sync_items_fresh(&store, &format!("seed {seed} step {step}"));
             // Bodies nobody wanted yet come again later, as sync would.
             for (bytes, verdict) in bodies.into_iter().zip(result.bodies) {
                 if verdict == BodyVerdict::Unwanted {
@@ -310,10 +327,12 @@ fn entries_that_stop_being_placed_leave_the_journal_file() {
     assert!(store.placed().iter().any(|e| e.id == carol_reply));
     assert!(store.placed().iter().any(|e| e.id == bob_post));
 
+    let _ready = store.sync_items();
     let late = entries_of(&journal, &[revoke]);
     store
         .add_batch(&late, &bodies_of(&journal, &late), &journal.identities)
         .unwrap();
+    assert_sync_items_fresh(&store, "after the revoke");
     let full = journal.build();
     assert!(full.rejected.iter().any(|(id, _)| *id == carol_reply));
     assert!(!store.placed().iter().any(|e| e.id == carol_reply));

@@ -127,12 +127,16 @@ fn one_sync_against_a_big_seed() {
     );
 
     let start = Instant::now();
-    let items = seed.store.sync_items();
-    let list_ms = ms(start);
+    seed.store.sync_items();
+    let build_ms = ms(start);
     let start = Instant::now();
-    Responder::new(&items).unwrap();
+    let items = seed.store.sync_items();
+    let ready_ms = ms(start);
+    let start = Instant::now();
+    Responder::ready(items).unwrap();
     println!(
-        "each sync's setup on the seed: ID list {list_ms:.1} ms, sorted for reconcile {:.1} ms",
+        "ID list: built after a change {build_ms:.1} ms, then ready {ready_ms:.2} ms; \
+         start answering {:.1} ms",
         ms(start)
     );
 

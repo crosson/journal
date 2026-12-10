@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 use journal_core::journal::{
     Bodies, Identities, JournalChecker, JournalState, JournalView, MemberView, Viewer, Visibility,
@@ -54,6 +55,9 @@ pub struct JournalStore {
     change_count: u64,
     /// Goes up each time a display name or bio comes or changes.
     profile_count: u64,
+    /// `sync_items`, kept between calls. Emptied by every `add_batch` and
+    /// `recheck`: the only ways the entries change.
+    sync_list: OnceLock<Arc<[(u64, Id)]>>,
 }
 
 const JOURNAL_FILE: &str = "journal.jrnl";
@@ -127,6 +131,7 @@ impl JournalStore {
             members: Vec::new(),
             change_count: 0,
             profile_count: 0,
+            sync_list: OnceLock::new(),
         };
         if store.drop_removed_bodies(None)? {
             store.check_all(identities)?;
@@ -195,6 +200,7 @@ impl JournalStore {
             members: Vec::new(),
             change_count: 0,
             profile_count: 0,
+            sync_list: OnceLock::new(),
         };
         laps.lap("open index");
         if store.drop_removed_bodies(None)? {
@@ -243,13 +249,27 @@ impl JournalStore {
         self.checker.entry(id)
     }
 
-    /// Every placed and waiting entry, with its claimed time, for sync.
-    pub fn sync_items(&self) -> Vec<(u64, Id)> {
-        self.placed
-            .iter()
-            .chain(&self.waiting)
-            .map(|e| (e.envelope.ts, e.id))
-            .collect()
+    /// Every placed and waiting entry, with its claimed time, for sync:
+    /// sorted by time and then hash, with no repeats. Kept ready, since
+    /// every sync session needs it and a big journal has many.
+    pub fn sync_items(&self) -> Arc<[(u64, Id)]> {
+        let list = self.sync_list.get_or_init(|| {
+            let mut list: Vec<(u64, Id)> = self
+                .placed
+                .iter()
+                .chain(&self.waiting)
+                .map(|e| (e.envelope.ts, e.id))
+                .collect();
+            list.sort_unstable_by_key(sync_order);
+            list.dedup_by_key(|item| sync_order(item));
+            list.into()
+        });
+        Arc::clone(list)
+    }
+
+    /// The entries may change: build `sync_items` again when next asked.
+    pub(super) fn forget_sync_list(&mut self) {
+        self.sync_list.take();
     }
 
     /// Do we hold this body, ready to read?
@@ -315,6 +335,7 @@ impl JournalStore {
         bodies: &[Vec<u8>],
         identities: &Identities,
     ) -> Result<Batch, StoreError> {
+        self.forget_sync_list();
         let state = self.checker.state();
         let foreign =
             |e: &SignedEnvelope| e.envelope.log != Some(self.id) && !state.is_carried(&e.id);
@@ -609,4 +630,10 @@ impl JournalStore {
         }
         Ok(())
     }
+}
+
+/// Sync's order: claimed time, then the hash part of the ID, as
+/// Negentropy compares them.
+fn sync_order(item: &(u64, Id)) -> (u64, [u8; 32]) {
+    (item.0, *item.1.digest())
 }

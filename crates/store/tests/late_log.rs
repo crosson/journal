@@ -95,7 +95,14 @@ fn a_newer_log_brings_back_what_it_allows() {
         assert!(!accepted(&store, &case.post));
         assert!(refused(&store).contains(&case.post));
 
+        let before = store.sync_items();
+        assert!(!before.iter().any(|(_, id)| *id == case.post));
         store.recheck(&case.newer).unwrap();
+        // The list is kept between calls; the post must be back in it.
+        let after = store.sync_items();
+        assert!(after.iter().any(|(_, id)| *id == case.post));
+        let held = store.placed().len() + store.waiting().len();
+        assert_eq!(after.len(), held);
         store.add_batch(&[], &all, &case.newer).unwrap();
         for id in [&case.post, &case.reply] {
             assert!(accepted(&store, id), "order {seed}");
