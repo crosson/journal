@@ -1061,6 +1061,12 @@ Seeds do **not** require an open port: iroh hole-punches and falls back to relay
 
 A node ID alone doesn't say where that node is. v1 uses iroh's defaults: number0's public relays, and their DNS lookup from node ID to current address. Those servers see which node IDs are online and traffic metadata, never content. Using your own relay and local-network discovery come later.
 
+**Re-sync.** New entries spread by gossip in seconds (§14.4). As a backstop, every 2 minutes, plus a random wait of up to 30 seconds so peers don't all come at once, a client syncs each journal with 3 of its peers, not all of them:
+- the peer with the best score, and
+- 2 more picked at random, so no one peer can hide entries from us (§14.9), and peers with low scores still get a turn.
+
+A peer's score says how often it has been up to date lately. After each sync we start, the score moves a quarter of the way toward 1 if the peer lacked nothing we had, or toward 0 if it lacked something or couldn't be reached. A new peer starts at ½. Scores are kept only in memory while the client runs, one for each known peer (so at most 64 per journal). A score isn't a judgment of the peer: a busy seed that many people sync with will often score high, and a laptop that was asleep will score low for a while. Blocked peers and peers we are waiting to retry are skipped. At startup every known peer is tried once (above), and that gives the first scores. Fewer than 3 known peers: sync with all of them.
+
 ### 14.3 Two-tier sync: envelopes, then bodies
 - **Envelopes sync completely, in causal order** — small (~420 B plus facts); they hold every fact validation needs (10k entries ≈ 4 MB).
 - **Bodies stream newest-first** — checking a body is a hash check plus the body rules (§8), so order doesn't matter. An entry's verdict waits for its body unless the entry is covered (§9.7). A post's title is in its body, so bodies are fetched in this order: non-content entries (journal, topics, members), then posts newest-first, then comments and edits newest-first. The post list fills in from the top before any comments load.
