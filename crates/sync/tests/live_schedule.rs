@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use journal_core::Id;
 use journal_sync::blocks::Blocks;
-use journal_sync::live::{Limits, MAX_TRIES, Schedule};
+use journal_sync::live::{Limits, MAX_TRIES, START, Schedule};
 
 const BOB: [u8; 32] = [2; 32];
 const CAROL: [u8; 32] = [3; 32];
@@ -185,4 +185,77 @@ fn a_block_in_one_journal_counts_in_all() {
     two.resync_all();
     assert!(two.due(t).is_empty());
     assert!(two.is_blocked(&BOB, t));
+}
+
+fn many(n: u8) -> Vec<[u8; 32]> {
+    (10..10 + n).map(|i| [i; 32]).collect()
+}
+
+#[test]
+fn a_timed_resync_picks_the_best_peer_and_two_more() {
+    let mut schedule = Schedule::new(limits(), Blocks::new());
+    let peers = many(10);
+    schedule.set_peers(&peers);
+    schedule.scored(peers[4], true);
+    let start = Instant::now();
+    for seed in 0..20 {
+        // Past the cooldown each time.
+        let t = start + Duration::from_secs(11 * seed);
+        schedule.resync_some(t, seed);
+        let due = schedule.due(t);
+        assert_eq!(due.len(), 3, "seed {seed}");
+        assert!(due.contains(&peers[4]), "the best one, seed {seed}");
+        for peer in due {
+            schedule.finished(peer, &BTreeSet::new(), false, t);
+        }
+    }
+}
+
+#[test]
+fn a_peer_whose_wait_is_over_is_tried_too() {
+    let mut schedule = Schedule::new(limits(), Blocks::new());
+    let peers = many(10);
+    schedule.set_peers(&peers);
+    let t = Instant::now();
+    schedule.missed(peers[0], 1, t);
+    schedule.resync_some(t, 1);
+    let due = schedule.due(t);
+    assert!(!due.contains(&peers[0]), "still waiting");
+    for peer in due {
+        schedule.finished(peer, &BTreeSet::new(), false, t);
+    }
+    let later = t + Duration::from_secs(121);
+    schedule.resync_some(later, 1);
+    let due = schedule.due(later);
+    assert!(due.contains(&peers[0]), "its wait is over");
+    assert_eq!(due.len(), 4, "on top of the usual three");
+}
+
+#[test]
+fn a_blocked_peer_is_never_picked() {
+    let blocks = Blocks::new();
+    let mut schedule = Schedule::new(limits(), blocks.clone());
+    let peers = many(4);
+    schedule.set_peers(&peers);
+    let t = Instant::now();
+    blocks.misbehaved(peers[0], t);
+    for seed in 0..20 {
+        let t = t + Duration::from_secs(11 * seed);
+        schedule.resync_some(t, seed);
+        let due = schedule.due(t);
+        assert!(!due.contains(&peers[0]), "seed {seed}");
+        for peer in due {
+            schedule.finished(peer, &BTreeSet::new(), false, t);
+        }
+    }
+}
+
+#[test]
+fn a_forgotten_peer_loses_its_score() {
+    let mut schedule = Schedule::new(limits(), Blocks::new());
+    schedule.set_peers(&[BOB, CAROL]);
+    schedule.scored(BOB, true);
+    assert!(schedule.score(&BOB) > START);
+    schedule.set_peers(&[CAROL]);
+    assert_eq!(schedule.score(&BOB), START);
 }

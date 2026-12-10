@@ -77,6 +77,7 @@ impl Node {
                 max_wait: Duration::from_secs(1),
             },
             resync_every,
+            resync_jitter: Duration::ZERO,
             tick: Duration::from_millis(100),
         };
         Live::start(

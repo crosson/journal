@@ -2,13 +2,17 @@
 //! Items are sorted by claimed time only to split ranges well; claimed
 //! times never affect validity.
 
-use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use journal_core::Id;
 use journal_core::registry::HASH_BLAKE3;
-use negentropy::{Negentropy, NegentropyStorageVector};
+use negentropy::Negentropy;
 
 use crate::wire::MAX_RECONCILE_BYTES;
+
+mod items;
+
+pub use items::SharedItems;
 
 /// Most rounds one reconciliation may take before we give up on the peer.
 pub const MAX_ROUNDS: usize = 64;
@@ -46,18 +50,8 @@ pub enum Step {
     Done,
 }
 
-/// The envelope IDs one side holds, each with its claimed time.
-fn storage(items: &[(u64, Id)]) -> Result<NegentropyStorageVector, ReconcileError> {
-    let items: BTreeSet<&(u64, Id)> = items.iter().collect();
-    let mut storage = NegentropyStorageVector::with_capacity(items.len());
-    for (time, id) in items {
-        let digest = negentropy::Id::from_byte_array(*id.digest());
-        storage
-            .insert(*time, digest)
-            .map_err(|_| ReconcileError::Garbled)?;
-    }
-    storage.seal().map_err(|_| ReconcileError::Garbled)?;
-    Ok(storage)
+fn negentropy(items: SharedItems) -> Result<Negentropy<'static, SharedItems>, ReconcileError> {
+    Negentropy::owned(items, FRAME_LIMIT).map_err(|_| ReconcileError::Garbled)
 }
 
 fn to_id(digest: &negentropy::Id) -> Result<Id, ReconcileError> {
@@ -68,7 +62,7 @@ fn to_id(digest: &negentropy::Id) -> Result<Id, ReconcileError> {
 
 /// The side that starts. It learns both what it needs and what only it has.
 pub struct Initiator {
-    negentropy: Negentropy<'static, NegentropyStorageVector>,
+    negentropy: Negentropy<'static, SharedItems>,
     rounds: usize,
     need: Vec<negentropy::Id>,
     have: Vec<negentropy::Id>,
@@ -77,8 +71,12 @@ pub struct Initiator {
 impl Initiator {
     /// Start, and get the first message to send.
     pub fn start(items: &[(u64, Id)]) -> Result<(Initiator, Vec<u8>), ReconcileError> {
-        let mut negentropy =
-            Negentropy::owned(storage(items)?, FRAME_LIMIT).map_err(|_| ReconcileError::Garbled)?;
+        Initiator::start_ready(items.into())
+    }
+
+    /// `start`, with a list the store keeps ready (`sync_items`).
+    pub fn start_ready(items: Arc<[(u64, Id)]>) -> Result<(Initiator, Vec<u8>), ReconcileError> {
+        let mut negentropy = negentropy(SharedItems::new(items))?;
         let first = negentropy.initiate().map_err(|_| ReconcileError::Garbled)?;
         let initiator = Initiator {
             negentropy,
@@ -115,14 +113,18 @@ impl Initiator {
 
 /// The side that answers.
 pub struct Responder {
-    negentropy: Negentropy<'static, NegentropyStorageVector>,
+    negentropy: Negentropy<'static, SharedItems>,
     rounds: usize,
 }
 
 impl Responder {
     pub fn new(items: &[(u64, Id)]) -> Result<Responder, ReconcileError> {
-        let negentropy =
-            Negentropy::owned(storage(items)?, FRAME_LIMIT).map_err(|_| ReconcileError::Garbled)?;
+        Responder::ready(items.into())
+    }
+
+    /// `new`, with a list the store keeps ready (`sync_items`).
+    pub fn ready(items: Arc<[(u64, Id)]>) -> Result<Responder, ReconcileError> {
+        let negentropy = negentropy(SharedItems::new(items))?;
         Ok(Responder {
             negentropy,
             rounds: 0,

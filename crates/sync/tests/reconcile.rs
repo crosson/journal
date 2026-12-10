@@ -140,3 +140,56 @@ fn a_peer_cannot_keep_the_initiator_going_forever() {
     }
     assert_eq!(last, Some(Err(ReconcileError::TooManyRounds)));
 }
+
+/// Negentropy with the crate's own storage, as older versions used.
+fn plain(
+    items: &[(u64, Id)],
+) -> negentropy::Negentropy<'static, negentropy::NegentropyStorageVector> {
+    let mut storage = negentropy::NegentropyStorageVector::new();
+    for (time, id) in items {
+        let digest = negentropy::Id::from_byte_array(*id.digest());
+        storage.insert(*time, digest).unwrap();
+    }
+    storage.seal().unwrap();
+    let limit = (MAX_RECONCILE_BYTES / 2) as u64;
+    negentropy::Negentropy::owned(storage, limit).unwrap()
+}
+
+#[test]
+fn the_shared_list_sends_what_the_plain_one_did() {
+    // Peers on older versions use the crate's own storage, so every
+    // message must be the same, byte for byte, both ways.
+    let mut dice = Dice(42);
+    let mut a: Vec<_> = (0..30_000).map(item).collect();
+    let mut b: Vec<_> = (10_000..40_000).map(item).collect();
+    for list in [&mut a, &mut b] {
+        for i in (1..list.len()).rev() {
+            list.swap(i, dice.roll(i as u64 + 1) as usize);
+        }
+    }
+    a.push(a[7]);
+    let (mut ours, first) = Initiator::start(&a).unwrap();
+    let mut theirs = plain(&a);
+    assert_eq!(first, theirs.initiate().unwrap(), "first message");
+    let mut our_answer = Responder::new(&b).unwrap();
+    let mut their_answer = plain(&b);
+    let (mut have, mut need) = (Vec::new(), Vec::new());
+    let mut message = first;
+    loop {
+        let reply = our_answer.answer(&message).unwrap();
+        assert_eq!(reply, their_answer.reconcile(&message).unwrap(), "reply");
+        let next = theirs
+            .reconcile_with_ids(&reply, &mut have, &mut need)
+            .unwrap();
+        match (ours.step(&reply).unwrap(), next) {
+            (Step::Send(mine), Some(plain)) => {
+                assert_eq!(mine, plain, "next message");
+                message = mine;
+            }
+            (Step::Done, None) => break,
+            (mine, plain) => panic!("one side ended early: {mine:?} {plain:?}"),
+        }
+    }
+    assert_eq!(ours.need().unwrap().len(), need.len());
+    assert_eq!(ours.have().unwrap().len(), have.len());
+}

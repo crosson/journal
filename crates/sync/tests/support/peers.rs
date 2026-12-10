@@ -84,8 +84,17 @@ pub enum To {
 pub fn run(
     opener: &mut Local,
     answerer: &mut Local,
-    mut watch: impl FnMut(To, &mut Message),
+    watch: impl FnMut(To, &mut Message),
 ) -> Result<(), (To, SessionError)> {
+    run_opener(opener, answerer, watch).map(|_| ())
+}
+
+/// `run`, keeping the opener's session to look at after.
+pub fn run_opener(
+    opener: &mut Local,
+    answerer: &mut Local,
+    mut watch: impl FnMut(To, &mut Message),
+) -> Result<Session, (To, SessionError)> {
     let (mut open_side, first) =
         Session::open(opener.store.id(), nodes(OPENER_NODE, ANSWERER_NODE));
     let mut answer_side = Session::answer(nodes(ANSWERER_NODE, OPENER_NODE));
@@ -107,7 +116,7 @@ pub fn run(
     if !open_side.is_closed() && !answer_side.is_closed() {
         assert!(open_side.is_finished(), "both sides said DONE");
     }
-    Ok(())
+    Ok(open_side)
 }
 
 /// Feed messages to one session; return what it says back, or its error.

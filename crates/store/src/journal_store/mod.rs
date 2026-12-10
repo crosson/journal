@@ -20,11 +20,13 @@ use crate::laps::Laps;
 use crate::verdict::{Batch, BodyVerdict, Caps, Verdict};
 
 use bodies::load_bodies;
+use sync_lists::SyncLists;
 
 mod bodies;
 mod fork;
 mod retry;
 mod successor;
+mod sync_lists;
 
 #[derive(Debug)]
 pub struct JournalStore {
@@ -54,6 +56,9 @@ pub struct JournalStore {
     change_count: u64,
     /// Goes up each time a display name or bio comes or changes.
     profile_count: u64,
+    /// `sync_items` and `lacking_bodies`, kept between calls (see
+    /// `sync_lists`).
+    sync_lists: SyncLists,
 }
 
 const JOURNAL_FILE: &str = "journal.jrnl";
@@ -127,6 +132,7 @@ impl JournalStore {
             members: Vec::new(),
             change_count: 0,
             profile_count: 0,
+            sync_lists: SyncLists::default(),
         };
         if store.drop_removed_bodies(None)? {
             store.check_all(identities)?;
@@ -195,6 +201,7 @@ impl JournalStore {
             members: Vec::new(),
             change_count: 0,
             profile_count: 0,
+            sync_lists: SyncLists::default(),
         };
         laps.lap("open index");
         if store.drop_removed_bodies(None)? {
@@ -241,15 +248,6 @@ impl JournalStore {
     /// checker, so they are never shared.
     pub fn envelope(&self, id: &Id) -> Option<&SignedEnvelope> {
         self.checker.entry(id)
-    }
-
-    /// Every placed and waiting entry, with its claimed time, for sync.
-    pub fn sync_items(&self) -> Vec<(u64, Id)> {
-        self.placed
-            .iter()
-            .chain(&self.waiting)
-            .map(|e| (e.envelope.ts, e.id))
-            .collect()
     }
 
     /// Do we hold this body, ready to read?
@@ -330,11 +328,16 @@ impl JournalStore {
                 new.push(entry.id);
             }
         }
+        if !new.is_empty() {
+            self.forget_sync_lists();
+        }
         let mut body_verdicts = Vec::new();
         let mut new_bodies = Vec::new();
         for bytes in bodies {
             let (verdict, hash) = self.take_body(bytes, entries)?;
             if verdict == BodyVerdict::Kept {
+                // Before the next body, which may fail and return early.
+                self.forget_sync_lists();
                 new_bodies.push(hash);
             }
             body_verdicts.push(verdict);
@@ -345,6 +348,9 @@ impl JournalStore {
                 bodies: body_verdicts,
             });
         }
+        // Judging may move or refuse entries. A batch of known entries
+        // returned above, so it doesn't make the next sync build the list.
+        self.forget_sync_lists();
         let fresh: Vec<SignedEnvelope> = entries
             .iter()
             .filter(|e| new.contains(&e.id))

@@ -20,6 +20,7 @@ pub(super) fn only_refused(
 impl JournalStore {
     /// Judge again after identity logs change.
     pub fn recheck(&mut self, identities: &Identities) -> Result<(), StoreError> {
+        self.forget_sync_lists();
         let mut again = self.refused.clone();
         again.retain(|e| !self.knows(&e.id));
         self.checker.hold(&again);

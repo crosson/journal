@@ -16,12 +16,14 @@ use n0_future::StreamExt;
 use tokio::task::JoinHandle;
 
 use crate::blocks::Blocks;
-use crate::net::{NetError, Shared, misbehaved, sync_with};
+use crate::net::{NetError, Shared, Synced, misbehaved, sync_scored};
 use crate::wire::{Message, decode_message, encode_frame};
 
 mod schedule;
+mod scores;
 
 pub use schedule::{Limits, MAX_TRIES, Peer, Schedule, wait_after};
+pub use scores::{RESYNC_PEERS, START, TOP};
 
 /// IDs per gossip message, to stay under gossip's message size.
 const IDS_PER_ANNOUNCE: usize = 100;
@@ -29,8 +31,10 @@ const IDS_PER_ANNOUNCE: usize = 100;
 #[derive(Debug, Clone, Copy)]
 pub struct LiveConfig {
     pub limits: Limits,
-    /// How often to re-sync with every known peer.
+    /// How often to re-sync with a few known peers (SPEC §14.2).
     pub resync_every: Duration,
+    /// Up to this much more, at random, so peers don't all come at once.
+    pub resync_jitter: Duration,
     /// How often to look for syncs that are due.
     pub tick: Duration,
 }
@@ -40,6 +44,7 @@ impl Default for LiveConfig {
         LiveConfig {
             limits: Limits::default(),
             resync_every: Duration::from_secs(120),
+            resync_jitter: Duration::from_secs(30),
             tick: Duration::from_secs(1),
         }
     }
@@ -248,7 +253,8 @@ async fn listen(mut receiver: GossipReceiver, local: Shared, schedule: Arc<Mutex
     }
 }
 
-/// Start whatever syncs are due, every tick; re-sync with all now and then.
+/// Start whatever syncs are due, every tick; re-sync with a few now and
+/// then (SPEC §14.2).
 async fn run_syncs(
     endpoint: Endpoint,
     local: Shared,
@@ -256,7 +262,7 @@ async fn run_syncs(
     config: LiveConfig,
 ) {
     let mut tick = tokio::time::interval(config.tick);
-    let mut last_resync = Instant::now();
+    let mut next_resync = Instant::now() + resync_wait(&config);
     // Try everyone once at the start, however often they missed before.
     if let Ok(mut schedule) = schedule.lock() {
         schedule.resync_all();
@@ -273,9 +279,9 @@ async fn run_syncs(
                 return;
             };
             schedule.set_peers(&peers);
-            if last_resync.elapsed() >= config.resync_every {
-                schedule.resync_all();
-                last_resync = Instant::now();
+            if Instant::now() >= next_resync {
+                schedule.resync_some(Instant::now(), random_u64());
+                next_resync = Instant::now() + resync_wait(&config);
             }
             schedule.due(Instant::now())
         };
@@ -287,10 +293,17 @@ async fn run_syncs(
 }
 
 async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedule>>, peer: Peer) {
-    let result = match EndpointId::from_bytes(&peer) {
-        Ok(id) => sync_with(&endpoint, EndpointAddr::new(id), &local).await,
-        Err(_) => Err(NetError::Connect("not a node ID".to_string())),
+    let synced = match EndpointId::from_bytes(&peer) {
+        Ok(id) => sync_scored(&endpoint, EndpointAddr::new(id), &local).await,
+        Err(_) => Synced {
+            result: Err(NetError::Connect("not a node ID".to_string())),
+            peer_was_current: None,
+        },
     };
+    let Synced {
+        result,
+        peer_was_current,
+    } = synced;
     let misbehaved = misbehaved(&result);
     let blocked_us = matches!(result, Err(NetError::BlockedUs));
     let misses = match local.lock() {
@@ -308,6 +321,9 @@ async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedul
         0 => schedule.reached(&peer),
         n => schedule.missed(peer, n, Instant::now()),
     }
+    // What reconciling found counts, even if a later step failed. Not
+    // reached, or turned away before reconciling: not up to date.
+    schedule.scored(peer, peer_was_current == Some(true));
     if blocked_us {
         schedule.blocked_us(peer, Instant::now());
     }
@@ -317,6 +333,25 @@ async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedul
         .into_iter()
         .collect();
     schedule.finished(peer, &still_missing, misbehaved, Instant::now());
+}
+
+/// The wait until the next timed re-sync: the usual gap, plus a random
+/// part so peers spread out.
+fn resync_wait(config: &LiveConfig) -> Duration {
+    let jitter_ms = u64::try_from(config.resync_jitter.as_millis()).unwrap_or(u64::MAX);
+    let extra = match jitter_ms {
+        0 => 0,
+        most => random_u64() % most.saturating_add(1),
+    };
+    config.resync_every + Duration::from_millis(extra)
+}
+
+/// A random number for picking peers and waits. If the system has no
+/// randomness to give, a fixed one is fine: nothing secret rides on it.
+fn random_u64() -> u64 {
+    let mut bytes = [0u8; 8];
+    let _ = getrandom::fill(&mut bytes);
+    u64::from_le_bytes(bytes)
 }
 
 /// Of these IDs, the ones we don't hold yet.
