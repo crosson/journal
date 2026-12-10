@@ -134,6 +134,8 @@ pub struct Session {
     /// We said DONE, and they did (see `Message::Done`).
     told_done: bool,
     heard_done: bool,
+    /// Opener: once reconciled, did the peer lack anything we had?
+    they_lacked: Option<bool>,
 }
 
 impl Session {
@@ -162,6 +164,7 @@ impl Session {
             fetch: Fetch::default(),
             told_done: false,
             heard_done: false,
+            they_lacked: None,
         }
     }
 
@@ -180,6 +183,12 @@ impl Session {
     /// one-shot sync can say BYE.
     pub fn is_finished(&self) -> bool {
         matches!(self.side, Side::Opener { .. }) && self.caught_up()
+    }
+
+    /// Opener: was the peer up to date, lacking nothing we had? None until
+    /// reconciling ends. It scores the peer (SPEC §14.2, re-sync).
+    pub fn peer_was_current(&self) -> Option<bool> {
+        self.they_lacked.map(|lacked| !lacked)
     }
 
     /// The node on the other end.
@@ -423,6 +432,7 @@ impl Session {
                 }
                 let (need, have) = (running.need()?, running.have()?);
                 *initiator = None;
+                self.they_lacked = Some(!have.is_empty());
                 // What only we have, the peer may ask for.
                 let mut out: Vec<Message> = have
                     .chunks(MAX_IDS)

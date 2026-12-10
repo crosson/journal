@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use journal_core::Id;
 
+use super::scores::{Scores, pick};
 use crate::blocks::Blocks;
 use crate::wire::NODE_ID_LEN;
 
@@ -61,6 +62,8 @@ pub struct Schedule {
     blocks: Blocks,
     /// Peers we couldn't reach, and when to try them next.
     backoff: BTreeMap<Peer, Instant>,
+    /// How often each known peer was up to date lately.
+    scores: Scores,
 }
 
 impl Schedule {
@@ -81,6 +84,7 @@ impl Schedule {
         self.known = peers.iter().copied().collect();
         let known = &self.known;
         self.wants.retain(|peer, _| known.contains(peer));
+        self.scores.keep_only(&self.known);
     }
 
     pub fn known(&self) -> &BTreeSet<Peer> {
@@ -98,11 +102,40 @@ impl Schedule {
         want.tries = 0;
     }
 
-    /// Time for a plain re-sync with everyone we know.
+    /// A plain re-sync with everyone we know: at startup, or when asked.
     pub fn resync_all(&mut self) {
         for peer in &self.known {
             self.wants.entry(*peer).or_default();
         }
+    }
+
+    /// The timer's re-sync (SPEC §14.2): the best peer and 2 at random,
+    /// plus any peer we missed whose wait before the next try is over.
+    /// `seed` drives the random part.
+    pub fn resync_some(&mut self, now: Instant, seed: u64) {
+        let ready: Vec<Peer> = self
+            .known
+            .iter()
+            .filter(|peer| !self.is_blocked(peer, now) && !self.backing_off(peer, now))
+            .copied()
+            .collect();
+        let (retry, normal): (Vec<Peer>, Vec<Peer>) = ready
+            .into_iter()
+            .partition(|peer| self.backoff.contains_key(peer));
+        for peer in pick(&normal, &self.scores, seed).into_iter().chain(retry) {
+            self.wants.entry(peer).or_default();
+        }
+    }
+
+    /// After a sync we started: was the peer up to date? Couldn't reach
+    /// it counts as no.
+    pub fn scored(&mut self, peer: Peer, up_to_date: bool) {
+        self.scores.note(peer, up_to_date);
+    }
+
+    /// A peer's score, from 0 to `scores::TOP`.
+    pub fn score(&self, peer: &Peer) -> u32 {
+        self.scores.of(peer)
     }
 
     /// Peers to sync with now. Each is marked busy until `finished`.

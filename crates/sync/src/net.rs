@@ -74,33 +74,50 @@ pub enum Ending {
     Closed,
 }
 
+/// What one sync we started found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Synced {
+    pub ending: Ending,
+    /// Did the peer lack nothing we had? None if we never got that far.
+    pub peer_was_current: Option<bool>,
+}
+
 /// Sync one journal with one peer, once, and hang up.
 pub async fn sync_with(
     endpoint: &Endpoint,
     peer: impl Into<EndpointAddr>,
     local: &Shared,
 ) -> Result<Ending, NetError> {
+    sync_scored(endpoint, peer, local).await.map(|s| s.ending)
+}
+
+/// `sync_with`, also saying whether the peer was up to date.
+pub async fn sync_scored(
+    endpoint: &Endpoint,
+    peer: impl Into<EndpointAddr>,
+    local: &Shared,
+) -> Result<Synced, NetError> {
     let connection = endpoint
         .connect(peer, ALPN)
         .await
         .map_err(|e| NetError::Connect(e.to_string()))?;
-    let ending = talk(endpoint, &connection, local).await;
-    let ending = match ending {
+    let synced = talk(endpoint, &connection, local).await;
+    let synced = match synced {
         // A peer that broke the rules can't hide it by saying it blocked us.
-        Err(_) if !misbehaved(&ending) && closed_as_blocked(&connection) => {
+        Err(_) if !misbehaved(&synced) && closed_as_blocked(&connection) => {
             Err(NetError::BlockedUs)
         }
         other => other,
     };
     connection.close(0u32.into(), b"bye");
-    ending
+    synced
 }
 
 async fn talk(
     endpoint: &Endpoint,
     connection: &Connection,
     local: &Shared,
-) -> Result<Ending, NetError> {
+) -> Result<Synced, NetError> {
     let nodes = nodes_of(endpoint, connection);
     let (mut send, mut recv) = connection
         .open_bi()
@@ -115,7 +132,10 @@ async fn talk(
         let _ = write(&mut send, &[Message::Bye]).await;
     }
     let _ = send.finish();
-    ending
+    ending.map(|ending| Synced {
+        ending,
+        peer_was_current: session.peer_was_current(),
+    })
 }
 
 /// Did the peer close the connection because it blocked us?
