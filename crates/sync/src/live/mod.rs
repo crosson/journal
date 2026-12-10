@@ -16,7 +16,7 @@ use n0_future::StreamExt;
 use tokio::task::JoinHandle;
 
 use crate::blocks::Blocks;
-use crate::net::{NetError, Shared, misbehaved, sync_scored};
+use crate::net::{NetError, Shared, Synced, misbehaved, sync_scored};
 use crate::wire::{Message, decode_message, encode_frame};
 
 mod schedule;
@@ -253,7 +253,8 @@ async fn listen(mut receiver: GossipReceiver, local: Shared, schedule: Arc<Mutex
     }
 }
 
-/// Start whatever syncs are due, every tick; re-sync with all now and then.
+/// Start whatever syncs are due, every tick; re-sync with a few now and
+/// then (SPEC §14.2).
 async fn run_syncs(
     endpoint: Endpoint,
     local: Shared,
@@ -292,10 +293,17 @@ async fn run_syncs(
 }
 
 async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedule>>, peer: Peer) {
-    let result = match EndpointId::from_bytes(&peer) {
+    let synced = match EndpointId::from_bytes(&peer) {
         Ok(id) => sync_scored(&endpoint, EndpointAddr::new(id), &local).await,
-        Err(_) => Err(NetError::Connect("not a node ID".to_string())),
+        Err(_) => Synced {
+            result: Err(NetError::Connect("not a node ID".to_string())),
+            peer_was_current: None,
+        },
     };
+    let Synced {
+        result,
+        peer_was_current,
+    } = synced;
     let misbehaved = misbehaved(&result);
     let blocked_us = matches!(result, Err(NetError::BlockedUs));
     let misses = match local.lock() {
@@ -313,11 +321,9 @@ async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedul
         0 => schedule.reached(&peer),
         n => schedule.missed(peer, n, Instant::now()),
     }
-    // Not reached, or no reconciling: not up to date, as far as we know.
-    let up_to_date = result
-        .as_ref()
-        .is_ok_and(|synced| synced.peer_was_current == Some(true));
-    schedule.scored(peer, up_to_date);
+    // What reconciling found counts, even if a later step failed. Not
+    // reached, or turned away before reconciling: not up to date.
+    schedule.scored(peer, peer_was_current == Some(true));
     if blocked_us {
         schedule.blocked_us(peer, Instant::now());
     }
@@ -332,10 +338,10 @@ async fn sync_one(endpoint: Endpoint, local: Shared, schedule: Arc<Mutex<Schedul
 /// The wait until the next timed re-sync: the usual gap, plus a random
 /// part so peers spread out.
 fn resync_wait(config: &LiveConfig) -> Duration {
-    let jitter_ms = config.resync_jitter.as_millis() as u64;
+    let jitter_ms = u64::try_from(config.resync_jitter.as_millis()).unwrap_or(u64::MAX);
     let extra = match jitter_ms {
         0 => 0,
-        most => random_u64() % (most + 1),
+        most => random_u64() % most.saturating_add(1),
     };
     config.resync_every + Duration::from_millis(extra)
 }

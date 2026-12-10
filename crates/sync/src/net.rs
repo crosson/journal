@@ -75,10 +75,11 @@ pub enum Ending {
 }
 
 /// What one sync we started found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Synced {
-    pub ending: Ending,
+    pub result: Result<Ending, NetError>,
     /// Did the peer lack nothing we had? None if we never got that far.
+    /// Known even if the sync failed later, say while fetching bodies.
     pub peer_was_current: Option<bool>,
 }
 
@@ -88,7 +89,7 @@ pub async fn sync_with(
     peer: impl Into<EndpointAddr>,
     local: &Shared,
 ) -> Result<Ending, NetError> {
-    sync_scored(endpoint, peer, local).await.map(|s| s.ending)
+    sync_scored(endpoint, peer, local).await.result
 }
 
 /// `sync_with`, also saying whether the peer was up to date.
@@ -96,46 +97,58 @@ pub async fn sync_scored(
     endpoint: &Endpoint,
     peer: impl Into<EndpointAddr>,
     local: &Shared,
-) -> Result<Synced, NetError> {
-    let connection = endpoint
-        .connect(peer, ALPN)
-        .await
-        .map_err(|e| NetError::Connect(e.to_string()))?;
-    let synced = talk(endpoint, &connection, local).await;
-    let synced = match synced {
+) -> Synced {
+    let connection = match endpoint.connect(peer, ALPN).await {
+        Ok(connection) => connection,
+        Err(e) => {
+            return Synced {
+                result: Err(NetError::Connect(e.to_string())),
+                peer_was_current: None,
+            };
+        }
+    };
+    let (result, peer_was_current) = talk(endpoint, &connection, local).await;
+    let result = match result {
         // A peer that broke the rules can't hide it by saying it blocked us.
-        Err(_) if !misbehaved(&synced) && closed_as_blocked(&connection) => {
+        Err(_) if !misbehaved(&result) && closed_as_blocked(&connection) => {
             Err(NetError::BlockedUs)
         }
         other => other,
     };
     connection.close(0u32.into(), b"bye");
-    synced
+    Synced {
+        result,
+        peer_was_current,
+    }
 }
 
+/// Run one session; also say whether the peer was up to date, if we got
+/// that far.
 async fn talk(
     endpoint: &Endpoint,
     connection: &Connection,
     local: &Shared,
-) -> Result<Synced, NetError> {
+) -> (Result<Ending, NetError>, Option<bool>) {
     let nodes = nodes_of(endpoint, connection);
-    let (mut send, mut recv) = connection
-        .open_bi()
-        .await
-        .map_err(|e| NetError::Stream(e.to_string()))?;
-    let journal = lock(local)?.store.id();
+    let (mut send, mut recv) = match connection.open_bi().await {
+        Ok(streams) => streams,
+        Err(e) => return (Err(NetError::Stream(e.to_string())), None),
+    };
+    let journal = match lock(local) {
+        Ok(local) => local.store.id(),
+        Err(e) => return (Err(e), None),
+    };
     let (mut session, first) = Session::open(journal, nodes);
-    write(&mut send, &first).await?;
+    if let Err(e) = write(&mut send, &first).await {
+        return (Err(e), None);
+    }
     let ending = counted(&mut session, local, &mut send, &mut recv).await;
     if ending.is_ok() {
         // Best effort: the peer may already have hung up.
         let _ = write(&mut send, &[Message::Bye]).await;
     }
     let _ = send.finish();
-    ending.map(|ending| Synced {
-        ending,
-        peer_was_current: session.peer_was_current(),
-    })
+    (ending, session.peer_was_current())
 }
 
 /// Did the peer close the connection because it blocked us?
