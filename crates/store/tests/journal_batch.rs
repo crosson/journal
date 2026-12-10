@@ -354,3 +354,20 @@ fn entries_that_stop_being_placed_leave_the_journal_file() {
     assert!(again.waiting().iter().any(|e| e.id == bob_post));
     common::same::assert_same_meaning(again.state(), &before, "reopened");
 }
+
+#[test]
+fn known_entries_keep_the_sync_list() {
+    let (journal, _, _) = forum();
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = start(&journal, &dir);
+    let rest = journal.entries[1..].to_vec();
+    store
+        .add_batch(&rest, &bodies_of(&journal, &rest), &journal.identities)
+        .unwrap();
+    let ready = store.sync_items();
+    store.add_batch(&rest, &[], &journal.identities).unwrap();
+    assert!(
+        std::sync::Arc::ptr_eq(&ready, &store.sync_items()),
+        "nothing new: the same list, not built again"
+    );
+}

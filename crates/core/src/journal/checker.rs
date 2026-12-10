@@ -445,7 +445,7 @@ impl JournalChecker {
             // It may cut an entry set aside for its body, which a full
             // check judges as if its body were there. Revocations are
             // rare, so just check everything.
-            if set_aside || !self.failed.is_empty() {
+            if !self.failed.is_empty() {
                 return Err(NeedsFullCheck);
             }
             let by_id: BTreeMap<Id, &SignedEnvelope> =

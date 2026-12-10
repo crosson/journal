@@ -55,8 +55,9 @@ pub struct JournalStore {
     change_count: u64,
     /// Goes up each time a display name or bio comes or changes.
     profile_count: u64,
-    /// `sync_items`, kept between calls. Emptied by every `add_batch` and
-    /// `recheck`: the only ways the entries change.
+    /// `sync_items`, kept between calls. Emptied by `add_batch` when it
+    /// brings something new, and by `recheck`: the only ways the entries
+    /// change.
     sync_list: OnceLock<Arc<[(u64, Id)]>>,
 }
 
@@ -335,7 +336,6 @@ impl JournalStore {
         bodies: &[Vec<u8>],
         identities: &Identities,
     ) -> Result<Batch, StoreError> {
-        self.forget_sync_list();
         let state = self.checker.state();
         let foreign =
             |e: &SignedEnvelope| e.envelope.log != Some(self.id) && !state.is_carried(&e.id);
@@ -350,6 +350,9 @@ impl JournalStore {
                 self.waiting.push(entry.clone());
                 new.push(entry.id);
             }
+        }
+        if !new.is_empty() {
+            self.forget_sync_list();
         }
         let mut body_verdicts = Vec::new();
         let mut new_bodies = Vec::new();
@@ -366,6 +369,9 @@ impl JournalStore {
                 bodies: body_verdicts,
             });
         }
+        // Judging may move or refuse entries. A batch of known entries
+        // returned above, so it doesn't make the next sync build the list.
+        self.forget_sync_list();
         let fresh: Vec<SignedEnvelope> = entries
             .iter()
             .filter(|e| new.contains(&e.id))
