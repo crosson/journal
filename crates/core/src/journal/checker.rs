@@ -333,14 +333,16 @@ impl JournalChecker {
         self.state.rejected.sort_by_key(|(id, _)| *id);
         self.state.not_placed.sort();
         self.state.missing_bodies.sort();
-        let waiting = Waiting::find(self, &again);
-        let mut behind = Vec::new();
         for id in &again {
             self.check_new_entry(id, identities)?;
-            if self.may_have_been_judged(id, &waiting) {
-                behind.push(*id);
-            }
         }
+        // After the loop above, so revocations accepted just now count.
+        let waiting = Waiting::find(self, &again);
+        let behind: Vec<Id> = again
+            .iter()
+            .filter(|id| self.may_have_been_judged(id, &waiting))
+            .copied()
+            .collect();
         self.check_behind_bodies(&behind, &waiting, identities)?;
         // Whether a body breaks a rule can hang on its target, so look again
         // at everything judged now, not only what just came.

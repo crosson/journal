@@ -1,11 +1,17 @@
-//! Entries that wait behind one set aside for its body.
+//! Entries that wait, though a full check may have judged them.
 //!
-//! A full check's first round judges every envelope as if all bodies were
-//! there, so it judges these too. In the end they just wait, as here. But
-//! while judged, one could have cut, covered, or forked another entry.
-//! Checking everything again to rule that out took seconds on a big
-//! journal (PLAN.md 10G). Most such entries are posts, comments, edits,
-//! stars, and hides that can't do any of that, so rule it out here.
+//! Mostly these wait behind an entry set aside for its body. A full
+//! check's first round judges every envelope as if all bodies were there,
+//! so it judges these too. In the end they just wait, as here. But while
+//! judged, one could have cut, covered, or forked another entry. Checking
+//! everything again to rule that out took seconds on a big journal
+//! (PLAN.md 10G). Most such entries are posts, comments, edits, stars,
+//! and hides that can't do any of that, so rule it out here.
+//!
+//! Others wait on their own, for an identity log. Those wait in every
+//! round of a full check too, since logs don't change between rounds, so
+//! the same rules are more than enough. Waiting because the device's last
+//! entry is void can differ between rounds; `no_cut_signers` catches it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,6 +38,7 @@ impl JournalChecker {
         self.nothing_rejected_behind(behind)?;
         self.no_cut_signers(behind)?;
         let set_aside = self.set_aside_kinds()?;
+        let rejected = self.rejected_slots();
         let mut slots = BTreeMap::new();
         for id in behind {
             let Some(entry) = self.entries.get(id) else {
@@ -41,10 +48,11 @@ impl JournalChecker {
             if !set_aside.changes_nothing_else(&facts) {
                 return Err(NeedsFullCheck);
             }
-            // A fork with a placed entry, or with another one waiting here.
+            // A fork with a placed entry, a rejected one (it may have
+            // passed in the first round), or another one waiting here.
             let slot = (entry.envelope.signer, entry.envelope.seq);
             let taken = self.slots.get(&slot).is_some_and(|other| other != id);
-            if taken || slots.insert(slot, *id).is_some() {
+            if taken || rejected.contains(&slot) || slots.insert(slot, *id).is_some() {
                 return Err(NeedsFullCheck);
             }
             let missed = waiting.missed_a_revocation(id).unwrap_or(true);
@@ -53,6 +61,17 @@ impl JournalChecker {
             }
         }
         Ok(())
+    }
+
+    /// Device and number of each entry rejected for its envelope.
+    fn rejected_slots(&self) -> BTreeSet<(PublicKey, u64)> {
+        self.state
+            .rejected
+            .iter()
+            .filter(|(id, _)| !self.failed.contains_key(id))
+            .filter_map(|(id, _)| self.entries.get(id))
+            .map(|e| (e.envelope.signer, e.envelope.seq))
+            .collect()
     }
 
     /// What the entries set aside for their body are. A revocation among

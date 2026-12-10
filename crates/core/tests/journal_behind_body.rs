@@ -128,6 +128,7 @@ fn a_chain_behind_a_missing_body_needs_no_full_check() {
     let chain = [reply, other, liked, fixed];
     assert_eq!(fed.add(&journal, &chain), 0);
     assert!(fed.checker.state().not_placed.contains(&fixed), "waits");
+    assert_same_in_any_order(&journal);
 
     // The post's body comes; the other post still lacks its own.
     let mut bodies = journal.bodies.clone();
@@ -146,6 +147,7 @@ fn a_chain_behind_a_missing_body_needs_no_full_check() {
     );
     assert!(state.accepted.contains_key(&reply));
     assert!(state.missing_bodies.contains(&other));
+    assert_same_in_any_order(&journal);
 }
 
 /// Add one entry behind a post whose body is missing: it must take a full
@@ -230,4 +232,54 @@ fn hiding_a_post_whose_edit_waits_for_its_body_takes_a_full_check() {
     journal.drop_body(post);
     assert_eq!(fed.add(&journal, &[fixed, post]), 0);
     assert_eq!(fed.add(&journal, &[hidden]), 1);
+}
+
+#[test]
+fn a_body_for_an_entry_behind_a_missing_body_needs_no_full_check() {
+    let Setup {
+        mut journal,
+        topic,
+        dave_last,
+        ..
+    } = setup();
+    let mut fed = checker_for(&journal);
+    let post = journal.add(DAVE, &new_post(topic), &[dave_last]);
+    let reply = journal.add(ALICE, &comment(post), &[post]);
+    let full = journal.clone();
+    journal.drop_body(post);
+    journal.drop_body(reply);
+    assert_eq!(fed.add(&journal, &[post, reply]), 0);
+
+    // The reply's body comes; the post still lacks its own.
+    let hash = full.body_hash(reply);
+    journal.bodies.insert(hash, full.bodies[&hash].clone());
+    fed.checker
+        .add(&[], &[hash], &journal.bodies, &journal.identities)
+        .unwrap();
+    fed.compare(&journal, "reply's body came");
+    assert_eq!(
+        fed.checker.full_checks(),
+        1,
+        "only the first check was full"
+    );
+    assert!(fed.checker.state().not_placed.contains(&reply), "waits");
+}
+
+#[test]
+fn an_entry_waiting_for_its_authors_log_needs_no_full_check() {
+    // Erin's log hasn't come, so her post waits in every round of a full
+    // check too. That used to force a full check on every batch.
+    let Setup {
+        mut journal,
+        topic,
+        dave_last,
+        ..
+    } = setup();
+    journal.identities.remove(&ERIN.id());
+    let mut fed = checker_for(&journal);
+    let waits = journal.add(ERIN, &new_post(topic), &[dave_last]);
+    let next = journal.add(ALICE, &new_post(topic), &[dave_last]);
+    assert_eq!(fed.add(&journal, &[waits]), 0);
+    assert!(fed.checker.state().not_placed.contains(&waits), "waits");
+    assert_eq!(fed.add(&journal, &[next]), 0);
 }
