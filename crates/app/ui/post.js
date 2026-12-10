@@ -20,6 +20,12 @@ const activeImageRequests = new Map();
 // Images already fetched for open posts, so a redraw shows them again
 // without asking the image host twice. Dropped when the post closes.
 const shownImages = new Map();
+// Images that failed for open posts, so a redraw does not ask the
+// image host again and again. Dropped when the post closes.
+const failedImages = new Map();
+// The time keeps ids from an earlier page load from clashing with
+// cancels the app still remembers.
+const imageSession = Date.now().toString(36);
 let nextImageRequest = 1;
 
 export function cancelPostImageLoads(postId) {
@@ -47,6 +53,9 @@ function cancelImageRequests(shouldCancel) {
   }
   for (const [key, shown] of shownImages) {
     if (shouldCancel(shown)) shownImages.delete(key);
+  }
+  for (const [key, failed] of failedImages) {
+    if (shouldCancel(failed)) failedImages.delete(key);
   }
 }
 
@@ -170,6 +179,11 @@ function checkedImages(box, postId, topicId) {
       link.replaceWith(imageElement(link.textContent, shown.blob));
       continue;
     }
+    const failed = failedImages.get(key);
+    if (failed) {
+      showImageFailure(link, failed.message);
+      continue;
+    }
     link.textContent = `Load ${link.textContent}`;
     const loadLabel = link.textContent;
     let loading = false;
@@ -178,6 +192,7 @@ function checkedImages(box, postId, topicId) {
       if (loaded || loading) return;
       loading = true;
       link.setAttribute("aria-busy", "true");
+      link.textContent = `Loading ${loadLabel.replace(/^Load /, "")}`;
       try {
         const bytes = await renderCheckedImage(link, postId, topicId, automatic);
         if (!bytes || !imageLoadWanted(state, postId, topicId, automatic)) return;
@@ -193,8 +208,8 @@ function checkedImages(box, postId, topicId) {
           || !imageLoadWanted(state, postId, topicId, automatic)
           || message?.includes("canceled")
         ) return;
-        link.title = message || "The image could not be loaded.";
-        link.textContent = "Image could not be loaded; open the link to view it";
+        failedImages.set(key, { postId, topicId, automatic, message });
+        showImageFailure(link, message);
         loaded = true;
       } finally {
         loading = false;
@@ -210,8 +225,16 @@ function checkedImages(box, postId, topicId) {
       if (loading) return;
       load();
     });
-    if (state.imagesAuto) load(true);
+    // A redraw while a load runs makes a new link; join that load.
+    const pending = [false, true].find((auto) => imageRequests.has(`${key}\n${auto}`));
+    if (pending !== undefined) load(pending);
+    else if (state.imagesAuto) load(true);
   }
+}
+
+function showImageFailure(link, message) {
+  link.title = message || "The image could not be loaded.";
+  link.textContent = "Image could not be loaded; open the link to view it";
 }
 
 function imageKey(postId, link) {
@@ -234,11 +257,9 @@ function renderCheckedImage(link, postId, topicId, automatic) {
   const key = `${imageKey(postId, link)}\n${automatic}`;
   let request = imageRequests.get(key);
   if (!request) {
-    const label = link.textContent;
-    link.textContent = `Loading ${label.replace(/^Load /, "")}`;
     request = queueImageLoad(
       async () => {
-        const requestId = `image-${nextImageRequest++}`;
+        const requestId = `image-${imageSession}-${nextImageRequest++}`;
         activeImageRequests.set(requestId, { postId, topicId, automatic, key });
         try {
           return await api.renderImage(url, hash, requestId);
