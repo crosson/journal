@@ -86,6 +86,40 @@ fn images_become_links_and_never_load() {
 }
 
 #[test]
+fn checked_images_keep_only_a_valid_digest_marker() {
+    let hash = "a".repeat(64);
+    let html = to_html(&format!(
+        "![cat](https://i.imgur.com/cat.png \"jrnl-image:blake3:{hash}\")"
+    ));
+    assert!(
+        html.contains(&format!("data-image-hash=\"{hash}\"")),
+        "{html}"
+    );
+    assert!(html.contains("Image: cat"), "{html}");
+    assert!(!html.contains("jrnl-image:"), "{html}");
+    let bad = to_html("![cat](https://i.imgur.com/cat.png \"jrnl-image:blake3:BAD\")");
+    assert!(!bad.contains("data-image-hash"), "{bad}");
+    let insecure = to_html(&format!(
+        "![cat](http://i.imgur.com/cat.png \"jrnl-image:blake3:{hash}\")"
+    ));
+    assert!(!insecure.contains("data-image-hash"), "{insecure}");
+    assert!(
+        insecure.contains("href=\"http://i.imgur.com/cat.png\""),
+        "{insecure}"
+    );
+}
+
+#[test]
+fn links_inside_checked_image_alt_text_stay_plain_text() {
+    let hash = "a".repeat(64);
+    let html = to_html(&format!(
+        "![ [click](https://evil.example) ](https://images.example/cat.png \"jrnl-image:blake3:{hash}\")"
+    ));
+    assert_eq!(html.matches("<a ").count(), 1, "{html}");
+    assert!(!html.contains("evil.example"), "{html}");
+}
+
+#[test]
 fn a_link_inside_a_link_is_text() {
     check(
         "[![img](https://a.com/b.png)](https://c.com)",

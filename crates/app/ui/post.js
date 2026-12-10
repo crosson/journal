@@ -98,6 +98,7 @@ function words(id, html, note, topicId, mentions) {
   if (html !== null) {
     setSafeHtml(box, html);
     fillMentions(box, mentions);
+    checkedImages(box);
     return box;
   }
   const revealed = state.revealed.get(id);
@@ -120,6 +121,42 @@ function words(id, html, note, topicId, mentions) {
     box.append(button("link", "Show anyway", () => act(show())));
   }
   return box;
+}
+
+function checkedImages(box) {
+  if (!state.imagesAllowed || state.imagesOff) return;
+  for (const link of box.querySelectorAll("a[data-image-hash]")) {
+    link.textContent = `Load ${link.textContent}`;
+    let loading = false;
+    let loaded = false;
+    link.addEventListener("click", async (event) => {
+      if (loaded) return;
+      event.preventDefault();
+      if (loading) return;
+      loading = true;
+      const url = link.getAttribute("href");
+      const hash = link.dataset.imageHash;
+      link.setAttribute("aria-busy", "true");
+      try {
+        const bytes = await api.renderImage(url, hash);
+        const image = el("img", "checked-image");
+        image.alt = link.textContent.replace(/^Load Image: /, "");
+        const source = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+        image.addEventListener("load", () => URL.revokeObjectURL(source), { once: true });
+        image.addEventListener("error", () => URL.revokeObjectURL(source), { once: true });
+        image.src = source;
+        link.replaceWith(image);
+        loaded = true;
+      } catch (error) {
+        link.removeAttribute("aria-busy");
+        link.title = typeof error === "string" ? error : error?.message || "The image could not be loaded.";
+        link.textContent = "Image could not be loaded; open the link to view it";
+        loaded = true;
+      } finally {
+        loading = false;
+      }
+    });
+  }
 }
 
 // A quoted comment or post, fetched once and kept (SPEC §5).

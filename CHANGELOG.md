@@ -4,6 +4,7 @@ A few plain lines for each release. Newest first.
 
 ## Unreleased
 
+- Check external images before adding their links to a post or comment.
 - Pick a color theme (Dark, Light, Nord) on your page.
 
 ## 0.1.0

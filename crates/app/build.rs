@@ -60,6 +60,7 @@ const COMMANDS: &[&str] = &[
     "turn_off_device",
     "change_passphrase",
     "journal_info",
+    "image_policy",
     "make_invite",
     "create_topic",
     "update_topic",
@@ -101,6 +102,8 @@ const COMMANDS: &[&str] = &[
     "find_members",
     "check_link",
     "open_link",
+    "check_image",
+    "render_image",
 ];
 
 fn main() {

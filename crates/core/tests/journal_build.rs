@@ -5,7 +5,8 @@ mod common;
 
 use common::journal::*;
 use journal_core::journal::{
-    Admission, JournalFacts, KnobChanges, PostRights, Visibility, build_journal, highest_protocol,
+    Admission, Images, JournalFacts, KnobChanges, PostRights, Visibility, build_journal,
+    highest_protocol,
 };
 use journal_core::{Id, JournalError};
 
@@ -76,6 +77,32 @@ fn same_knob_at_the_same_time_lower_hash_wins() {
     let want = if alice < bob { 10 } else { 20 };
     let state = assert_same_in_any_order(&journal);
     assert_eq!(state.current().knobs.invite_quota, want);
+}
+
+#[test]
+fn same_image_setting_at_the_same_time_is_order_independent() {
+    let mut journal = Journal::new();
+    let click = journal.add_on_genesis(
+        ALICE,
+        &JournalFacts::Knobs(KnobChanges {
+            images: Some(Images::Click),
+            ..KnobChanges::default()
+        }),
+    );
+    let off = journal.add_on_genesis(
+        BOB,
+        &JournalFacts::Knobs(KnobChanges {
+            images: Some(Images::Off),
+            ..KnobChanges::default()
+        }),
+    );
+    let want = if click < off {
+        Images::Click
+    } else {
+        Images::Off
+    };
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(state.current().knobs.images, want);
 }
 
 #[test]
@@ -167,10 +194,67 @@ fn protocol_must_go_up_by_one() {
 }
 
 #[test]
+fn old_genesis_has_images_off_and_new_genesis_writes_the_knob() {
+    let mut old_knobs = knobs();
+    old_knobs.protocol = 1;
+    let old = Journal::with_knobs(old_knobs);
+    let old_state = assert_same_in_any_order(&old);
+    assert_eq!(old_state.current().knobs.protocol, 1);
+    assert_eq!(old_state.current().knobs.images, Images::Off);
+
+    let new = Journal::new();
+    let new_state = assert_same_in_any_order(&new);
+    assert_eq!(new_state.current().knobs.protocol, 2);
+    assert_eq!(new_state.current().knobs.images, Images::Off);
+}
+
+#[test]
+fn protocol_upgrade_can_set_images_and_then_change_them() {
+    let mut old_knobs = knobs();
+    old_knobs.protocol = 1;
+    let mut journal = Journal::with_knobs(old_knobs);
+    let upgrade = JournalFacts::Knobs(KnobChanges {
+        protocol: Some(2),
+        images: Some(Images::Click),
+        ..KnobChanges::default()
+    });
+    let upgrade_id = journal.add_on_genesis(ALICE, &upgrade);
+    let after_upgrade = journal.add(
+        ALICE,
+        &JournalFacts::Knobs(KnobChanges {
+            images: Some(Images::Off),
+            ..KnobChanges::default()
+        }),
+        &[upgrade_id],
+    );
+    let state = assert_same_in_any_order(&journal);
+    assert!(state.accepted.contains_key(&upgrade_id));
+    assert!(state.accepted.contains_key(&after_upgrade));
+    assert_eq!(state.current().knobs.images, Images::Off);
+}
+
+#[test]
+fn images_cannot_be_enabled_before_the_protocol_upgrade() {
+    let mut old_knobs = knobs();
+    old_knobs.protocol = 1;
+    let mut journal = Journal::with_knobs(old_knobs);
+    let change = JournalFacts::Knobs(KnobChanges {
+        images: Some(Images::Click),
+        ..KnobChanges::default()
+    });
+    let id = journal.add_on_genesis(ALICE, &change);
+    let state = assert_same_in_any_order(&journal);
+    assert_eq!(
+        rejected_error(&state, id),
+        Some(JournalError::ImagesNeedProtocol)
+    );
+}
+
+#[test]
 fn newer_protocol_gets_no_verdict() {
     let mut journal = Journal::new();
     let bump = JournalFacts::Knobs(KnobChanges {
-        protocol: Some(2),
+        protocol: Some(3),
         ..KnobChanges::default()
     });
     let bump = journal.add_on_genesis(ALICE, &bump);

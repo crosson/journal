@@ -177,6 +177,7 @@ async function openJournal(id) {
     const open = await api.openJournal(id);
     currentJournal = open;
     resetJournal();
+    state.imagesOff = localStorage.getItem(`jrnl-images-off:${id}`) === "true";
     finder.clearSearch();
     away.hidden = true;
     showCurrent(picker, open);

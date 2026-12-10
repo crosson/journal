@@ -156,6 +156,10 @@ fn check_knob_changes(settings: &Settings, changes: &KnobChanges) -> Result<(), 
     {
         return Err(JournalError::ProtocolNotNext);
     }
+    let protocol = changes.protocol.unwrap_or(settings.knobs.protocol);
+    if changes.images.is_some() && protocol < 2 {
+        return Err(JournalError::ImagesNeedProtocol);
+    }
     let private = settings.knobs.visibility == Visibility::Private;
     if private && changes.admission == Some(Admission::Open) {
         return Err(JournalError::OpenWhilePrivate);

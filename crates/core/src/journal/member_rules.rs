@@ -245,6 +245,7 @@ mod tests {
             probation_approval: true,
             post_max_bytes: 1024,
             archive_warn_bytes: 1,
+            images: crate::journal::Images::Off,
         }
     }
 

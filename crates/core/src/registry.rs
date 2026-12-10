@@ -60,7 +60,7 @@ pub const QUORUM_APPROVE: &str = "quorum.approve";
 pub const QUORUM_CANCEL: &str = "quorum.cancel";
 
 /// Highest journal feature level this code knows (SPEC §13.4, §13.5).
-pub const PROTOCOL_LEVEL: u16 = 1;
+pub const PROTOCOL_LEVEL: u16 = 2;
 
 /// The entry that starts an identity. Its hash is the identity ID.
 pub const ID_INCEPTION: &str = "id.inception";
@@ -143,6 +143,7 @@ pub mod knob_key {
     pub const PROBATION_APPROVAL: u64 = 5;
     pub const POST_MAX_BYTES: u64 = 6;
     pub const ARCHIVE_WARN_BYTES: u64 = 7;
+    pub const IMAGES: u64 = 8;
 }
 
 pub mod journal_knobs_key {

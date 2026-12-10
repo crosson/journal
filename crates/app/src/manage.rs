@@ -1,7 +1,7 @@
 //! Running the open journal: topics, people, and settings; admins come
 //! next. Core decides who may do each; these only sign.
 
-use journal_core::journal::{Admission, KnobChanges, PostRights, Role, Sweep};
+use journal_core::journal::{Admission, Images, KnobChanges, PostRights, Role, Sweep};
 use journal_daemon::knobs;
 use journal_daemon::roles;
 use journal_daemon::topics::{self, TopicChange};
@@ -120,6 +120,7 @@ pub async fn revoke_member(
 
 /// Change the journal's settings. Leave out what stays the same.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn change_settings(
     state: State<'_, AppState>,
     admission: Option<String>,
@@ -128,12 +129,18 @@ pub async fn change_settings(
     probation_approval: Option<bool>,
     post_max_bytes: Option<u32>,
     archive_warn_bytes: Option<u64>,
+    images: Option<String>,
 ) -> Reply<String> {
     let admission = admission
         .as_deref()
         .map(Admission::from_name)
         .transpose()
         .map_err(|_| "pick how people get in")?;
+    let images = images
+        .as_deref()
+        .map(Images::from_name)
+        .transpose()
+        .map_err(|_| "pick whether images are off or click-to-load")?;
     let changes = KnobChanges {
         protocol: None,
         admission,
@@ -142,6 +149,7 @@ pub async fn change_settings(
         probation_approval,
         post_max_bytes,
         archive_warn_bytes,
+        images,
     };
     write(&state, |writer| knobs::change_knobs(writer, changes))
 }

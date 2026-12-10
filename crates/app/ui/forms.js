@@ -2,6 +2,7 @@
 // kept in `state.drafts`, so a redraw never loses it.
 
 import * as api from "./api.js";
+import { imageBatch, imageLinks, rewriteImageHashes } from "./image-drafts.mjs";
 import { button, el } from "./dom.js";
 import { hooks, write } from "./hooks.js";
 import { attachPicker, toEditable, toSaved } from "./mentions.js";
@@ -10,6 +11,7 @@ import { draft, state } from "./state.js";
 // Post titles, as the spec allows (SPEC §13.8).
 const MAX_TITLE = 200;
 const MAX_QUOTES = 10;
+const MAX_IMAGES_PER_CHECK = 10;
 
 function titleBox(key) {
   const box = el("input", "title-box");
@@ -29,14 +31,50 @@ function titleBox(key) {
 function textBox(key, placeholder, postId) {
   const holder = el("div", "writer");
   const box = el("textarea", "text-box");
+  let nextImage = 0;
   box.rows = 4;
   box.placeholder = placeholder;
   box.dataset.field = `${key}:text`;
   box.value = draft(key).text;
   box.addEventListener("input", () => {
     draft(key).text = box.value;
+    nextImage = 0;
+    checkImages.hidden = !imageLinks(box.value).length;
+    result.textContent = "";
   });
-  holder.append(box, attachPicker(box, key, postId));
+  const checkImages = button("link image-check", "Check images", async () => {
+    checkImages.disabled = true;
+    box.disabled = true;
+    result.textContent = "Checking…";
+    try {
+      let text = draft(key).text;
+      const allLinks = imageLinks(text);
+      const batch = imageBatch(allLinks, nextImage, MAX_IMAGES_PER_CHECK);
+      const errors = [];
+      const checked = [];
+      for (const link of batch.links) {
+        try {
+          const result = await api.checkImage(link.url);
+          checked.push({ ...link, hash: result.hash });
+        } catch (error) {
+          errors.push(typeof error === "string" ? error : error?.message || "An image could not be checked.");
+        }
+      }
+      text = rewriteImageHashes(text, checked);
+      nextImage = batch.next;
+      draft(key).text = text;
+      box.value = text;
+      result.textContent = errors.length
+        ? errors.join(" ")
+        : batch.more ? "Checked 10 images. Check again for more." : "Images checked.";
+    } finally {
+      checkImages.disabled = false;
+      box.disabled = false;
+    }
+  });
+  checkImages.hidden = !imageLinks(box.value).length;
+  const result = el("span", "image-check-result");
+  holder.append(box, attachPicker(box, key, postId), checkImages, result);
   return holder;
 }
 

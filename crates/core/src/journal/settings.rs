@@ -106,6 +106,9 @@ impl JournalState {
         if let Some(v) = self.latest(&pick(&changes, |c| c.archive_warn_bytes)) {
             knobs.archive_warn_bytes = v;
         }
+        if let Some(v) = self.latest(&pick(&changes, |c| c.images)) {
+            knobs.images = v;
+        }
         knobs
     }
 

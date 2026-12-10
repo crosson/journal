@@ -104,6 +104,20 @@ fn only_api_js_talks_to_the_daemon() {
     }
 }
 
+#[test]
+fn post_refresh_reads_only_the_small_image_policy() {
+    let state = fs::read_to_string(app_dir().join("ui/state.js")).unwrap();
+    let load_all = state
+        .split("export async function loadAll()")
+        .nth(1)
+        .expect("loadAll exists")
+        .split("\n}")
+        .next()
+        .unwrap();
+    assert!(load_all.contains("api.imagePolicy()"));
+    assert!(!load_all.contains("api.journalInfo()"));
+}
+
 /// The quoted names in build.rs's COMMANDS list.
 fn listed_commands() -> Vec<String> {
     let build = fs::read_to_string(app_dir().join("build.rs")).unwrap();
@@ -172,6 +186,7 @@ fn the_content_security_policy_stays_strict() {
     assert_eq!(csp["script-src"], "'self'");
     assert_eq!(csp["object-src"], "'none'");
     assert_eq!(csp["connect-src"], "ipc: http://ipc.localhost");
+    assert_eq!(csp["img-src"], "'self' blob:");
     assert!(
         security
             .get("dangerousDisableAssetCspModification")

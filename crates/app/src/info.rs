@@ -4,6 +4,7 @@ use journal_daemon::info::{JournalInfo, info};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use journal_core::journal::Images;
 use journal_daemon::hex::to_hex;
 use journal_daemon::links;
 use journal_daemon::sign::now_ms;
@@ -18,6 +19,17 @@ type Reply<T> = Result<T, String>;
 
 /// Most people one invite may let in, as the app offers.
 const MAX_USES: u16 = 100;
+
+/// The tiny policy read used while refreshing posts; full journal info is
+/// much more work and is only needed for the info page.
+#[tauri::command]
+pub async fn image_policy(state: State<'_, AppState>) -> Reply<bool> {
+    let slot = state.slot();
+    let opened = slot.as_ref().ok_or("no journal is open")?;
+    let local = opened.local()?;
+    let knobs = local.store.state().current().knobs;
+    Ok(knobs.protocol >= 2 && knobs.images == Images::Click)
+}
 
 #[derive(Serialize)]
 pub struct InfoOut {

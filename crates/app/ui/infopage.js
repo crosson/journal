@@ -9,7 +9,7 @@ import { shownName } from "./picker.js";
 import { blockButton, nodeText } from "./nodes.js";
 import { copyText } from "./setuppage.js";
 import { person } from "./sigil.js";
-import { canWrite, isMod } from "./state.js";
+import { canWrite, isMod, state } from "./state.js";
 import { words as syncWords } from "./statusbar.js";
 import { ago } from "./time.js";
 
@@ -49,6 +49,7 @@ export function drawInfo() {
   view.append(el("h1", "", shownName({ ...journal, archived: info.archived })));
   if (isMod()) view.append(button("link", "Manage this journal", () => hooks.openManage()));
   if (info.description) view.append(el("p", "bio", info.description));
+  if (info.protocol >= 2 && info.images === "click") view.append(imagePreference(journal));
   view.append(
     ...aboutSection(info),
     ...peopleSection(info),
@@ -60,6 +61,20 @@ export function drawInfo() {
     ...keepingSection(journal),
   );
   page.replaceChildren(view);
+}
+
+function imagePreference(journal) {
+  const label = el("label", "image-preference");
+  const check = el("input");
+  check.type = "checkbox";
+  check.checked = !state.imagesOff;
+  check.addEventListener("change", () => {
+    state.imagesOff = !check.checked;
+    localStorage.setItem(`jrnl-images-off:${journal.id}`, String(state.imagesOff));
+    hooks.refresh();
+  });
+  label.append(check, " Allow checked images to load in this journal");
+  return label;
 }
 
 function section(title, ...lines) {

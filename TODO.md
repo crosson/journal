@@ -49,30 +49,40 @@ are web links only; journals never hold image files. This changes the
 
 - Journal knob `images = off | click` (off by default). It only tells
   apps how to show posts; it never makes an entry invalid, since rule
-  checks never read Markdown.
-- Each reader can be stricter: never show, or ask each time.
+  checks never read Markdown. Knob tied to the journal.
+
+- Each reader can be stricter: never show, or ask each time. A setting tied to the user, does not overwrite the journal's knob or preference. So if the Journal has images off, the client cannot turn it on for that journal. But if the Journal has images on, the client's ME setting could still keep it off.
+
 - Click to load, naming the site first. Loading an image tells its
   server your IP address and when you read the post.
+
 - The author's app puts the image's hash in the post. Readers don't
-  show an image whose bytes changed, so what mods saw is what all see.
+  show an image whose bytes changed, so what mods saw is what all see. Be careful with performance of this, how a hash is generated should be smart. Generating a hash of a large image might be extra resource crunching we dont need.
+
 - The app's Rust side fetches, checks, decodes and re-encodes the image,
   then hands it to the page. The page's CSP stays `img-src 'self'`.
   Needs a new dependency (the `image` crate): ask first.
+
 - Limits: HTTPS only; no SVG; type from the file's first bytes; size,
   width x height, and GIF frame caps; a timeout; few redirects; no
   local or private addresses (check after the name lookup).
+
 - Keep it fast: decode in the background, never on the page's thread.
   Shrink to display size (say 1600 px wide) when re-encoding; decode
   the full size only on "view full size". Keep recent images in a small
   memory cache (say 50 MB). GIFs: cap frames, show the first frame with
-  a play button. Size cap about 10 MB (phone photos are big).
-- Keep images in memory only, never on disk.
-- Web gateway: show the link only, at least at first.
-- Use case: RC members share photos of their soldering for advice.
-  Today they'd upload to an image site first. If that puts people off,
-  think about holding small images in the journal itself (bigger step).
+  a play button. Size cap about 10 MB (phone photos are big). Decide how to handle links to photos too large.
 
-## Build
+- Keep images in memory only, never on disk.
+
+- Web gateway: show the link only, at least at first.
+
+- Use case: RC members share photos of their soldering for advice.
+  Today they'd upload to an image site first.
+
+   
+
+  ## Build
 
 - One test program per crate. Each file in a crate's `tests/` folder
   builds as its own program (146 in all), which makes `target/` big and
@@ -107,6 +117,7 @@ Review Journal's cryptographic design against the NSA's [Immediate Actions: Push
 Inventory and assess each cryptographic use, including Ed25519 signatures, BLAKE3 hashing and key derivation, BIP39 seed handling, and iroh's QUIC/TLS transport security. Check algorithm identifiers and versioning, signed historical data, device and root key rotation, network key establishment, and the implications of future end-to-end encryption. Evaluate standardized PQC or hybrid options for security, interoperability, wire and storage size, performance, and a safe migration path for existing journals.
 
 Done when:
+
 - The inventory and assessment are documented, with risks and recommendations for each use.
 - The review concludes whether changes are needed; if so, it includes a migration plan that preserves verification of existing data and avoids downgrade or algorithm-confusion risks.
 - Required design or implementation follow-up is added to the plan with compatibility tests and updated test vectors identified.

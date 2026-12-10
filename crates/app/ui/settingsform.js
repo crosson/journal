@@ -25,6 +25,7 @@ export function settingsSection(info) {
       probationApproval: info.probation_approval,
       postKb: Math.round(info.post_max_bytes / KB),
       warnMb: Math.round(info.archive_warn_bytes / MB),
+      images: info.images === "click",
     };
   }
   const form = el("div", "manage-form");
@@ -33,6 +34,7 @@ export function settingsSection(info) {
     field("Invites each member may give", numberBox("inviteQuota", 0, 255), "Mods and admins have no limit. 0 means only they invite."),
     field("Approved posts before new members post freely", numberBox("probationPosts", 0, 50), "0 means no probation. People who already joined keep the number they joined with."),
     checkRow("probationApproval", "A mod approves new members' posts and comments before they show"),
+    field("Images in posts and comments", checkRow("images", "Allow readers to click and load checked images"), "Enabling this may make older app versions read-only. Readers can keep images off. Loading tells the image site their IP address."),
     field("Longest post or comment, in KB", numberBox("postKb", 1, 64), "Up to 64 KB."),
     field("Warn admins when the journal passes, in MB", numberBox("warnMb", 1, 1_000_000), "Only a warning; posting never stops."),
   );
@@ -123,6 +125,8 @@ async function save(info) {
   if (postBytes !== info.post_max_bytes) changes.postMaxBytes = postBytes;
   const warnBytes = whole(typed.warnMb, 1, 1_000_000, "The warning size") * MB;
   if (warnBytes !== info.archive_warn_bytes) changes.archiveWarnBytes = warnBytes;
+  const images = typed.images ? "click" : "off";
+  if (images !== info.images) changes.images = images;
   if (Object.keys(changes).length === 0) return hooks.report("Nothing changed.");
   await api.changeSettings(changes);
   resetSettings();
