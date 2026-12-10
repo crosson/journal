@@ -52,3 +52,21 @@ fn before_reconciling_we_do_not_know() {
     let (session, _) = journal_sync::session::Session::open(journal.id(), nodes);
     assert_eq!(session.peer_was_current(), None);
 }
+
+#[test]
+fn our_waiting_entries_do_not_count() {
+    // We hold the newest entry but not its parent, so it waits with us.
+    // The peer lacks that waiting entry; it is still up to date.
+    let journal = busy_forum(4, 40);
+    let dir = tempfile::tempdir().unwrap();
+    let all = &journal.entries[1..];
+    let newest = all.last().unwrap();
+    let parent = newest.envelope.parents[0];
+    let ours: Vec<_> = all.iter().filter(|e| e.id != parent).cloned().collect();
+    let theirs: Vec<_> = all.iter().filter(|e| e.id != newest.id).cloned().collect();
+    let mut us = peer(&journal, &ours, &EVERYONE, &dir.path().join("a"));
+    let mut them = peer(&journal, &theirs, &EVERYONE, &dir.path().join("b"));
+    assert!(us.store.waiting().iter().any(|e| e.id == newest.id));
+    let session = run_opener(&mut us, &mut them, |_, _| {}).unwrap();
+    assert_eq!(session.peer_was_current(), Some(true));
+}

@@ -134,7 +134,7 @@ pub struct Session {
     /// We said DONE, and they did (see `Message::Done`).
     told_done: bool,
     heard_done: bool,
-    /// Opener: once reconciled, did the peer lack anything we had?
+    /// Opener: once reconciled, did the peer lack an entry we placed?
     they_lacked: Option<bool>,
 }
 
@@ -185,8 +185,9 @@ impl Session {
         matches!(self.side, Side::Opener { .. }) && self.caught_up()
     }
 
-    /// Opener: was the peer up to date, lacking nothing we had? None until
-    /// reconciling ends. It scores the peer (SPEC §14.2, re-sync).
+    /// Opener: was the peer up to date, lacking none of the entries we
+    /// placed? Our waiting ones don't count: peers may rightly drop or
+    /// refuse those. None until reconciling ends. It scores the peer (SPEC §14.2, re-sync).
     pub fn peer_was_current(&self) -> Option<bool> {
         self.they_lacked.map(|lacked| !lacked)
     }
@@ -432,7 +433,7 @@ impl Session {
                 }
                 let (need, have) = (running.need()?, running.have()?);
                 *initiator = None;
-                self.they_lacked = Some(!have.is_empty());
+                self.they_lacked = Some(have.iter().any(|id| is_placed(local, id)));
                 // What only we have, the peer may ask for.
                 let mut out: Vec<Message> = have
                     .chunks(MAX_IDS)
@@ -447,4 +448,10 @@ impl Session {
             }
         }
     }
+}
+
+/// Accepted, or kept as a void link.
+fn is_placed(local: &Local, id: &Id) -> bool {
+    let state = local.store.state();
+    state.accepted.contains_key(id) || state.links.contains_key(id)
 }
