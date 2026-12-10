@@ -170,3 +170,21 @@ fn a_post_waiting_for_its_body_can_still_be_cut() {
         .unwrap();
     assert_same_meaning(checker.state(), &state, "post last");
 }
+
+#[test]
+fn a_revoke_after_a_post_waiting_for_its_body_cuts_it() {
+    // The post comes first and waits for its body; then the revoke comes.
+    let mut journal = Journal::without_probation();
+    let topic = journal.add_on_genesis(ALICE, &new_topic(PostRights::Members));
+    let invite = journal.add(ALICE, &new_invite(1, 1), &[topic]);
+    let dave = journal.add(DAVE, &admit_with(journal.id(), invite, 1, DAVE), &[invite]);
+    let post = journal.add(DAVE, &new_post(topic), &[dave]);
+    journal.add(ALICE, &revoke_member(DAVE, false), &[dave]);
+    journal.drop_body(post);
+    let fast = checker_fed(&journal, &journal.entries.clone());
+    assert!(
+        fast.links.contains_key(&post),
+        "cut, though its body never came"
+    );
+    assert_same_meaning(&fast, &journal.build(), "revoke last");
+}
