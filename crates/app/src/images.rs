@@ -18,6 +18,7 @@ const MAX_URL_CHARS: usize = 4096;
 const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: u64 = 16_000_000;
 const MAX_IMAGE_SIDE: u32 = 10_000;
+const PREVIEW_SIDE: u32 = 1600;
 
 #[derive(Debug, Serialize)]
 pub struct CheckedImage {
@@ -207,7 +208,12 @@ fn decode_image_sync(bytes: &[u8], format: image::ImageFormat) -> Reply<DynamicI
 
 fn make_preview(bytes: &[u8], format: image::ImageFormat) -> Reply<Vec<u8>> {
     let image = decode_image_sync(bytes, format)?;
-    let preview = image.thumbnail(1600, 1600);
+    // thumbnail also grows small images, so only shrink big ones.
+    let preview = if image.width() > PREVIEW_SIDE || image.height() > PREVIEW_SIDE {
+        image.thumbnail(PREVIEW_SIDE, PREVIEW_SIDE)
+    } else {
+        image
+    };
     let mut png = std::io::Cursor::new(Vec::new());
     preview
         .write_to(&mut png, image::ImageFormat::Png)
@@ -309,12 +315,25 @@ fn unbracket_host(host: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{extension_format, image_client_builder, image_url, is_public, unbracket_host};
+    use super::{
+        extension_format, image_client_builder, image_url, is_public, make_preview, unbracket_host,
+    };
     use std::net::IpAddr;
 
     #[test]
     fn image_client_builds_with_ring() {
         assert!(image_client_builder().https_only(true).build().is_ok());
+    }
+
+    #[test]
+    fn small_images_are_not_made_bigger() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(2, 3)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let preview = make_preview(png.get_ref(), image::ImageFormat::Png).unwrap();
+        let shown = image::load_from_memory(&preview).unwrap();
+        assert_eq!((shown.width(), shown.height()), (2, 3));
     }
 
     #[test]
