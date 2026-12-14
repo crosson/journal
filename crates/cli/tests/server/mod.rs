@@ -79,10 +79,16 @@ impl Server {
 }
 
 impl Drop for Server {
-    /// Stop it the way a person would: Ctrl-C.
+    /// Stop it the way a person would: Ctrl-C. Windows has no simple way
+    /// to send Ctrl-C to one program, so there we just end it.
     fn drop(&mut self) {
-        let pid = self.0.id().to_string();
-        let _ = Command::new("kill").args(["-INT", &pid]).status();
+        #[cfg(unix)]
+        {
+            let pid = self.0.id().to_string();
+            let _ = Command::new("kill").args(["-INT", &pid]).status();
+        }
+        #[cfg(windows)]
+        let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
