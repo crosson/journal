@@ -38,7 +38,8 @@ fn journal_with_topic(dir: &Path) -> (Home, OpenJournal, Id) {
     (home, open, topic)
 }
 
-/// Every file under `folder` whose bytes contain `word`.
+/// Every file under `folder` whose bytes contain `word`. Close the journal
+/// first: Windows will not let anyone read a locked journal file.
 fn files_with(folder: &Path, word: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut todo = vec![folder.to_path_buf()];
@@ -80,11 +81,13 @@ fn a_deleted_post_leaves_no_words_on_disk() {
         &[],
     )
     .unwrap();
+    drop(open);
     assert!(
         !files_with(&folder, "zebraquokka").is_empty(),
         "the scan finds live words"
     );
 
+    let mut open = journals::open(&home, "Test").unwrap();
     content::delete(&mut open.writer(), &post).unwrap();
     drop(open);
     assert_eq!(
@@ -112,9 +115,13 @@ fn a_pruned_comment_leaves_no_words_on_disk() {
         reason: ReasonCode::Spam,
     };
     write_entry(&mut open, &prune, None).unwrap();
+    drop(open);
     // The author keeps a copy as proof (SPEC §9.5), here in `kept/`. That
     // is the only place: not the index, not the body store.
     let found = files_with(&folder, "pangolinword");
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("/kept/"), "{found:?}");
+    let in_kept = Path::new(&found[0])
+        .components()
+        .any(|c| c.as_os_str() == "kept");
+    assert!(in_kept, "{found:?}");
 }
