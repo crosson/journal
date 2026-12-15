@@ -4,6 +4,10 @@ Newest first. Each release has a few highlights, then the smaller
 changes. Keep each line short. New lines go under an
 "## Unreleased" heading at the top; add it if it is missing.
 
+## Unreleased
+
+- Windows: other programs can read a journal file while it is open.
+
 ## 0.1.0
 
 The first release. It is for testing, not real use yet.

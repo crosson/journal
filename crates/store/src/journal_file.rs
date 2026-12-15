@@ -1,6 +1,6 @@
 //! The append-only file of signed envelopes for one journal (SPEC §13.7).
 
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{File, OpenOptions};
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -17,7 +17,7 @@ const MAX_RECORD_LEN: u64 = (MAX_ENTRY_BYTES + SIGNATURE_LEN) as u64;
 /// Fewer records than this aren't worth another thread.
 const MIN_CHUNK: usize = 512;
 
-/// An open journal file. Holds a lock, so only one program writes it.
+/// An open journal file. Only one program can write it at a time.
 #[derive(Debug)]
 pub struct JournalFile {
     file: File,
@@ -38,12 +38,7 @@ pub struct Opened {
 impl JournalFile {
     /// Make a new, empty journal file. Fails if the file already exists.
     pub fn create(path: &Path) -> Result<JournalFile, StoreError> {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(path)?;
-        lock(&file)?;
+        let mut file = open_to_write(OpenOptions::new().create_new(true), path)?;
         let mut header = MAGIC.to_vec();
         header.extend_from_slice(&FILE_VERSION.to_be_bytes());
         file.write_all(&header)?;
@@ -56,8 +51,7 @@ impl JournalFile {
 
     /// Open a journal file and read every entry in it.
     pub fn open(path: &Path) -> Result<Opened, StoreError> {
-        let file = OpenOptions::new().read(true).write(true).open(path)?;
-        lock(&file)?;
+        let file = open_to_write(&mut OpenOptions::new(), path)?;
         let file_len = file.metadata()?.len();
         let mut reader = BufReader::new(&file);
         read_header(&mut reader, file_len)?;
@@ -134,11 +128,41 @@ impl JournalFile {
     }
 }
 
-fn lock(file: &File) -> Result<(), StoreError> {
+/// Open the file so no other program can write it while we have it,
+/// but any program can still read it (see `read`).
+fn open_to_write(options: &mut OpenOptions, path: &Path) -> Result<File, StoreError> {
+    options.read(true).write(true);
+    open_and_hold(options, path)
+}
+
+#[cfg(not(windows))]
+fn open_and_hold(options: &OpenOptions, path: &Path) -> Result<File, StoreError> {
+    let file = options.open(path)?;
     match file.try_lock() {
-        Ok(()) => Ok(()),
-        Err(TryLockError::WouldBlock) => Err(StoreError::Locked),
-        Err(TryLockError::Error(error)) => Err(error.into()),
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(StoreError::Locked),
+        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+/// On Windows a lock stops readers too. So instead we tell Windows who
+/// may share the file: readers yes, writers no. Deletes stay allowed,
+/// as they were before.
+#[cfg(windows)]
+fn open_and_hold(options: &mut OpenOptions, path: &Path) -> Result<File, StoreError> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 0x1;
+    const FILE_SHARE_DELETE: u32 = 0x4;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    match options
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+        .open(path)
+    {
+        Ok(file) => Ok(file),
+        Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => {
+            Err(StoreError::Locked)
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
